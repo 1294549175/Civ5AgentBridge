@@ -14,9 +14,9 @@
 | **所属上级模块** | 模块 1：游戏端纯 Lua 桥接 Mod（`Civ5AgentBridge`） |
 | **本子模块范围** | 子模块 4（`mod/Lua/Civ5AgentBridgeJson.lua` + `mod/Lua/CAB_ExternalIO.lua`）+ 模块 1 最终壳层合龙（`Civ5AgentBridgeUI.lua` + `Civ5AgentBridge.modinfo` + `Civ5AgentBridgeCore.lua` 退役存根 + 正式部署）+ 独立测试套件（`tests/run_m1sub4_tests.py` & `tests/m1sub4/*`） |
 | **前置可启动性评估** | ✅ **可立即启动**（`CAB_Config`、`CAB_InfoCollector`、`CAB_TaskExecutor`、`CAB_Dispatcher` 均已于 2026-11-27 验收通过，`CAB_Dispatcher` 已预埋守卫式 `CAB_ExternalIO` 加载与全量 7 项依赖自检，零改代码即可无缝合龙） |
-| **总体阶段** | 🟡 **开发中（`WP1`~`WP3` 已验收，正式部署就绪，待启动 `WP4` 真机验收）**（最终壳层合龙、五模块全栈离线联调、四套件总回归与正式镜像部署均已交付） |
-| **当前待执行工作包** | **`WP4`：正式部署态原生 BNW/IGE 真机全链路实证验收（不回滚）+ 产出《M1Sub4工作总结报告.md》** |
-| **最近一次测试结果** | ✅ **2026-11-28 WP3 全部通过**：`run_m1sub4_tests.py` 语法 `13/13` + 3 负向自检 + `.modinfo` 校验 `10/10` + 用例 `23/23`（单测 `16/16`、全栈 `7/7`，`--filter T-19` `1/1`）、红线违规 `0`；前序三套件零回归（M1Sub1 `40/40`、M1Sub2 `38/38`、M1Sub3 `29/29`，四套件合计 `130/130` 全绿）；`MODS/Civ5AgentBridge/` 12/12 SHA256 镜像一致且缓存库清零 |
+| **总体阶段** | ✅ **已完成（`WP1`~`WP4` 全部验收闭环，正式部署态已留存不回滚，待上级 M1 评审验收与回写 `SYNC-M4-*`）** |
+| **当前待执行工作包** | **无（M1Sub4 已全面结项；后续由上级 M1 评审回写 `SYNC-M4-01`~`SYNC-M4-03` 并转入 `M1-S6`）** |
+| **最近一次测试结果** | ✅ **2026-11-28 WP4 真机全链路 + 四套件回归全部通过**：正式部署态原生 BNW（繁体中文 DX11）+ IGE 零垫片实跑 `live_smoke_client.py` **`26/26 PASS / 0 FAIL / 0 SKIP`**（覆盖全部 20 项 IPC、`get_policy_options` 与 36KB+ 双向中文分片逐片严检 `0` UTF-8 错、手动同步 `turn_seq 1→1`、`Turn 0→1` 自动推送、`Logs/Lua.log` 761 行 `0` 报错）；四套件离线回归全绿（M1Sub1 `40/40`、M1Sub2 `38/38`、M1Sub3 `29/29`、M1Sub4 `23/23`，合计 `130/130` 退出码均为 `0`）；`MODS/Civ5AgentBridge/` 12/12 SHA256 完整保留 |
 
 ---
 
@@ -41,7 +41,7 @@
 | **WP1** | 离线真实 SQLite3 测试底座 + `Civ5AgentBridgeJson.lua`（`CAB_Json`）升级加固与专项单测 | `tests/run_m1sub4_tests.py`<br>`tests/m1sub4/db_stubs.lua`<br>`tests/m1sub4/test_external_io.lua`<br>`mod/Lua/Civ5AgentBridgeJson.lua` | ✅ 已完成 | 语法 `10/10`（`CAB_ExternalIO.lua` 待创建）+ 3 负向自检；用例 `7/7`（`T-00`~`T-06`）全绿、`--filter T-03` `1/1`；红线违规 `0`；复跑 M1Sub1~3（`40/40`、`38/38`、`29/29`）零回归 | 2026-11-28 |
 | **WP2** | `mod/Lua/CAB_ExternalIO.lua` 全量实现（`X1`~`X8`）+ 跨语言 UTF-8 分片/会话/屏障/异常测试 | `mod/Lua/CAB_ExternalIO.lua`<br>`tests/m1sub4/db_stubs.lua`<br>`tests/m1sub4/test_external_io.lua` | ✅ 已完成 | 语法 `11/11`（0 待创建）+ 3 负向自检；用例 `16/16`（`T-00`~`T-15`）全绿、`--filter T-09` `1/1`；红线违规 `0`；真实 DB 审计打开 15 / 写 183 / 读 196；复跑 M1Sub1~3（`40/40`、`38/38`、`29/29`）零回归 | 2026-11-28 |
 | **WP3** | 最终壳层合龙（`UI.lua` + `.modinfo` + `Core` 退役存根）+ 五模块全栈离线联调 + 四套件回归 + 正式部署 | `mod/Lua/Civ5AgentBridgeUI.lua`<br>`mod/Civ5AgentBridge.modinfo`<br>`mod/Lua/Civ5AgentBridgeCore.lua`<br>`tests/run_m1sub4_tests.py`<br>`tests/m1sub4/fullstack_stubs.lua`<br>`tests/m1sub4/test_fullstack.lua` | ✅ 已完成 | 语法 `13/13` + 3 负向自检；`.modinfo` 校验 `10/10`；用例 `23/23`（单测 `16/16` + 全栈 `7/7`，`--filter T-19` `1/1`）；红线违规 `0`；复跑 M1Sub1~3（`40/40`、`38/38`、`29/29`，合计 `130/130` 全绿）；正式部署 12/12 SHA256 一致且缓存库已清零 | 2026-11-28 |
-| **WP4** | 正式部署态原生 BNW/IGE 真机全链路验收（不回滚）+ 产出《M1Sub4工作总结报告.md》 | `tests/m1sub4/live_smoke_client.py`<br>`docs/M1/M1Sub4/M1Sub4工作总结报告.md`<br>`docs/M1/M1Sub4/M1Sub4工作进度.md` | `[ ] 待执行` | — | — |
+| **WP4** | 正式部署态原生 BNW/IGE 真机全链路验收（不回滚）+ 产出《M1Sub4工作总结报告.md》 | `tests/m1sub4/live_smoke_client.py`<br>`docs/M1/M1Sub4/M1Sub4工作总结报告.md`<br>`docs/M1/M1Sub4/M1Sub4工作进度.md` | ✅ 已完成 | 正式部署态 BNW+IGE 零垫片实跑 `26/26 PASS / 0 FAIL / 0 SKIP`（全覆盖 20 项 IPC、双向中文大包分片严检 `0` UTF-8 错、手动同步 `turn_seq 1→1`、`Turn 0→1` 自动推送、`Logs/Lua.log` 761 行 `0` 报错）；保留正式部署态不回滚；四套件回归 `130/130` 全绿；`git status` 严守白名单 | 2026-11-28 |
 
 ---
 
@@ -129,3 +129,22 @@
     1. 新建 `tests/m1sub4/live_smoke_client.py`：落地 `sqlite3` `text_factory = bytes` 拼片解码与 `rpc_session_id` 握手协议，直接对接正式部署的 `MODS/Civ5AgentBridge/`（零临时垫片、零修改 `mod/`）；
     2. 配合用户启动原生《文明5：BNW v1.0.3.279》+ IGE 进入单人局，依次实证实机验收清单（空壳加载与右上角状态栏、首帧自动推送 `turn_overview_auto` + `turn_overview_auto_seq` + 心跳、繁/简体中文大包与 `test_large_payload` 32KB+ 分片零 UTF-8 错、`rpc_session_id` 会话重置、只读查询/写动作跨帧结算/坏 JSON 错返隔离/手动同步不递增 `turn_seq`/AI 门控与 `end_turn` 推进 `Turn N → Turn N+1` 自动推送）并核查 `Logs/Lua.log` 全程零错误；
     3. 保留正式部署态不回滚，复跑四套件总回归与 `git status` 白名单审计；产出《`M1Sub4工作总结报告.md`》（含 `A-01`~`A-10` 逐项对账与 `SYNC-M4-01`~`SYNC-M4-03` 上位文档回写建议书）并闭环更新本进度表。
+
+### Session 4 — 2026-11-28（WP4：正式部署态原生 BNW/IGE 全链路真机验收与结项交付）
+* **完成工作**：
+  1. **交付正式部署态真机验收驱动客户端 `tests/m1sub4/live_smoke_client.py`**：
+     * 完整落地 `LiveSqliteBridgeClient`：短连接 + `timeout=10.0` + `BEGIN IMMEDIATE` + 瞬态锁冲突退避重试（`R-01`）、双通道分片读取（生产通道 `text_factory = bytes` 无损拼接 + 严检通道 `text_factory = str` 逐片验证 `0 OperationalError`，实证 `I-02`）、出站 UTF-8 首字节边界对齐分片以及严格 `rpc_session_id` 会话切换与陈旧响应屏障清理；
+     * 内置 **P1 ~ P9 共 26 项实机用例（`L-01` ~ `L-26`）**，覆盖 WP4 全部必测项及模块 1 全部 **20 项 SQLite IPC 方法**，支持按阶段执行、JSON 报告导出及自动审计 `Logs/Lua.log`。
+  2. **正式部署态原生 BNW v1.0.3.279（繁体中文 DX11）+ IGE 全链路实机验收（`26/26 PASS / 0 FAIL / 0 SKIP`）**：
+     * 零临时垫片、零修改 `mod/`，先核验 `MODS/Civ5AgentBridge/` 12/12 文件 SHA256 与源码一致且 `cache/Civ5*.db` 清零；用户进图后右上角正常渲染 `Agent: Turn 0 Synced`；
+     * **P1~P5（`L-01`~`L-13`）13/13 全绿**：首帧自动推送 `turn_overview_auto`（`897B, seq=1`）+ 7 字段心跳；`Session A → Session B` 会话重置 `req_id=1` 立即生效且同会话低 `req_id=1` 严格防重放；`test_large_payload` 双向分片（入站 `5,683B` 含繁/简中文+4B 表情、出站 `36,955B / 13` 片）与繁体中文 `get_policy_options`（`3,940B / 2` 片）在双通道严检下均为 **`0` 次 UTF-8 解码错误**；全量 11 项只读接口与未知方法/缺参/越界错返全部通过；坏 JSON、非对象 JSON（`[]`/`null`）与空载荷全隔离且自动自愈；
+     * **P6（`L-14`）通过**：用户点击右上角同步按钮触发 `TURN_SYNCED`（`clock 254389→344290`，快照刷新至 `1,202B`），**`turn_seq` 严格保持 `1 → 1` 不变（`S-05`）**；
+     * **P7~P9（`L-15`~`L-26`）12/12 全绿**：全部 8 类写动作跨帧异步结算零超时（`SET_RESEARCH` 陶艺 `110ms`、`SET_PRODUCTION` `109ms`、`PURCHASE_ITEM` 秒买纪念碑 `20000→19800G` `125ms`、`BUY_PLOT` `(20,14)` `109ms`、`ADOPT_POLICY` 连开传统+5 政策 `500→70` 文化 `109~110ms`、`PROMOTE_UNIT` 勇士三连升 `Lv1→4` `109~110ms`、`UNIT_ACTION` 移动揭盲 `+2` 格 `359ms`、`CITY_ATTACK` 北京城防实机炮击蛮族战士 `359ms`）；`end_turn` 实证 `ENDTURN_BLOCKING_PRODUCTION` 保真 → 纯 RPC 自动补排生产 → 提交 `WAITING_NEXT_TURN` → AI 回合门控拦截写/选区并放行 `ping`/`get_empire_economy` → 自动推进 **`Turn 0 → Turn 1`（`turn_seq 1 → 2`）**；`Logs/Lua.log` 共 **761 行、`63` 条桥接日志、`ui_initialized=true`、`0` 条报错**。
+  3. **保留正式部署态、四套件离线总回归、白名单审计与结项文档闭环**：
+     * 按 `D-06` / `A-09` 完整保留 `MODS/Civ5AgentBridge/` 正式部署态不回滚（12/12 SHA256 一致）；
+     * 独立复跑全部 4 套离线自动化测试套件均退出码 `0`（M1Sub1 `40/40`、M1Sub2 `38/38`、M1Sub3 `29/29`、M1Sub4 `23/23`，合计 `130/130` 全绿、红线违规 `0`）；
+     * `git -C Civ5AgentBridge status --short` 确认严格落于 WP4 白名单（零触碰 `D-01` 禁止清单）；
+     * 产出《`M1Sub4工作总结报告.md`》（含 `A-01`~`A-10` 逐项对账与 `SYNC-M4-01`~`SYNC-M4-03` 上位文档回写建议书）并闭环更新本进度文档。
+* **最终结项状态 / 交接给上级 M1 评审与 `M1-S6`**：
+  * **M1Sub4（`WP1`~`WP4`）全部交付与验收标准（`A-01`~`A-10`）均已 100% 达成**，正式提交上级 M1 评审验收并统一回写 `SYNC-M4-01`~`SYNC-M4-03` 至 `docs/M1/` 上位文档；
+  * 随后可直接启动 **`M1-S6`**（模块 1 全量双模验收与顶层《02》《03》文档同步归档）。
