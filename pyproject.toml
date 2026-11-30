@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "civ5-agent-console"
+version = "0.1.0"
+description = "Civ5 Agent Command — MCP Server, shared Pydantic v2 DTO schemas, and offline sandbox for Sid Meier's Civilization V"
+requires-python = ">=3.14"
+dependencies = [
+    "mcp>=2.0",
+    "pydantic>=2.10",
+    "anyio>=4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+]
+
+[project.scripts]
+civ5-mcp = "civ5_agent_console.mcp_server.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/m2"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
