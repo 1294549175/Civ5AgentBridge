@@ -97,6 +97,7 @@ def _append_capture_record(argv: list[str], scenario: str) -> None:
         "conversation_arg": _extract_option_value(argv, "--conversation"),
         "model_arg": _extract_option_value(argv, "--model"),
         "effort_arg": _extract_option_value(argv, "--effort"),
+        "prompt_arg": _extract_option_value(argv, "-p"),
         "has_skip_permissions": "--dangerously-skip-permissions" in argv,
         "schema_arg": schema_arg,
         "schema_file_exists": schema_exists,

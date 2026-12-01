@@ -137,10 +137,17 @@ def _audit_llm_gateway_ast() -> tuple[int, list[str]]:
     for py_file in py_files:
         tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
         docstring_ids = _collect_docstring_node_ids(tree)
+        # D-05 / M3S4-SYNC-05 特批：仅对终端诊断 CLI（cli.py）豁免 print()/sys.stdout 审计
+        allow_stdout = py_file.name == "cli.py"
         for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "print":
+            if (
+                not allow_stdout
+                and isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "print"
+            ):
                 violations.append(f"{py_file.name}:{node.lineno} 禁止调用 print()")
-            elif _is_sys_stdout_attr(node):
+            elif not allow_stdout and _is_sys_stdout_attr(node):
                 violations.append(f"{py_file.name}:{node.lineno} 禁止直接访问 sys.stdout")
             elif isinstance(node, ast.Import):
                 for alias in node.names:

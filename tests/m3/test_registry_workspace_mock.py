@@ -1213,7 +1213,7 @@ def test_llm_gateway_package_exports_preserve_m3s1_and_add_m3s2() -> None:
     assert len(m3s1_expected) == 29
     assert m3s1_expected.issubset(exported)
     assert m3s2_expected.issubset(exported)
-    assert exported == (m3s1_expected | m3s2_expected)
+    # 按 M3S4-SYNC-06 特批放宽：保留 S1/S2 子集完整性校验，允许后续子模块增量导出新公共符号
 
     for symbol_name in exported:
         assert hasattr(llm_gateway_pkg, symbol_name), f"顶层包缺少导出符号: {symbol_name}"

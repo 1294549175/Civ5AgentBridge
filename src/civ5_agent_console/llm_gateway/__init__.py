@@ -6,7 +6,8 @@
     - M3-S2 阶段：增量导出最小抽象层（`base.py`）、动态工厂注册表（`registry.py`）、
       无状态 JSON 工具（`json_utils.py`）、隔离工作区提示词注入器（`prompt_workspace.py`）与
       确定性离线测试桩（`mock_provider.py`）；
-    - 后续 M3-S3 ~ M3-S4 阶段：继续增量导出实体驱动、路由器与统一网关门面。
+    - M3-S4 阶段：增量导出四角色动态路由器（`ModelRouter`）、统一网关门面（`LLMGateway`）与
+      便捷工厂（`create_default_gateway`）；严禁急切导入实体驱动、`openai`、`httpx` 或 `cli`。
 
 依赖边界与关联红线（M3-R02 / M3-R03 / M3-R05）：
     - M3-R02（进程内零耦合）：严禁导入 `civ5_agent_console.mcp_server.*`、`tests.*`、`openai`、`httpx`；
@@ -55,6 +56,10 @@ from .errors import (
     StructuredOutputError,
     redact_secrets,
 )
+from .gateway import (
+    LLMGateway,
+    create_default_gateway,
+)
 from .json_utils import (
     compact_json_schema,
     extract_first_json_object,
@@ -75,6 +80,9 @@ from .registry import (
     ProviderRegistry,
     create_default_registry,
 )
+from .router import (
+    ModelRouter,
+)
 
 __all__: list[str] = [
     "ALL_ROLE_TIERS",
@@ -94,11 +102,13 @@ __all__: list[str] = [
     "ENV_DEFAULT_PROXY",
     "ENV_TIER_TARGETS",
     "ENV_WORKSPACE_ROOT",
+    "LLMGateway",
     "LLMGenerateRequest",
     "LlmConfigError",
     "LlmGatewayConfig",
     "MockHandler",
     "MockProfileConfig",
+    "ModelRouter",
     "OpenAIApiProfileConfig",
     "PreparedWorkspace",
     "PromptWorkspaceBuilder",
@@ -114,6 +124,7 @@ __all__: list[str] = [
     "StructuredOutputError",
     "TModel",
     "compact_json_schema",
+    "create_default_gateway",
     "create_default_registry",
     "extract_first_json_object",
     "parse_and_validate_model",

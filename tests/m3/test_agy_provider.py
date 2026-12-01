@@ -1,25 +1,32 @@
-"""M3S3 赛道 A（`AgyCliProvider`）离线基础集成测试套件（WP-A1）。
+"""M3S3 赛道 A（`AgyCliProvider`）离线全分支集成测试套件（WP-A1 + WP-A2）。
 
 覆盖范围：
     - 构造契约校验：错误 Profile 类型抛 `LlmConfigError`、`capabilities` 与 `profile_id` 契约；
-    - 正常文本流式生成：隔离工作区 `cwd` 与 `GEMINI.md` 注入、NDJSON `init`/`step_update`/`result`
-      解析与噪声行忽略、`thinking_log` 始终累积、`enable_thinking` 推送门控、`seq` 单调递增与 `usage`；
+    - 隔离工作区三模式注入：`SKILL_WORKSPACE` / `RULE_WORKSPACE` / `INLINE_PROMPT` 与独立 `cwd`；
+    - 命令行参数门控：`--model` 透传与 `"default"` 省略、`--conversation` 续接、`allow_mcp_tools`
+      请求级与 Profile 默认级门控；
+    - 正常文本流式生成与容错：NDJSON `init`/`step_update`/`result` 解析与噪声行忽略、
+      `thinking_log` 始终累积、`enable_thinking` 推送门控、`seq` 单调递增、`on_stream_event`
+      回调异常隔离；
     - 结构化输出与双保险兜底：`structured_ok` 直出校验、`bad_json_then_schema_ok` 自动写临时
-      `schema_<uuid>.json` 并以 `conversation_id=None` 重试 1 次且清理临时文件、`bad_json_always`
-      耗尽抛脱敏 `StructuredOutputError`；
+      `schema_<uuid>.json` 并以 `conversation_id=None` 重试 1 次且清理临时文件、
+      `enable_schema_fallback=False` 关闭兜底、`bad_json_always` 耗尽抛脱敏 `StructuredOutputError`；
     - 错误映射与脱敏：`auth_error` 映射 `ProviderAuthError` 并脱敏密钥、`crash_nonzero` 映射
       `ProviderUnavailableError`；
-    - 超时、取消与生命周期治理：`hang_forever` 触发 `ProviderTimeoutError` 与 `CancelledError`
-      后确认 `_active_procs` 清空及 `aclose()` 幂等；
-    - 探活与默认注册表闭环：`health_check()` 正常/缺失可执行文件表现、`create_default_registry()`
-      零改动自动探测并实例化 `"agy"`。
+    - 超时、取消与防孤儿进程治理：基于 `FAKE_AGY_PID_FILE` 实测超时、`CancelledError` 取消
+      及 `aclose()` 回收后目标子进程 PID 零孤儿残留、`_active_procs` 清空；
+    - 探活与默认注册表闭环：`health_check()` 正常/缺失/超时/非零退出全分支、
+      `create_default_registry()` 零改动自动探测并实例化 `"agy"`。
 """
 
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import json
+import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -88,6 +95,45 @@ def _read_capture_records(capture_file: Path) -> list[dict[str, Any]]:
         if line.strip()
     ]
     return [json.loads(line) for line in lines]
+
+
+def _is_pid_alive(pid: int) -> bool:
+    """跨平台精确检测指定 PID 进程是否仍然存活（Windows 使用 Kernel32 句柄查询）。"""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        process_query_limited_information = 0x1000
+        still_active = 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(process_query_limited_information, False, int(pid))
+        if not handle:
+            return False
+        try:
+            exit_code = ctypes.c_ulong(0)
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return False
+            return exit_code.value == still_active
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+async def _wait_for_pid_file(pid_file: Path, timeout_sec: float = 3.0) -> int:
+    """轮询等待 `fake_agy_cli.py` 落盘子进程 PID，便于取消/关闭前拿到精确目标 PID。"""
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
+        if pid_file.is_file():
+            raw = pid_file.read_text(encoding="utf-8").strip()
+            if raw.isdigit():
+                return int(raw)
+        await asyncio.sleep(0.03)
+    raise AssertionError(f"等待伪 CLI 写入 PID 文件超时: {pid_file}")
 
 
 def test_init_rejects_wrong_profile_and_exposes_capabilities(tmp_path: Path) -> None:
@@ -352,8 +398,300 @@ def test_health_check_and_default_registry_auto_discovery(
     assert health_missing.error_code == "PROVIDER_UNAVAILABLE"
 
     registry = create_default_registry()
-    assert "agy" in registry.list_registered_types()
+    registered = set(registry.list_registered_types())
+    assert {"agy", "mock", "openai_api"}.issubset(registered)
     cfg = LlmGatewayConfig.load(env={}, overrides={"workspace_root": str(tmp_path / "reg_ws")})
     agy_instance = registry.get_or_create(cfg.profiles["agy:default"], cfg)
     assert isinstance(agy_instance, AgyCliProvider)
     asyncio.run(registry.aclose_all())
+
+
+def test_three_prompt_injection_modes_in_isolated_workspaces(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 A-02：`SKILL_WORKSPACE` / `RULE_WORKSPACE` / `INLINE_PROMPT` 三模式隔离注入与独立 `cwd`。"""
+    capture_file = tmp_path / "capture_modes.jsonl"
+    monkeypatch.setenv("FAKE_AGY_SCENARIO", "normal_text")
+    monkeypatch.setenv("FAKE_AGY_CAPTURE_FILE", str(capture_file))
+
+    sys_prompt = "你是文明5资深战略参谋，优先控制产能与科技节奏。"
+    user_prompt = "分析当前首都扩张方案"
+
+    for mode in ("SKILL_WORKSPACE", "RULE_WORKSPACE", "INLINE_PROMPT"):
+        provider = _make_provider(
+            tmp_path,
+            profile_kwargs={
+                "profile_id": f"agy:{mode.lower()}",
+                "prompt_injection_mode": mode,
+            },
+        )
+        req = LLMGenerateRequest[BaseModel](
+            role_tier="TIER1_ADVISOR",
+            prompt=user_prompt,
+            system_prompt=sys_prompt,
+        )
+        resp = asyncio.run(provider.generate(req))
+        assert resp.meta.injection_mode_used == mode
+
+    records = _read_capture_records(capture_file)
+    assert len(records) == 3
+    ws_root = (tmp_path / "workspaces").resolve()
+
+    # 1) SKILL_WORKSPACE：存在 .agents/skills/*/SKILL.md
+    rec_skill = records[0]
+    assert Path(rec_skill["cwd"]).is_relative_to(ws_root)
+    assert any(path.endswith("SKILL.md") for path in rec_skill["files"])
+    assert "GEMINI.md" not in rec_skill["files"]
+
+    # 2) RULE_WORKSPACE：存在 GEMINI.md
+    rec_rule = records[1]
+    assert Path(rec_rule["cwd"]).is_relative_to(ws_root)
+    assert "GEMINI.md" in rec_rule["files"]
+
+    # 3) INLINE_PROMPT：工作区不含注入规则文件，且 -p 内联包含 system_prompt 与 user_prompt
+    rec_inline = records[2]
+    assert Path(rec_inline["cwd"]).is_relative_to(ws_root)
+    assert rec_inline["files"] == []
+    assert sys_prompt in (rec_inline["prompt_arg"] or "")
+    assert user_prompt in (rec_inline["prompt_arg"] or "")
+
+
+def test_model_conversation_and_allow_mcp_tools_gating(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 A-02：`--model` 透传与 `"default"` 省略、`--conversation` 续接与 `allow_mcp_tools` 门控。"""
+    capture_file = tmp_path / "capture_flags.jsonl"
+    monkeypatch.setenv("FAKE_AGY_SCENARIO", "normal_text")
+    monkeypatch.setenv("FAKE_AGY_CAPTURE_FILE", str(capture_file))
+
+    # 1) profile.model="default" 且默认禁用 MCP 工具 -> 不传 --model 与 --dangerously-skip-permissions
+    p_default = _make_provider(
+        tmp_path,
+        profile_kwargs={"model": "default", "allow_mcp_tools_default": False},
+    )
+    asyncio.run(
+        p_default.generate(
+            LLMGenerateRequest[BaseModel](
+                role_tier="TIER1_ADVISOR",
+                prompt="默认参数测试",
+                system_prompt="顾问",
+            )
+        )
+    )
+
+    # 2) 请求级 model_override、conversation_id、allow_mcp_tools=True 与 effort="high"
+    asyncio.run(
+        p_default.generate(
+            LLMGenerateRequest[BaseModel](
+                role_tier="TIER1_ADVISOR",
+                prompt="覆写参数测试",
+                system_prompt="顾问",
+                effort="high",
+                model_override="gemini-2.5-pro",
+                conversation_id="conv-resume-42",
+                allow_mcp_tools=True,
+            )
+        )
+    )
+
+    # 3) Profile 级 allow_mcp_tools_default=True 与非 default 模型，请求级 allow_mcp_tools=False 仍放行
+    p_mcp_default = _make_provider(
+        tmp_path,
+        profile_kwargs={
+            "profile_id": "agy:mcp",
+            "model": "gemini-2.5-flash",
+            "allow_mcp_tools_default": True,
+        },
+    )
+    asyncio.run(
+        p_mcp_default.generate(
+            LLMGenerateRequest[BaseModel](
+                role_tier="TIER2_CHIEF",
+                prompt="Profile 默认工具权限测试",
+                system_prompt="参谋",
+                allow_mcp_tools=False,
+            )
+        )
+    )
+
+    records = _read_capture_records(capture_file)
+    assert len(records) == 3
+
+    assert records[0]["model_arg"] is None
+    assert records[0]["conversation_arg"] is None
+    assert records[0]["has_skip_permissions"] is False
+
+    assert records[1]["model_arg"] == "gemini-2.5-pro"
+    assert records[1]["conversation_arg"] == "conv-resume-42"
+    assert records[1]["effort_arg"] == "high"
+    assert records[1]["has_skip_permissions"] is True
+
+    assert records[2]["model_arg"] == "gemini-2.5-flash"
+    assert records[2]["has_skip_permissions"] is True
+
+
+def test_schema_fallback_disabled_raises_immediately_without_retry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 `enable_schema_fallback=False` 时首轮坏 JSON 直接抛 `StructuredOutputError` 不重试。"""
+    capture_file = tmp_path / "capture_no_fallback.jsonl"
+    monkeypatch.setenv("FAKE_AGY_SCENARIO", "bad_json_then_schema_ok")
+    monkeypatch.setenv("FAKE_AGY_CAPTURE_FILE", str(capture_file))
+
+    provider = _make_provider(
+        tmp_path,
+        profile_kwargs={"enable_schema_fallback": False},
+    )
+    req = LLMGenerateRequest[_DemoDirective](
+        role_tier="TIER2_CHIEF",
+        prompt="输出指令",
+        system_prompt="参谋",
+        response_model=_DemoDirective,
+    )
+    with pytest.raises(StructuredOutputError):
+        asyncio.run(provider.generate(req))
+
+    records = _read_capture_records(capture_file)
+    assert len(records) == 1
+    assert records[0]["schema_arg"] is None
+
+
+def test_stream_callback_exception_is_isolated(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 A-03：`on_stream_event` 回调抛出异常被隔离，不中断流式消费与最终响应返回。"""
+    monkeypatch.setenv("FAKE_AGY_SCENARIO", "normal_text")
+    provider = _make_provider(tmp_path)
+
+    received: list[StreamEvent] = []
+
+    async def _flaky_callback(evt: StreamEvent) -> None:
+        received.append(evt)
+        if evt.seq == 1:
+            raise RuntimeError("模拟 UI 渲染层回调异常")
+
+    req = LLMGenerateRequest[BaseModel](
+        role_tier="TIER1_ADVISOR",
+        prompt="测试回调容错",
+        system_prompt="顾问",
+        enable_thinking=True,
+    )
+    resp = asyncio.run(provider.generate(req, on_stream_event=_flaky_callback))
+
+    assert resp.text == "建议先派侦察兵探明东北迷雾。"
+    assert resp.thinking_log == "分析北线局势..."
+    assert [evt.chunk_type for evt in received] == ["THINKING", "TEXT", "TEXT"]
+    assert [evt.seq for evt in received] == [1, 2, 3]
+
+
+def test_timeout_cancel_and_aclose_leave_zero_orphan_pids(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 A-05：基于 `FAKE_AGY_PID_FILE` 实测超时、任务取消与 `aclose()` 后目标 PID 零孤儿残留。"""
+    monkeypatch.setenv("FAKE_AGY_SCENARIO", "hang_forever")
+    provider = _make_provider(tmp_path)
+
+    # 1) 超时路径：目标子进程 PID 必须彻底退出
+    pid_timeout_file = tmp_path / "pid_timeout.txt"
+    monkeypatch.setenv("FAKE_AGY_PID_FILE", str(pid_timeout_file))
+    with pytest.raises(ProviderTimeoutError):
+        asyncio.run(
+            provider.generate(
+                LLMGenerateRequest[BaseModel](
+                    role_tier="TIER1_ADVISOR",
+                    prompt="超时防孤儿验真",
+                    system_prompt="顾问",
+                    timeout_sec=0.5,
+                )
+            )
+        )
+    timeout_pid = int(pid_timeout_file.read_text(encoding="utf-8").strip())
+    assert _is_pid_alive(timeout_pid) is False
+    assert len(provider._active_procs) == 0
+
+    # 2) CancelledError 取消路径：等待子进程落盘 PID 后取消任务，确认 PID 退出
+    pid_cancel_file = tmp_path / "pid_cancel.txt"
+    monkeypatch.setenv("FAKE_AGY_PID_FILE", str(pid_cancel_file))
+
+    async def _cancel_and_verify() -> int:
+        task = asyncio.create_task(
+            provider.generate(
+                LLMGenerateRequest[BaseModel](
+                    role_tier="TIER1_ADVISOR",
+                    prompt="取消防孤儿验真",
+                    system_prompt="顾问",
+                    timeout_sec=15.0,
+                )
+            )
+        )
+        pid = await _wait_for_pid_file(pid_cancel_file)
+        assert _is_pid_alive(pid) is True
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return pid
+
+    cancel_pid = asyncio.run(_cancel_and_verify())
+    assert _is_pid_alive(cancel_pid) is False
+    assert len(provider._active_procs) == 0
+
+    # 3) aclose() 强制回收在途子进程路径
+    pid_aclose_file = tmp_path / "pid_aclose.txt"
+    monkeypatch.setenv("FAKE_AGY_PID_FILE", str(pid_aclose_file))
+
+    async def _aclose_active_proc() -> int:
+        task = asyncio.create_task(
+            provider.generate(
+                LLMGenerateRequest[BaseModel](
+                    role_tier="TIER1_ADVISOR",
+                    prompt="aclose 回收验真",
+                    system_prompt="顾问",
+                    timeout_sec=15.0,
+                )
+            )
+        )
+        pid = await _wait_for_pid_file(pid_aclose_file)
+        assert _is_pid_alive(pid) is True
+        await provider.aclose()
+        assert len(provider._active_procs) == 0
+        # 子进程被 aclose 终止后，原 generate 任务应迅速退出（通常以非零退出码抛错）
+        with pytest.raises((ProviderUnavailableError, ProviderTimeoutError, asyncio.CancelledError)):
+            await task
+        return pid
+
+    aclose_pid = asyncio.run(_aclose_active_proc())
+    assert _is_pid_alive(aclose_pid) is False
+    assert len(provider._active_procs) == 0
+
+
+def test_health_check_timeout_and_nonzero_exit_branches(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 A-05：`health_check()` 在 `--version` 超时与非零退出时返回准确错误码且不留孤儿进程。"""
+    provider = _make_provider(tmp_path)
+
+    # 1) --version 挂起超时 -> available=False, PROVIDER_TIMEOUT 且子进程被回收
+    pid_file = tmp_path / "pid_health_hang.txt"
+    monkeypatch.setenv("FAKE_AGY_SCENARIO", "version_hang")
+    monkeypatch.setenv("FAKE_AGY_PID_FILE", str(pid_file))
+    health_timeout = asyncio.run(provider.health_check(timeout_sec=0.4))
+    assert health_timeout.available is False
+    assert health_timeout.error_code == "PROVIDER_TIMEOUT"
+    assert len(provider._active_procs) == 0
+    if pid_file.is_file():
+        hang_pid = int(pid_file.read_text(encoding="utf-8").strip())
+        assert _is_pid_alive(hang_pid) is False
+
+    # 2) --version 返回非零退出码 -> available=False, PROVIDER_UNAVAILABLE
+    monkeypatch.setenv("FAKE_AGY_SCENARIO", "version_fail")
+    monkeypatch.delenv("FAKE_AGY_PID_FILE", raising=False)
+    health_fail = asyncio.run(provider.health_check(timeout_sec=5.0))
+    assert health_fail.available is False
+    assert health_fail.error_code == "PROVIDER_UNAVAILABLE"
+    assert "broken installation" in health_fail.detail

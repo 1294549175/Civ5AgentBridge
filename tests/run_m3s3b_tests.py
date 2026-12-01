@@ -9,16 +9,20 @@ M3S3 赛道 B（`OpenAICompatibleApiProvider`）独立一键自动化验收入�
      - 静态 AST 审计 `openai_api_provider.py`：零 `mcp_server` 导入、零 `tests.*` 导入、
        零 `agy_provider` 导入、零 `print()`/`sys.stdout`、非 docstring 字面量零 `--agent`；
      - 核验 `llm_gateway/__init__.py` 保持轻量导入（未急切导入 `openai`/`httpx`）；
-  2. 阶段 2（`pytest` 离线单元测试）：运行 `tests/m3/test_openai_api_provider.py` 全部用例。
+  2. 阶段 2（`pytest` 离线单元测试）：运行 `tests/m3/test_openai_api_provider.py` 全部用例；
+  3. 阶段 3（可选 `--live-api` 实机冒烟，默认关闭）：通过 `--config`/`--profile` 或环境变量
+     （`CIV5_LLM_LIVE_BASE_URL`、`CIV5_LLM_LIVE_MODEL`、`CIV5_LLM_LIVE_API_KEY_ENV`、
+     `CIV5_LLM_LIVE_PROXY`）连接真实 OpenAI 兼容端点执行 `health_check()` 与轻量流式生成。
 
 运行方式（在任意目录均可，支持自动切入 `.venv`）：
     python Civ5AgentBridge/tests/run_m3s3b_tests.py
     python Civ5AgentBridge/tests/run_m3s3b_tests.py --filter stream_options
     python Civ5AgentBridge/tests/run_m3s3b_tests.py -k "health_check"
+    python Civ5AgentBridge/tests/run_m3s3b_tests.py --live-api --config path/to/llm.json --profile api:deepseek
 
 退出码：
-    0 = 两阶段全部通过
-    1 = 阶段 1 检查或阶段 2 pytest 用例失败
+    0 = 所选阶段全部通过
+    1 = 阶段 1 检查、阶段 2 pytest 或可选阶段 3 实机冒烟失败
     2 = `.venv` 缺失或测试运行器自身异常
 """
 
@@ -26,7 +30,9 @@ from __future__ import annotations
 
 import argparse
 import ast
+import asyncio
 import importlib
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -245,8 +251,155 @@ def _run_stage2_pytest(filter_expr: str | None, extra_args: list[str]) -> int:
     return proc.returncode
 
 
+def _resolve_live_api_target(
+    *,
+    config_path: str | None,
+    profile_id: str | None,
+    timeout_sec: float,
+) -> tuple[object, object | None, str | None]:
+    """按 `--config`/`--profile` 或环境变量解析实机冒烟目标 Profile 与网关配置。
+
+    返回：
+        `(profile, gateway_config, error_message)` 三元组；成功时 `error_message` 为 `None`。
+    """
+    from civ5_agent_console.llm_gateway.config import LlmGatewayConfig, OpenAIApiProfileConfig
+
+    if config_path or profile_id:
+        gw_cfg = LlmGatewayConfig.load(config_path=config_path)
+        if profile_id:
+            target = gw_cfg.profiles.get(profile_id)
+            if target is None:
+                return None, None, f"配置中未找到指定 profile: {profile_id}"
+            if not isinstance(target, OpenAIApiProfileConfig):
+                return None, None, f"指定 profile({profile_id}) 不是 openai_api 类型"
+            return target, gw_cfg, None
+        for cand in gw_cfg.profiles.values():
+            if isinstance(cand, OpenAIApiProfileConfig):
+                return cand, gw_cfg, None
+        return None, None, "配置文件中未包含任何 openai_api 类型的 profile"
+
+    base_url = os.environ.get("CIV5_LLM_LIVE_BASE_URL", "").strip()
+    model = os.environ.get("CIV5_LLM_LIVE_MODEL", "").strip()
+    if not base_url or not model:
+        return (
+            None,
+            None,
+            "启用 --live-api 时需通过 --config/--profile 指定目标，或设置环境变量 "
+            "CIV5_LLM_LIVE_BASE_URL 与 CIV5_LLM_LIVE_MODEL（可选 CIV5_LLM_LIVE_API_KEY_ENV / CIV5_LLM_LIVE_PROXY）",
+        )
+
+    raw_key_env = os.environ.get("CIV5_LLM_LIVE_API_KEY_ENV", "").strip()
+    api_key_env: str | None = raw_key_env if raw_key_env else None
+    raw_proxy = os.environ.get("CIV5_LLM_LIVE_PROXY", "").strip()
+    proxy_url: str | None = raw_proxy if raw_proxy else None
+
+    profile = OpenAIApiProfileConfig(
+        profile_id="api:live-smoke",
+        base_url=base_url,
+        api_key_env=api_key_env,
+        model=model,
+        proxy_url=proxy_url,
+        timeout_sec=timeout_sec,
+    )
+    return profile, None, None
+
+
+async def _execute_live_api_smoke(
+    *,
+    config_path: str | None,
+    profile_id: str | None,
+    timeout_sec: float,
+) -> tuple[bool, str]:
+    """执行真实 OpenAI 兼容 API 探活与一次轻量 SSE 流式文本生成冒烟。"""
+    from civ5_agent_console.llm_gateway.base import LLMGenerateRequest
+    from civ5_agent_console.llm_gateway.config import LlmGatewayConfig, OpenAIApiProfileConfig
+    from civ5_agent_console.llm_gateway.errors import redact_secrets
+    from civ5_agent_console.llm_gateway.openai_api_provider import OpenAICompatibleApiProvider
+    from civ5_agent_console.schemas.llm import StreamEvent
+
+    profile_obj, gw_cfg_obj, err = _resolve_live_api_target(
+        config_path=config_path,
+        profile_id=profile_id,
+        timeout_sec=timeout_sec,
+    )
+    if err is not None or not isinstance(profile_obj, OpenAIApiProfileConfig):
+        return False, err or "无法解析实机冒烟目标 Profile"
+
+    gw_cfg = gw_cfg_obj if isinstance(gw_cfg_obj, LlmGatewayConfig) else None
+    secret_values: tuple[str, ...] = ()
+    if profile_obj.api_key_env:
+        raw_secret = os.environ.get(profile_obj.api_key_env, "").strip()
+        if raw_secret:
+            secret_values = (raw_secret,)
+
+    provider = OpenAICompatibleApiProvider(profile_obj, gw_cfg)
+    try:
+        health = await provider.health_check(timeout_sec=min(15.0, timeout_sec))
+        print(
+            f"  [探活] profile={profile_obj.profile_id}, available={health.available}, "
+            f"latency_ms={health.latency_ms}, detail={redact_secrets(health.detail, secret_values)}"
+        )
+        if not health.available:
+            return (
+                False,
+                f"health_check 失败: {health.error_code} - {redact_secrets(health.detail, secret_values)}",
+            )
+
+        stream_chunks = 0
+
+        async def _on_event(_evt: StreamEvent) -> None:
+            nonlocal stream_chunks
+            stream_chunks += 1
+
+        req = LLMGenerateRequest(
+            role_tier="TIER3_EXECUTOR",
+            prompt="请仅回复英文单词 OK，不要附加任何其他字符。",
+            system_prompt="你是简洁的连通性测试助手。",
+            enable_thinking=False,
+            timeout_sec=timeout_sec,
+        )
+        resp = await provider.generate(req, on_stream_event=_on_event)
+        preview = redact_secrets(resp.text.strip().replace("\n", " "), secret_values)[:120]
+        print(
+            f"  [生成] latency_ms={resp.latency_ms}, chunks={stream_chunks}, "
+            f"tokens={resp.meta.usage.total_tokens}, preview={preview!r}"
+        )
+        if not resp.text.strip():
+            return False, "实机生成返回空文本"
+        return True, f"实机冒烟通过（profile={profile_obj.profile_id}, latency_ms={resp.latency_ms}）"
+    except Exception as exc:
+        return (
+            False,
+            f"实机冒烟异常: {type(exc).__name__}: {redact_secrets(str(exc), secret_values)}",
+        )
+    finally:
+        await provider.aclose()
+
+
+def _run_stage3_live_api(
+    *,
+    config_path: str | None,
+    profile_id: str | None,
+    timeout_sec: float,
+) -> int:
+    """阶段 3（可选）：触发真实 OpenAI 兼容端点冒烟校验。返回退出码（0=通过，1=失败）。"""
+    print("\n—— 阶段 3（可选）：真实 OpenAI 兼容 API 实机冒烟 ——")
+    ok, summary = asyncio.run(
+        _execute_live_api_smoke(
+            config_path=config_path,
+            profile_id=profile_id,
+            timeout_sec=timeout_sec,
+        )
+    )
+    if ok:
+        print(f"  [通过] {summary}")
+        return 0
+    print(f"  [失败] {summary}", file=sys.stderr)
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
-    """主入口：自动切入 `.venv` 并依次执行 S3B 两阶段离线验收。"""
+    """主入口：自动切入 `.venv` 并依次执行默认两阶段离线验收（可选阶段 3 实机冒烟）。"""
     _configure_stdio()
 
     if not _in_target_venv():
@@ -268,19 +421,52 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="M3S3 赛道 B（OpenAI 兼容 API）独立一键验收脚本")
     parser.add_argument("--filter", "-k", dest="filter_expr", default=None, help="pytest -k 用例过滤表达式")
+    parser.add_argument(
+        "--live-api",
+        action="store_true",
+        default=False,
+        help="可选启用阶段 3：连接真实 OpenAI 兼容端点执行探活与轻量流式生成冒烟（默认关闭，严格离线）",
+    )
+    parser.add_argument(
+        "--config",
+        dest="config_path",
+        default=None,
+        help="仅配合 --live-api 使用：网关配置文件路径（JSON）",
+    )
+    parser.add_argument(
+        "--profile",
+        dest="profile_id",
+        default=None,
+        help="仅配合 --live-api 使用：目标 openai_api 类型 profile_id",
+    )
+    parser.add_argument(
+        "--live-timeout",
+        type=float,
+        default=45.0,
+        help="仅配合 --live-api 使用：实机冒烟单次超时秒数（默认 45.0）",
+    )
     args, extra_args = parser.parse_known_args(argv)
 
     print(f"M3S3-B 验收入口（Python: {sys.executable}）")
     s1_passed, s1_failed = _run_stage1_checks()
     s2_code = _run_stage2_pytest(args.filter_expr, extra_args)
+    s3_code = 0
+    if args.live_api:
+        s3_code = _run_stage3_live_api(
+            config_path=args.config_path,
+            profile_id=args.profile_id,
+            timeout_sec=args.live_timeout,
+        )
 
     print("\n—— 汇总 ——")
     print(f"  阶段 1 检查：通过 {s1_passed} 项，失败 {s1_failed} 项")
     print(f"  阶段 2 pytest 退出码：{s2_code}")
+    if args.live_api:
+        print(f"  阶段 3 --live-api 实机冒烟退出码：{s3_code}")
 
     if s2_code >= 2:
         return 2
-    if s1_failed > 0 or s2_code != 0:
+    if s1_failed > 0 or s2_code != 0 or s3_code != 0:
         return 1
     return 0
 

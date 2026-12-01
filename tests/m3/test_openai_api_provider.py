@@ -452,9 +452,9 @@ async def test_aclose_idempotency_and_default_registry_discovery(
     assert owned_http.is_closed is True
     await provider_owned.aclose()  # 二次调用幂等不抛错
 
-    # 3. create_default_registry() 零改动自动探测 "openai_api"
+    # 3. create_default_registry() 零改动自动探测 "openai_api"（含完整三类后端）
     registry = create_default_registry()
-    assert "openai_api" in registry.list_registered_types()
+    assert {"agy", "mock", "openai_api"}.issubset(set(registry.list_registered_types()))
     gw_cfg = LlmGatewayConfig.load(
         env={},
         overrides={
@@ -472,3 +472,315 @@ async def test_aclose_idempotency_and_default_registry_discovery(
     assert isinstance(inst, OpenAICompatibleApiProvider)
     assert inst.profile_id == "api:deepseek"
     await registry.aclose_all()
+
+
+async def test_vendor_headers_extra_body_model_override_and_sampling_params(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 A-06：多厂商 `default_headers`、`extra_body`、`model_override`、`temperature`/`max_tokens` 透传。"""
+    monkeypatch.setenv("TEST_CIV5_API_KEY", "sk-vendor-key-0001")
+    captured_headers: dict[str, str] = {}
+    captured_body: dict[str, Any] = {}
+
+    def _handler(http_req: httpx.Request) -> httpx.Response:
+        captured_headers.update({k.lower(): v for k, v in http_req.headers.items()})
+        captured_body.update(json.loads(http_req.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=_build_sse_bytes([_make_chat_chunk(content="厂商透传正常", finish_reason="stop")]),
+        )
+
+    profile = _make_profile(
+        profile_id="api:openrouter",
+        base_url="https://openrouter.ai/api/v1",
+        model="anthropic/claude-sonnet-4",
+        temperature=0.35,
+        max_tokens=512,
+        default_headers={
+            "HTTP-Referer": "https://civ5-agent.local",
+            "X-Title": "Civ5AgentBridge",
+        },
+        extra_body={
+            "provider": {"order": ["Anthropic"], "allow_fallbacks": False},
+            "enable_thinking": True,
+        },
+    )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as http_client:
+        provider = OpenAICompatibleApiProvider(profile, http_client=http_client)
+        resp = await provider.generate(
+            LLMGenerateRequest(
+                role_tier="TIER1_ADVISOR",
+                prompt="评估首都科技路线",
+                system_prompt="你是首席战略顾问",
+                model_override="deepseek/deepseek-r1",
+            )
+        )
+
+    assert resp.text == "厂商透传正常"
+    assert resp.backend_used == "api:openrouter:deepseek/deepseek-r1"
+    assert captured_headers.get("http-referer") == "https://civ5-agent.local"
+    assert captured_headers.get("x-title") == "Civ5AgentBridge"
+    assert captured_body["model"] == "deepseek/deepseek-r1"
+    assert captured_body["temperature"] == pytest.approx(0.35)
+    assert captured_body["max_tokens"] == 512
+    assert captured_body["provider"] == {"order": ["Anthropic"], "allow_fallbacks": False}
+    assert captured_body["enable_thinking"] is True
+
+
+async def test_stream_options_422_fallback_and_instance_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 A-07：`stream_options` 遇 422 同样自动去掉重试 1 次并缓存实例级降级标记。"""
+    monkeypatch.setenv("TEST_CIV5_API_KEY", "sk-test-422-secret")
+    seen_stream_options: list[bool] = []
+
+    def _handler(http_req: httpx.Request) -> httpx.Response:
+        body_json = json.loads(http_req.content.decode("utf-8"))
+        has_opt = "stream_options" in body_json
+        seen_stream_options.append(has_opt)
+        if has_opt:
+            return httpx.Response(
+                422,
+                json={"error": {"message": "Unprocessable field: stream_options"}},
+            )
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=_build_sse_bytes([_make_chat_chunk(content="422 降级成功", finish_reason="stop")]),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as http_client:
+        provider = OpenAICompatibleApiProvider(_make_profile(), http_client=http_client)
+        req = LLMGenerateRequest(role_tier="TIER2_CHIEF", prompt="测试422降级", system_prompt="参谋")
+
+        r1 = await provider.generate(req)
+        assert r1.text == "422 降级成功"
+        assert seen_stream_options == [True, False]
+
+        r2 = await provider.generate(req)
+        assert r2.text == "422 降级成功"
+        assert seen_stream_options == [True, False, False]
+
+
+async def test_json_mode_none_and_json_object_and_retry_usage_accumulation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 A-08：`json_mode="none"` 与 `"json_object"` 请求体差异及重试多轮 usage/thinking 累加。"""
+    monkeypatch.setenv("TEST_CIV5_API_KEY", "sk-json-mode-test")
+
+    # 1) json_mode="none"：不传 response_format，但 system 消息仍嵌入紧凑 Schema
+    captured_none: dict[str, Any] = {}
+
+    def _none_handler(http_req: httpx.Request) -> httpx.Response:
+        captured_none.update(json.loads(http_req.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=_build_sse_bytes(
+                [_make_chat_chunk(content='{"action": "BUILD_GRANARY", "score": 90}', finish_reason="stop")]
+            ),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_none_handler)) as http_client:
+        provider = OpenAICompatibleApiProvider(_make_profile(json_mode="none"), http_client=http_client)
+        resp_none = await provider.generate(
+            LLMGenerateRequest(
+                role_tier="TIER2_CHIEF",
+                prompt="决定建筑顺序",
+                system_prompt="你是内政参谋",
+                response_model=_SimpleDecision,
+            )
+        )
+        assert resp_none.parsed_model == _SimpleDecision(action="BUILD_GRANARY", score=90)
+        assert resp_none.meta.used_schema_fallback is False
+        assert "response_format" not in captured_none
+        assert "action" in captured_none["messages"][0]["content"]
+
+    # 2) json_mode="json_object"：携带 response_format={"type": "json_object"}，首轮坏 JSON 触发重试并累加 usage
+    call_idx = 0
+    captured_obj_bodies: list[dict[str, Any]] = []
+
+    def _obj_handler(http_req: httpx.Request) -> httpx.Response:
+        nonlocal call_idx
+        call_idx += 1
+        captured_obj_bodies.append(json.loads(http_req.content.decode("utf-8")))
+        if call_idx == 1:
+            chunks = [
+                _make_chat_chunk(reasoning_content="首轮思考"),
+                _make_chat_chunk(content='{"action": "BAD_SCORE", "score": 999}', finish_reason="stop"),
+                {
+                    "id": "c1",
+                    "object": "chat.completion.chunk",
+                    "created": 1700000001,
+                    "model": "test-model",
+                    "choices": [],
+                    "usage": {"prompt_tokens": 20, "completion_tokens": 10, "total_tokens": 30},
+                },
+            ]
+        else:
+            chunks = [
+                _make_chat_chunk(reasoning_content="修正轮思考"),
+                _make_chat_chunk(content='{"action": "FIXED_SCORE", "score": 75}', finish_reason="stop"),
+                {
+                    "id": "c2",
+                    "object": "chat.completion.chunk",
+                    "created": 1700000002,
+                    "model": "test-model",
+                    "choices": [],
+                    "usage": {"prompt_tokens": 40, "completion_tokens": 15, "total_tokens": 55},
+                },
+            ]
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=_build_sse_bytes(chunks),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_obj_handler)) as http_client:
+        provider = OpenAICompatibleApiProvider(
+            _make_profile(json_mode="json_object", max_schema_retries=1),
+            http_client=http_client,
+        )
+        resp_obj = await provider.generate(
+            LLMGenerateRequest(
+                role_tier="TIER2_CHIEF",
+                prompt="决定建筑顺序",
+                system_prompt="你是内政参谋",
+                response_model=_SimpleDecision,
+            )
+        )
+        assert resp_obj.parsed_model == _SimpleDecision(action="FIXED_SCORE", score=75)
+        assert resp_obj.meta.used_schema_fallback is True
+        assert captured_obj_bodies[0]["response_format"] == {"type": "json_object"}
+        assert resp_obj.meta.usage.prompt_tokens == 60
+        assert resp_obj.meta.usage.completion_tokens == 25
+        assert resp_obj.meta.usage.total_tokens == 85
+        assert "首轮思考" in resp_obj.thinking_log
+        assert "修正轮思考" in resp_obj.thinking_log
+
+
+async def test_error_403_500_connect_error_redaction_and_cancelled_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 A-08：403/500/网络断连异常映射与全量脱敏，以及 `asyncio.CancelledError` 原样传播。"""
+    secret = "custom-runtime-secret-token-778899"
+    monkeypatch.setenv("TEST_CIV5_API_KEY", secret)
+    req = LLMGenerateRequest(role_tier="TIER3_EXECUTOR", prompt="执行指令", system_prompt="执行者")
+
+    # 1) 403 -> ProviderAuthError（脱敏）
+    def _handler_403(http_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, json={"error": {"message": f"Forbidden key {secret}"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler_403)) as http_client:
+        provider = OpenAICompatibleApiProvider(_make_profile(), http_client=http_client)
+        with pytest.raises(ProviderAuthError) as exc_403:
+            await provider.generate(req)
+        assert exc_403.value.retryable is False
+        assert exc_403.value.details.get("status_code") == 403
+        assert secret not in str(exc_403.value)
+
+    # 2) 500 -> ProviderUnavailableError（脱敏，快速失败仅 1 次请求）
+    calls_500 = 0
+
+    def _handler_500(http_req: httpx.Request) -> httpx.Response:
+        nonlocal calls_500
+        calls_500 += 1
+        return httpx.Response(500, json={"error": {"message": f"Upstream crash with {secret}"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler_500)) as http_client:
+        provider = OpenAICompatibleApiProvider(_make_profile(), http_client=http_client)
+        with pytest.raises(ProviderUnavailableError) as exc_500:
+            await provider.generate(req)
+        assert calls_500 == 1
+        assert exc_500.value.retryable is True
+        assert exc_500.value.details.get("status_code") == 500
+        assert secret not in str(exc_500.value)
+
+    # 3) 网络断连 httpx.ConnectError -> ProviderUnavailableError（脱敏）
+    def _handler_connect_err(http_req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"Connection refused while using {secret}", request=http_req)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler_connect_err)) as http_client:
+        provider = OpenAICompatibleApiProvider(_make_profile(), http_client=http_client)
+        with pytest.raises(ProviderUnavailableError) as exc_conn:
+            await provider.generate(req)
+        assert exc_conn.value.retryable is True
+        assert secret not in str(exc_conn.value)
+
+    # 4) asyncio.CancelledError 必须原样传播（不被捕获或包装）
+    started = asyncio.Event()
+
+    async def _handler_hang(http_req: httpx.Request) -> httpx.Response:
+        started.set()
+        await asyncio.sleep(10.0)
+        return httpx.Response(200, content=b"")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler_hang)) as http_client:
+        provider = OpenAICompatibleApiProvider(_make_profile(timeout_sec=15.0), http_client=http_client)
+        task = asyncio.create_task(provider.generate(req))
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+
+async def test_health_check_405_timeout_missing_key_403_and_5xx(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 A-08：`health_check()` 覆盖缺密钥、405、超时、403 与 5xx 全分支且全量脱敏。"""
+    # 1) 缺密钥 -> available=False, PROVIDER_AUTH_FAILED
+    monkeypatch.delenv("TEST_CIV5_API_KEY", raising=False)
+    provider_no_key = OpenAICompatibleApiProvider(_make_profile(api_key_env="TEST_CIV5_API_KEY"))
+    h_missing = await provider_no_key.health_check()
+    assert h_missing.available is False
+    assert h_missing.error_code == "PROVIDER_AUTH_FAILED"
+    assert "TEST_CIV5_API_KEY" in h_missing.detail
+
+    secret = "custom-health-secret-556677"
+    monkeypatch.setenv("TEST_CIV5_API_KEY", secret)
+
+    # 2) 405 -> available=True（端点可达但未实现 /models）
+    def _handler_405(http_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(405, json={"error": {"message": "Method Not Allowed"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler_405)) as http_client:
+        provider = OpenAICompatibleApiProvider(_make_profile(), http_client=http_client)
+        h_405 = await provider.health_check()
+        assert h_405.available is True
+        assert h_405.error_code is None
+        assert "405" in h_405.detail
+
+    # 3) 超时 -> available=False, PROVIDER_TIMEOUT
+    async def _handler_slow(http_req: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(1.0)
+        return httpx.Response(200, json={"data": []})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler_slow)) as http_client:
+        provider = OpenAICompatibleApiProvider(_make_profile(), http_client=http_client)
+        h_timeout = await provider.health_check(timeout_sec=0.05)
+        assert h_timeout.available is False
+        assert h_timeout.error_code == "PROVIDER_TIMEOUT"
+
+    # 4) 403 -> available=False, PROVIDER_AUTH_FAILED（脱敏）
+    def _handler_403(http_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, json={"error": {"message": f"Denied {secret}"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler_403)) as http_client:
+        provider = OpenAICompatibleApiProvider(_make_profile(), http_client=http_client)
+        h_403 = await provider.health_check()
+        assert h_403.available is False
+        assert h_403.error_code == "PROVIDER_AUTH_FAILED"
+        assert secret not in h_403.detail
+
+    # 5) 503 -> available=False, PROVIDER_UNAVAILABLE（脱敏）
+    def _handler_503(http_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"error": {"message": f"Service unavailable {secret}"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler_503)) as http_client:
+        provider = OpenAICompatibleApiProvider(_make_profile(), http_client=http_client)
+        h_503 = await provider.health_check()
+        assert h_503.available is False
+        assert h_503.error_code == "PROVIDER_UNAVAILABLE"
+        assert secret not in h_503.detail
