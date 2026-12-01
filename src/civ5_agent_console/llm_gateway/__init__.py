@@ -1,20 +1,27 @@
 """Civ5 多模型统一网关子包初始化命名空间（`civ5_agent_console.llm_gateway`）。
 
 模块职责：
-    - WP1 阶段：作为模块 3 顶层包的轻量占位命名空间；
-    - WP3 阶段：导出 `errors.py`（脱敏工具与 7 个分层异常符号）及
+    - M3-S1 阶段：导出 `errors.py`（脱敏工具与 7 个分层异常符号）及
       `config.py`（4 类冻结 Profile 模型、`LlmGatewayConfig`、`parse_target_spec` 与路径/环境常量）；
-    - 后续 M3-S2 ~ M3-S4 阶段：继续增量导出基类、注册表、驱动、路由器与统一网关门面。
+    - M3-S2 阶段：增量导出最小抽象层（`base.py`）、动态工厂注册表（`registry.py`）、
+      无状态 JSON 工具（`json_utils.py`）、隔离工作区提示词注入器（`prompt_workspace.py`）与
+      确定性离线测试桩（`mock_provider.py`）；
+    - 后续 M3-S3 ~ M3-S4 阶段：继续增量导出实体驱动、路由器与统一网关门面。
 
-依赖边界与关联红线（M3-R01 / M3-R02 / M3-R05）：
-    - M3-R02（进程内零耦合）：严禁导入 `civ5_agent_console.mcp_server.*`；
-    - M3-R01（反重力 4 倍额度防线）：严禁定义自定义智能体配置或传入 `--agent` 参数；
+依赖边界与关联红线（M3-R02 / M3-R03 / M3-R05）：
+    - M3-R02（进程内零耦合）：严禁导入 `civ5_agent_console.mcp_server.*`、`tests.*`、`openai`、`httpx`；
     - M3-R05（密钥零落盘与脱敏）：严禁在配置或代码字面量中落盘明文密钥；
     - 静态约束：严禁执行 `print()` 或直接写入 `sys.stdout`。
 """
 
 from __future__ import annotations
 
+from .base import (
+    BaseLLMProvider,
+    LLMGenerateRequest,
+    StreamEventCallback,
+    TModel,
+)
 from .config import (
     ALL_ROLE_TIERS,
     DEFAULT_AGY_PROFILE_ID,
@@ -48,32 +55,68 @@ from .errors import (
     StructuredOutputError,
     redact_secrets,
 )
+from .json_utils import (
+    compact_json_schema,
+    extract_first_json_object,
+    parse_and_validate_model,
+)
+from .mock_provider import (
+    BUILTIN_CALL_TAGS,
+    DeterministicMockProvider,
+    MockHandler,
+)
+from .prompt_workspace import (
+    ANTI_TOOL_CALL_GUARD_TEXT,
+    PreparedWorkspace,
+    PromptWorkspaceBuilder,
+)
+from .registry import (
+    ProviderFactory,
+    ProviderRegistry,
+    create_default_registry,
+)
 
 __all__: list[str] = [
     "ALL_ROLE_TIERS",
+    "ANTI_TOOL_CALL_GUARD_TEXT",
     "AgyProfileConfig",
+    "BUILTIN_CALL_TAGS",
+    "BaseLLMProvider",
     "Civ5LlmError",
     "CustomProfileConfig",
     "DEFAULT_AGY_PROFILE_ID",
     "DEFAULT_CONFIG_RELATIVE_PATH",
     "DEFAULT_MOCK_PROFILE_ID",
     "DEFAULT_RAW_PREVIEW_MAX_LEN",
+    "DeterministicMockProvider",
     "ENV_AGY_EXE",
     "ENV_CONFIG_PATH",
     "ENV_DEFAULT_PROXY",
     "ENV_TIER_TARGETS",
     "ENV_WORKSPACE_ROOT",
+    "LLMGenerateRequest",
     "LlmConfigError",
     "LlmGatewayConfig",
+    "MockHandler",
     "MockProfileConfig",
     "OpenAIApiProfileConfig",
+    "PreparedWorkspace",
+    "PromptWorkspaceBuilder",
     "ProviderAuthError",
+    "ProviderFactory",
     "ProviderProfileConfig",
+    "ProviderRegistry",
     "ProviderTimeoutError",
     "ProviderUnavailableError",
     "QuotaProtectionViolationError",
     "REDACTED_PLACEHOLDER",
+    "StreamEventCallback",
     "StructuredOutputError",
+    "TModel",
+    "compact_json_schema",
+    "create_default_registry",
+    "extract_first_json_object",
+    "parse_and_validate_model",
     "parse_target_spec",
     "redact_secrets",
     "resolve_default_config_path",
