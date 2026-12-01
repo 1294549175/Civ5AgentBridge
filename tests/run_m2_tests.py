@@ -1,0 +1,442 @@
+# -*- coding: utf-8 -*-
+"""
+模块 2（Civ5 MCP Server）离线全量总回归一键验收入口。
+
+做什么：自动定位并切换至仓库独立虚拟环境 `Civ5AgentBridge/.venv`，按三阶段子进程隔离执行：
+  1. 阶段 1（M2S1A ~ M2S4 独立子进程串行回归）：
+     依次以独立子进程运行 `run_m2s1a_tests.py` ~ `run_m2s4_tests.py`，确保 `test_schemas.py`
+     在洁净 `sys.modules` 进程中运行，不修改已冻结前序测试彻底闭环 `M2S1B-SYNC-07`；
+  2. 阶段 2（M2S6 环境、AST 红线与 18 工具契约审计）：
+     - 核验 Python >= 3.14、`mcp`、`pydantic`、`pytest`、`server`、`cli` 可正常导入；
+     - 核验 `civ5-mcp` console_scripts 入口可解析且可执行文件存在；
+     - 静态 AST 审计 `server.py`、`cli.py`、`__main__.py` 与 `mcp_server/__init__.py`
+       （严格对齐 M2-R01 依赖白名单与 M2-R06 零 print / stdout 约束）；
+     - 核验 `create_civ5_mcp_server` 精确注册 18 个标准 MCP Tools；
+  3. 阶段 3（M2S6 E2E 自动化测试集）：
+     以独立子进程执行 `pytest tests/m2/test_mcp_server_e2e.py -v`。
+
+运行方式（在任意目录均可，支持自动切入 `.venv`）：
+    python Civ5AgentBridge/tests/run_m2_tests.py
+    python Civ5AgentBridge/tests/run_m2_tests.py --m2s6-only
+    python Civ5AgentBridge/tests/run_m2_tests.py --m2s6-only --filter diag_chunk
+
+退出码：
+    0 = 全部阶段通过
+    1 = 任意阶段检查、审计或测试失败
+    2 = `.venv` 缺失或测试运行器自身异常
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import asyncio
+from collections.abc import Callable
+import importlib
+import importlib.metadata
+from pathlib import Path
+import subprocess
+import sys
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+TESTS_DIR = PROJECT_ROOT / "tests"
+VENV_DIR = PROJECT_ROOT / ".venv"
+E2E_TEST_FILE = TESTS_DIR / "m2" / "test_mcp_server_e2e.py"
+MCP_SERVER_DIR = PROJECT_ROOT / "src" / "civ5_agent_console" / "mcp_server"
+
+SERVER_FILE = MCP_SERVER_DIR / "server.py"
+CLI_FILE = MCP_SERVER_DIR / "cli.py"
+MAIN_FILE = MCP_SERVER_DIR / "__main__.py"
+MCP_INIT_FILE = MCP_SERVER_DIR / "__init__.py"
+
+PRIOR_RUNNER_SCRIPTS: tuple[str, ...] = (
+    "run_m2s1a_tests.py",
+    "run_m2s1b_tests.py",
+    "run_m2s2_tests.py",
+    "run_m2s3_tests.py",
+    "run_m2s4_tests.py",
+)
+
+EXPECTED_18_TOOL_NAMES: frozenset[str] = frozenset(
+    {
+        "get_turn_overview",
+        "get_unit_context_and_candidates",
+        "execute_unit_step",
+        "save_turn_snapshot",
+        "load_turn_snapshot",
+        "get_bridge_status",
+        "switch_to_live",
+        "wait_for_next_turn",
+        "get_empire_intel",
+        "get_city_detail",
+        "get_progression_options",
+        "execute_city_attack",
+        "purchase_city_asset",
+        "set_city_production",
+        "set_research_tech",
+        "adopt_policy",
+        "promote_unit",
+        "end_turn",
+    }
+)
+
+_SERVER_ALLOWED_LOCAL: frozenset[str] = frozenset({"config", "errors", "runtime"})
+_CLI_ALLOWED_LOCAL: frozenset[str] = frozenset({"config", "errors", "sqlite_ipc", "runtime", "server"})
+_COMMON_FORBIDDEN_ROOTS: frozenset[str] = frozenset({"sqlite3", "httpx", "anyio"})
+_INIT_FORBIDDEN_NAMES: frozenset[str] = frozenset({"server", "cli", "__main__"})
+
+
+def _configure_stdio() -> None:
+    """在非 TTY 管道环境下将标准输出/错误流切至 UTF-8，避免 Windows GBK 编码崩溃。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            is_utf8 = (stream.encoding or "").lower().replace("-", "") == "utf8"
+            if not stream.isatty() and not is_utf8:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+def _find_venv_python() -> Path | None:
+    """定位 `.venv` 内的 Python 解释器路径。"""
+    for candidate in (
+        VENV_DIR / "Scripts" / "python.exe",
+        VENV_DIR / "bin" / "python",
+    ):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _in_target_venv() -> bool:
+    """判断当前进程是否已运行在目标 `Civ5AgentBridge/.venv` 中。"""
+    try:
+        return Path(sys.prefix).resolve() == VENV_DIR.resolve()
+    except OSError:
+        return False
+
+
+def _is_schemas_module(module_name: str) -> bool:
+    """判断模块名是否为 `civ5_agent_console.schemas` 或其子模块。"""
+    return module_name == "civ5_agent_console.schemas" or module_name.startswith(
+        "civ5_agent_console.schemas."
+    )
+
+
+def _is_allowed_server_import(module_name: str, *, is_relative: bool = False) -> bool:
+    """校验 `server.py` 导入白名单（仅 stdlib、`mcp`、`pydantic`、`schemas` 与 `.config/.errors/.runtime`）。"""
+    if is_relative:
+        return module_name in _SERVER_ALLOWED_LOCAL
+    root = module_name.split(".")[0]
+    if root in _COMMON_FORBIDDEN_ROOTS:
+        return False
+    if root in sys.stdlib_module_names or root in {"mcp", "pydantic"}:
+        return True
+    if _is_schemas_module(module_name):
+        return True
+    return module_name in {f"civ5_agent_console.mcp_server.{sub}" for sub in _SERVER_ALLOWED_LOCAL}
+
+
+def _is_allowed_cli_import(module_name: str, *, is_relative: bool = False) -> bool:
+    """校验 `cli.py` 导入白名单（仅 stdlib、`schemas` 与 `.config/.errors/.sqlite_ipc/.runtime/.server`）。"""
+    if is_relative:
+        return module_name in _CLI_ALLOWED_LOCAL
+    root = module_name.split(".")[0]
+    if root in _COMMON_FORBIDDEN_ROOTS or root == "mcp":
+        return False
+    if root in sys.stdlib_module_names:
+        return True
+    if _is_schemas_module(module_name):
+        return True
+    return module_name in {f"civ5_agent_console.mcp_server.{sub}" for sub in _CLI_ALLOWED_LOCAL}
+
+
+def _is_allowed_main_import(module_name: str, *, is_relative: bool = False) -> bool:
+    """校验 `__main__.py` 导入白名单（仅 stdlib 与 `.cli`）。"""
+    if is_relative:
+        return module_name == "cli"
+    root = module_name.split(".")[0]
+    return root in sys.stdlib_module_names or module_name == "civ5_agent_console.mcp_server.cli"
+
+
+def _audit_module_ast(
+    file_path: Path,
+    *,
+    label: str,
+    import_checker: Callable[..., bool],
+    forbid_stdout: bool,
+) -> list[str]:
+    """对 M2S6 源文件执行 AST 静态审计（零 `print()`、可选零 `sys.stdout`、白名单导入）。"""
+    violations: list[str] = []
+    tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "print":
+            violations.append(f"{label}:{node.lineno} 禁止调用 print()")
+        elif (
+            forbid_stdout
+            and isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "sys"
+            and node.attr == "stdout"
+        ):
+            violations.append(f"{label}:{node.lineno} 禁止访问 sys.stdout")
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if not import_checker(alias.name, is_relative=False):
+                    violations.append(f"{label}:{node.lineno} 禁止导入 {alias.name}")
+        elif isinstance(node, ast.ImportFrom):
+            mod_name = node.module or ""
+            if forbid_stdout and node.level == 0 and mod_name == "sys":
+                if any(alias.name == "stdout" for alias in node.names):
+                    violations.append(f"{label}:{node.lineno} 禁止从 sys 导入 stdout")
+            if node.level > 0:
+                if node.level != 1 or not import_checker(mod_name, is_relative=True):
+                    violations.append(
+                        f"{label}:{node.lineno} 禁止相对导入 level={node.level} module={mod_name!r}"
+                    )
+            elif not import_checker(mod_name, is_relative=False):
+                violations.append(f"{label}:{node.lineno} 禁止从 {mod_name} 导入")
+
+    return violations
+
+
+def _audit_m2s6_ast() -> list[str]:
+    """静态审计 `server.py`、`cli.py`、`__main__.py` 与 `mcp_server/__init__.py`。"""
+    violations: list[str] = []
+
+    targets: tuple[tuple[Path, str, Callable[..., bool], bool], ...] = (
+        (SERVER_FILE, "server.py", _is_allowed_server_import, True),
+        (CLI_FILE, "cli.py", _is_allowed_cli_import, False),
+        (MAIN_FILE, "__main__.py", _is_allowed_main_import, True),
+    )
+    for file_path, label, checker, forbid_stdout in targets:
+        if not file_path.is_file():
+            violations.append(f"缺少目标源文件: {file_path}")
+        else:
+            violations.extend(
+                _audit_module_ast(
+                    file_path,
+                    label=label,
+                    import_checker=checker,
+                    forbid_stdout=forbid_stdout,
+                )
+            )
+
+    if MCP_INIT_FILE.is_file():
+        init_tree = ast.parse(MCP_INIT_FILE.read_text(encoding="utf-8"), filename=str(MCP_INIT_FILE))
+        for node in ast.walk(init_tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    parts = set(alias.name.split("."))
+                    if parts & _INIT_FORBIDDEN_NAMES:
+                        violations.append(f"__init__.py:{node.lineno} 禁止导入 {alias.name}")
+            elif isinstance(node, ast.ImportFrom):
+                mod_parts = set((node.module or "").split("."))
+                names = {alias.name for alias in node.names}
+                if (mod_parts & _INIT_FORBIDDEN_NAMES) or (names & _INIT_FORBIDDEN_NAMES):
+                    violations.append(
+                        f"__init__.py:{node.lineno} 禁止导入或重导出 {node.module!r}: {sorted(names)}"
+                    )
+    else:
+        violations.append(f"缺少 mcp_server/__init__.py: {MCP_INIT_FILE}")
+
+    return violations
+
+
+def _run_stage1_prior_suites() -> tuple[int, int]:
+    """阶段 1：通过独立子进程依次执行 M2S1A ~ M2S4 验收脚本，避免 `sys.modules` 污染。"""
+    print("—— 阶段 1：M2S1A ~ M2S4 独立子进程回归 ——")
+    passed = 0
+    failed = 0
+
+    for script_name in PRIOR_RUNNER_SCRIPTS:
+        script_path = TESTS_DIR / script_name
+        if not script_path.is_file():
+            failed += 1
+            print(f"  [失败] 缺少前序验收脚本: {script_path}")
+            continue
+
+        print(f"  [运行] {script_name} ...")
+        proc = subprocess.run([sys.executable, str(script_path)], cwd=str(PROJECT_ROOT))
+        if proc.returncode == 0:
+            passed += 1
+            print(f"  [通过] {script_name}（退出码 0）")
+        else:
+            failed += 1
+            print(f"  [失败] {script_name}（退出码 {proc.returncode}）")
+
+    return passed, failed
+
+
+def _run_stage2_m2s6_audit() -> tuple[int, int]:
+    """阶段 2：M2S6 环境依赖、console script、AST 红线与 18 工具契约审计。"""
+    print("\n—— 阶段 2：M2S6 环境依赖、AST 红线与 18 工具契约审计 ——")
+    passed = 0
+    failed = 0
+
+    def _record(label: str, ok: bool, detail: str = "") -> None:
+        nonlocal passed, failed
+        if ok:
+            passed += 1
+            suffix = f"（{detail}）" if detail else ""
+            print(f"  [通过] {label}{suffix}")
+        else:
+            failed += 1
+            suffix = f"：{detail}" if detail else ""
+            print(f"  [失败] {label}{suffix}")
+
+    _record(
+        "Python >= 3.14",
+        sys.version_info >= (3, 14),
+        f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+    )
+
+    for mod_name in (
+        "pytest",
+        "pydantic",
+        "mcp",
+        "civ5_agent_console.mcp_server.server",
+        "civ5_agent_console.mcp_server.cli",
+    ):
+        try:
+            mod = importlib.import_module(mod_name)
+            ver = getattr(mod, "__version__", "ok")
+            _record(f"导入 {mod_name}", True, f"version={ver}" if ver != "ok" else "ok")
+        except Exception as exc:
+            _record(f"导入 {mod_name}", False, str(exc))
+
+    # 校验 civ5-mcp console script 入口与可执行文件
+    eps = [ep for ep in importlib.metadata.entry_points(group="console_scripts") if ep.name == "civ5-mcp"]
+    scripts_dir = Path(sys.executable).resolve().parent
+    exe_exists = any((scripts_dir / name).is_file() for name in ("civ5-mcp.exe", "civ5-mcp"))
+    ep_ok = bool(eps) and eps[0].value == "civ5_agent_console.mcp_server.cli:main" and exe_exists
+    _record(
+        "civ5-mcp console script 入口绑定",
+        ep_ok,
+        f"{eps[0].value}" if ep_ok else f"entry_points={eps!r}, exe_exists={exe_exists}",
+    )
+
+    # AST 红线与单向依赖白名单审计
+    violations = _audit_m2s6_ast()
+    _record(
+        "S6-01 静态 AST 零 print() / stdout 隔离 / 单向依赖白名单审计",
+        not violations,
+        "server.py + cli.py + __main__.py + __init__.py" if not violations else "; ".join(violations),
+    )
+
+    # 校验 18 个 MCP Tools 注册名称集合
+    try:
+        from civ5_agent_console.mcp_server.config import (
+            McpServerConfig,
+            resolve_default_mock_snapshot_path,
+        )
+        from civ5_agent_console.mcp_server.runtime import Civ5BridgeRuntime
+        from civ5_agent_console.mcp_server.server import create_civ5_mcp_server
+
+        cfg = McpServerConfig.from_env_and_args(
+            cli_overrides={"mock_snapshot_path": str(resolve_default_mock_snapshot_path())},
+            env={},
+        )
+        runtime = Civ5BridgeRuntime.from_config(cfg)
+        mcp_server = create_civ5_mcp_server(runtime)
+        tools = asyncio.run(mcp_server.list_tools())
+        actual_names = {tool.name for tool in tools}
+        contract_ok = len(tools) == 18 and actual_names == EXPECTED_18_TOOL_NAMES
+        detail = (
+            "18/18 精确匹配"
+            if contract_ok
+            else f"count={len(tools)}, missing={sorted(EXPECTED_18_TOOL_NAMES - actual_names)}, extra={sorted(actual_names - EXPECTED_18_TOOL_NAMES)}"
+        )
+        _record("S6-02 18 个标准 MCP Tools 契约核验", contract_ok, detail)
+    except Exception as exc:
+        _record("S6-02 18 个标准 MCP Tools 契约核验", False, str(exc))
+
+    return passed, failed
+
+
+def _run_stage3_e2e_pytest(filter_expr: str | None, extra_args: list[str]) -> int:
+    """阶段 3：在 `.venv` 中以独立子进程执行 M2S6 E2E 测试套件。"""
+    print("\n—— 阶段 3：M2S6 双传输与 CLI E2E pytest 测试 ——")
+    if not E2E_TEST_FILE.is_file():
+        print(f"  [错误] E2E 测试文件不存在: {E2E_TEST_FILE}", file=sys.stderr)
+        return 2
+
+    cmd = [sys.executable, "-m", "pytest", str(E2E_TEST_FILE), "-v"]
+    if filter_expr:
+        cmd.extend(["-k", filter_expr])
+    if extra_args:
+        cmd.extend(extra_args)
+
+    proc = subprocess.run(cmd, cwd=str(PROJECT_ROOT))
+    return proc.returncode
+
+
+def main(argv: list[str] | None = None) -> int:
+    """主入口：自动切入 `.venv` 并依次执行三阶段全量回归与审计。"""
+    _configure_stdio()
+
+    if not _in_target_venv():
+        venv_python = _find_venv_python()
+        if venv_python is None:
+            print(
+                f"[错误] 未找到独立虚拟环境 {VENV_DIR}，请先创建并安装依赖：\n"
+                f'  python -m venv "{VENV_DIR}"\n'
+                f'  "{VENV_DIR / "Scripts" / "python.exe"}" -m pip install -e ".[dev]"',
+                file=sys.stderr,
+            )
+            return 2
+        reexec_cmd = [
+            str(venv_python),
+            str(Path(__file__).resolve()),
+            *(argv if argv is not None else sys.argv[1:]),
+        ]
+        return subprocess.run(reexec_cmd).returncode
+
+    parser = argparse.ArgumentParser(description="模块 2（Civ5 MCP Server）离线全量总回归入口")
+    parser.add_argument(
+        "--m2s6-only",
+        action="store_true",
+        help="跳过阶段 1（M2S1A~M2S4 子进程回归），仅运行阶段 2 审计与阶段 3 E2E",
+    )
+    parser.add_argument(
+        "--filter",
+        "-k",
+        dest="filter_expr",
+        default=None,
+        help="透传给阶段 3 pytest -k 的用例过滤表达式",
+    )
+    args, extra_args = parser.parse_known_args(argv)
+
+    print(f"模块 2 全量总回归（Python: {sys.executable}）")
+
+    if args.m2s6_only:
+        s1_passed, s1_failed = 0, 0
+        print("—— 阶段 1：已按 --m2s6-only 跳过 M2S1A ~ M2S4 前序回归 ——")
+    else:
+        s1_passed, s1_failed = _run_stage1_prior_suites()
+
+    s2_passed, s2_failed = _run_stage2_m2s6_audit()
+    s3_code = _run_stage3_e2e_pytest(args.filter_expr, extra_args)
+
+    print("\n—— 模块 2 总回归汇总 ——")
+    if not args.m2s6_only:
+        print(f"  阶段 1（M2S1A~M2S4 子进程）：通过 {s1_passed} 套，失败 {s1_failed} 套")
+    print(f"  阶段 2（M2S6 环境/AST/契约审计）：通过 {s2_passed} 项，失败 {s2_failed} 项")
+    print(f"  阶段 3（M2S6 E2E pytest）：退出码 {s3_code}")
+
+    if s3_code >= 2:
+        return 2
+    if s1_failed > 0 or s2_failed > 0 or s3_code != 0:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except SystemExit:
+        raise
+    except Exception as exc:
+        print(f"[异常] 测试运行器内部错误: {exc}", file=sys.stderr)
+        raise SystemExit(2)

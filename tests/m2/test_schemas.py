@@ -810,8 +810,9 @@ def test_schemas_wp3_full_public_exports_completeness() -> None:
         | set(actions.__all__)
         | set(bridge.__all__)
     )
-    assert set(schemas_pkg.__all__) == expected
-    assert len(schemas_pkg.__all__) == 66
+    # 校验原 M2 四大子模块 66 个符号完整保留，同时允许 M3+ 增量追加导出
+    assert len(expected) == 66
+    assert expected.issubset(set(schemas_pkg.__all__))
     for symbol in expected:
         assert hasattr(schemas_pkg, symbol), f"schemas.__init__ 缺少导出符号: {symbol}"
 

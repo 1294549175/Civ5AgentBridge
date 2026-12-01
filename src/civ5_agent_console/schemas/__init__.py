@@ -2,11 +2,12 @@
 
 模块职责：
     集中导出模块 2 ~ 模块 6 跨模块共享的强类型数据契约模型与 `Literal` 枚举，
-    完整涵盖 `common`、`game_state`、`actions` 与 `bridge` 四大契约子模块。
+    完整涵盖 `common`、`game_state`、`actions`、`bridge` 与 `llm` 五大契约子模块。
 
-依赖边界与关联红线（M2-R01 / M2-R04 / D-02 / D-03）：
+依赖边界与关联红线（M2-R01 / M2-R04 / M3-R02 / D-02 / D-03）：
     - 仅允许依赖 Python 标准库与 `pydantic`（v2）；
-    - 严禁导入 `mcp`、`sqlite3`、`asyncio`、`httpx`、`anyio` 或 `civ5_agent_console.mcp_server.*`；
+    - 严禁导入 `openai`、`httpx`、`mcp`、`sqlite3`、`asyncio`、`anyio`、
+      `civ5_agent_console.mcp_server.*` 或 `civ5_agent_console.llm_gateway.*`；
     - 严禁包含任何磁盘/网络 I/O、环境变量读取、全局可变运行态或业务逻辑。
 """
 
@@ -86,6 +87,21 @@ from .game_state import (
     UnlockableBranchDTO,
     VisibilitySummaryDTO,
 )
+from .llm import (
+    ApiJsonMode,
+    Civ5LlmBaseDTO,
+    EffortLevel,
+    LLMResponse,
+    LLMResponseMeta,
+    PromptInjectionMode,
+    ProviderCapabilities,
+    ProviderHealthDTO,
+    RoleTier,
+    RouteTargetDTO,
+    StreamChunkType,
+    StreamEvent,
+    TokenUsageDTO,
+)
 
 __all__: list[str] = [
     # common
@@ -158,4 +174,18 @@ __all__: list[str] = [
     "PingResultDTO",
     "SnapshotV2Document",
     "SwitchModeResultDTO",
+    # llm
+    "ApiJsonMode",
+    "Civ5LlmBaseDTO",
+    "EffortLevel",
+    "LLMResponse",
+    "LLMResponseMeta",
+    "PromptInjectionMode",
+    "ProviderCapabilities",
+    "ProviderHealthDTO",
+    "RoleTier",
+    "RouteTargetDTO",
+    "StreamChunkType",
+    "StreamEvent",
+    "TokenUsageDTO",
 ]
