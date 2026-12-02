@@ -1478,6 +1478,9 @@ local function makeGame(w)
         GetActiveTeam = function() return S.visionTeamOf(w) end,
         IsDebugMode = function() return false end,
         IsOption = function(optId) return w.gameOptions[optId] == true end,
+        SetAdvisorCityAttackInterrupt = function(flag) w.advisorCityAttackInterrupt = (flag == true) end,
+        SetAdvisorBadAttackInterrupt = function(flag) w.advisorBadAttackInterrupt = (flag == true) end,
+        SetCombatWarned = function(flag) w.combatWarned = (flag == true) end,
         GetResourceUsageType = function(resourceID)
             local row = w.info.Resources[resourceID]
             if row == nil then return -1 end

@@ -1,0 +1,1 @@
+-- WP0_DiploLoader.lua：DiplomacyUIAddin 空壳入口（挂入 LeaderHeadRoot）

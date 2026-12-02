@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Context>
+  <Box Anchor="L,T" Offset="12,80" Size="260,26" Color="20,40,80,180">
+    <Label ID="WP0DiploLabel" Anchor="C,C" Font="TwCenMT14" ColorSet="Beige_Black_Alpha" String="WP0 DiploCtx: Ready" />
+  </Box>
+</Context>

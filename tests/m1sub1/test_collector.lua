@@ -292,12 +292,23 @@ test("T-00", "冒烟与静态红线：CAB_InfoCollector.lua 加载洁净、导�
         skip("mod/Lua/CAB_InfoCollector.lua 尚未创建（WP2 起实现）")
     end
 
-    -- 静态源码红线扫查（A-05、A-06）
-    local src, readErr = __py_read_file("mod/Lua/CAB_InfoCollector.lua")
-    notNil(src, "应能读取 CAB_InfoCollector.lua 源码：" .. tostring(readErr))
-    isNil(src:find("CanMoveOrAttackInto", 1, true), "A-05 红线：源码严禁出现 CanMoveOrAttackInto")
-    isNil(src:find("AirRaidCore", 1, true), "A-06 红线：源码严禁出现 AirRaidCore")
-    isNil(src:find("AR_EnumerateTargets", 1, true), "A-06 红线：源码严禁出现 AR_EnumerateTargets")
+    -- 静态源码红线扫查（A-05、A-06）：覆盖门面与全部 6 个横向领域子文件
+    local collectorFiles = {
+        "mod/Lua/CAB_InfoCollector.lua",
+        "mod/Lua/CAB_Collector_Core.lua",
+        "mod/Lua/CAB_Collector_Tactical.lua",
+        "mod/Lua/CAB_Collector_City.lua",
+        "mod/Lua/CAB_Collector_Domestic.lua",
+        "mod/Lua/CAB_Collector_Diplo.lua",
+        "mod/Lua/CAB_Collector_World.lua",
+    }
+    for _, relpath in ipairs(collectorFiles) do
+        local src, readErr = __py_read_file(relpath)
+        notNil(src, "应能读取 " .. relpath .. " 源码：" .. tostring(readErr))
+        isNil(src:find("CanMoveOrAttackInto", 1, true), "A-05 红线：" .. relpath .. " 严禁出现 CanMoveOrAttackInto")
+        isNil(src:find("AirRaidCore", 1, true), "A-06 红线：" .. relpath .. " 严禁出现 AirRaidCore")
+        isNil(src:find("AR_EnumerateTargets", 1, true), "A-06 红线：" .. relpath .. " 严禁出现 AR_EnumerateTargets")
+    end
 
     local globalsBefore = globalSnapshot()
     local includesBefore = snapshotIncludes()
@@ -306,11 +317,20 @@ test("T-00", "冒烟与静态红线：CAB_InfoCollector.lua 加载洁净、导�
     truthy(ok, "include('CAB_InfoCollector') 应成功，实际报错：" .. tostring(err))
 
     isType(CAB_Collector, "table", "应导出全局表 CAB_Collector")
-    -- A-01：仅允许加载自身与唯一依赖 CAB_Config 一次
+    -- A-01（V2 横向拆分兼容）：仅允许加载自身、唯一外部依赖 CAB_Config 及同层 6 个领域子文件各一次
     same(
         includeDiff(includesBefore),
-        { CAB_InfoCollector = 1, CAB_Config = 1 },
-        "CAB_InfoCollector 应仅 include CAB_Config 一次"
+        {
+            CAB_InfoCollector = 1,
+            CAB_Config = 1,
+            CAB_Collector_Core = 1,
+            CAB_Collector_Tactical = 1,
+            CAB_Collector_City = 1,
+            CAB_Collector_Domestic = 1,
+            CAB_Collector_Diplo = 1,
+            CAB_Collector_World = 1,
+        },
+        "CAB_InfoCollector 应仅 include CAB_Config 与同层 6 个领域子文件各一次"
     )
     local allowed = { CAB_Collector = true, CAB_Config = true }
     for _, name in ipairs(newGlobals(globalsBefore)) do

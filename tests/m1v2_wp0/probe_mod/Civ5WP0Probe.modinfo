@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Civ5WP0Probe.modinfo —— M1-V2 WP-0 独立前置技术验证探针 Mod
+  做什么：严格隔离于正式 Civ5AgentBridge，同时注册 InGameUIAddin 与 DiplomacyUIAddin 双空壳入口点，
+          用于在原生 BNW v1.0.3.279 + IGE 下实机验证 EXP-V2-01 ~ EXP-V2-06。
+  为什么：避免修改正式 mod/ 源码；验证结束后可直接删除 MODS/Civ5WP0Probe 实现零污染回滚。
+-->
+<Mod id="d8b2f410-9c31-4e77-a85e-0192837465ab" version="1">
+  <Properties>
+    <Name>Civ5 WP-0 Technical Probe (M1-V2 前置验证探针)</Name>
+    <Teaser>独立隔离的技术验证探针，验证 AI 外交弹窗、攻城弹窗、双边交易、硬阻塞与全图性能</Teaser>
+    <Description>Civ5 Agent Command M1-V2 阶段 WP-0 专用临时验证探针，独立使用 ModUserData/Civ5WP0Probe-1.db，不修改正式 Civ5AgentBridge。</Description>
+    <Authors>Civ5AgentBridge Team</Authors>
+    <AffectsSavedGames>0</AffectsSavedGames>
+    <SupportsSinglePlayer>1</SupportsSinglePlayer>
+    <SupportsMultiplayer>0</SupportsMultiplayer>
+  </Properties>
+  <Dependencies>
+    <Game minversion="1.0.3.279" maxversion="1.0.3.279" />
+  </Dependencies>
+  <Files>
+    <File import="1">Lua/WP0_Json.lua</File>
+    <File import="1">Lua/WP0_ProbeCore.lua</File>
+    <File import="1">Lua/WP0_InGameUI.xml</File>
+    <File import="1">Lua/WP0_InGameUI.lua</File>
+    <File import="1">Lua/WP0_InGameLoader.xml</File>
+    <File import="1">Lua/WP0_InGameLoader.lua</File>
+    <File import="1">Lua/WP0_DiploUI.xml</File>
+    <File import="1">Lua/WP0_DiploUI.lua</File>
+    <File import="1">Lua/WP0_DiploLoader.xml</File>
+    <File import="1">Lua/WP0_DiploLoader.lua</File>
+  </Files>
+  <EntryPoints>
+    <EntryPoint type="InGameUIAddin" file="Lua/WP0_InGameLoader.lua">
+      <Name>Civ5WP0InGameProbe</Name>
+      <Description>WP-0 InGameUIAddin Probe Loader</Description>
+    </EntryPoint>
+    <EntryPoint type="DiplomacyUIAddin" file="Lua/WP0_DiploLoader.lua">
+      <Name>Civ5WP0DiploProbe</Name>
+      <Description>WP-0 DiplomacyUIAddin Probe Loader</Description>
+    </EntryPoint>
+  </EntryPoints>
+</Mod>

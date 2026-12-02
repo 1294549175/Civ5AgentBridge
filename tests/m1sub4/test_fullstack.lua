@@ -253,19 +253,30 @@ test("T-17", "冷启动自底向上加载 6 模块、首帧自动推送与 4 项
     local hid = S.bootUI()
     notNil(hid, "冷启动应成功打开真实 SQLite3 数据库")
 
-    -- 1. 核验精确自底向上加载顺序与有状态模块仅加载 1 次
+    -- 1. 核验精确自底向上加载顺序（顶层 6 模块相对顺序严格单调 + 有状态模块仅加载 1 次）
+    local expectedTopOrder = {
+        "CAB_Config",
+        "Civ5AgentBridgeJson",
+        "CAB_ExternalIO",
+        "CAB_InfoCollector",
+        "CAB_TaskExecutor",
+        "CAB_Dispatcher",
+        "Civ5AgentBridgeUI",
+    }
+    local topSet = {}
+    for _, name in ipairs(expectedTopOrder) do
+        topSet[name] = true
+    end
+    local actualTopOrder = {}
+    for _, name in ipairs(S.includeOrder) do
+        if topSet[name] then
+            actualTopOrder[#actualTopOrder + 1] = name
+        end
+    end
     same(
-        S.includeOrder,
-        {
-            "CAB_Config",
-            "Civ5AgentBridgeJson",
-            "CAB_ExternalIO",
-            "CAB_InfoCollector",
-            "CAB_TaskExecutor",
-            "CAB_Dispatcher",
-            "Civ5AgentBridgeUI",
-        },
-        "Civ5AgentBridgeUI.lua 必须严格按自底向上顺序冷加载全部 6 个正式模块"
+        actualTopOrder,
+        expectedTopOrder,
+        "Civ5AgentBridgeUI.lua 必须严格按自底向上顺序冷加载全部 6 个正式顶层门面模块"
     )
     eq(S.includeCount["Civ5AgentBridgeJson"], 1, "Civ5AgentBridgeJson 应精确加载 1 次")
     eq(S.includeCount["CAB_ExternalIO"], 1, "CAB_ExternalIO 有状态模块应精确加载 1 次")

@@ -167,19 +167,16 @@ test("T-00", "WP1 冒烟与静态红线：CAB_TaskExecutor.lua 加载洁净、�
         skip("mod/Lua/CAB_TaskExecutor.lua 尚未创建")
     end
 
-    -- 1. 静态源码红线扫查（A-01 / A-04 / A-08）
-    local src, readErr = __py_read_file("mod/Lua/CAB_TaskExecutor.lua")
-    notNil(src, "应能读取 CAB_TaskExecutor.lua 源码：" .. tostring(readErr))
-
-    -- 仅检查非注释代码行，避免注释中提及红线名称引起误报
-    local codeLines = {}
-    for line in (src .. "\n"):gmatch("(.-)\n") do
-        if not line:match("^%s*%-%-") then
-            codeLines[#codeLines + 1] = line
-        end
-    end
-    local codeOnly = table.concat(codeLines, "\n")
-
+    -- 1. 静态源码红线扫查（A-01 / A-04 / A-08）：覆盖门面与全部 6 个横向领域子文件
+    local executorFiles = {
+        "mod/Lua/CAB_TaskExecutor.lua",
+        "mod/Lua/CAB_Executor_Core.lua",
+        "mod/Lua/CAB_Executor_Unit.lua",
+        "mod/Lua/CAB_Executor_City.lua",
+        "mod/Lua/CAB_Executor_Domestic.lua",
+        "mod/Lua/CAB_Executor_Diplo.lua",
+        "mod/Lua/CAB_Executor_World.lua",
+    }
     local forbiddenTokens = {
         "CanMoveOrAttackInto",
         "AirRaidCore",
@@ -191,13 +188,32 @@ test("T-00", "WP1 冒烟与静态红线：CAB_TaskExecutor.lua 加载洁净、�
         "CAB_ExternalIO",
         "CAB_Dispatcher",
     }
-    for _, token in ipairs(forbiddenTokens) do
-        isNil(codeOnly:find(token, 1, true), "静态红线：非注释代码严禁出现 " .. token)
+    local facadeCodeOnly = nil
+    for idx, relpath in ipairs(executorFiles) do
+        local src, readErr = __py_read_file(relpath)
+        notNil(src, "应能读取 " .. relpath .. " 源码：" .. tostring(readErr))
+
+        local codeLines = {}
+        for line in (src .. "\n"):gmatch("(.-)\n") do
+            if not line:match("^%s*%-%-") then
+                codeLines[#codeLines + 1] = line
+            end
+        end
+        local codeOnly = table.concat(codeLines, "\n")
+        if idx == 1 then
+            facadeCodeOnly = codeOnly
+        else
+            eq(countPattern(codeOnly, "include%s*%("), 0, relpath .. " 子文件不得自行调用 include")
+        end
+
+        for _, token in ipairs(forbiddenTokens) do
+            isNil(codeOnly:find(token, 1, true), "静态红线：" .. relpath .. " 非注释代码严禁出现 " .. token)
+        end
     end
 
-    eq(countPattern(codeOnly, 'include%s*%(%s*"CAB_Config"%s*%)'), 1, "应恰好 include('CAB_Config') 一次")
-    eq(countPattern(codeOnly, 'include%s*%(%s*"CAB_InfoCollector"%s*%)'), 1, "应恰好 include('CAB_InfoCollector') 一次")
-    eq(countPattern(codeOnly, "include%s*%("), 2, "源码总 include 调用数应恰好为 2")
+    eq(countPattern(facadeCodeOnly, 'include%s*%(%s*"CAB_Config"%s*%)'), 1, "门面应恰好 include('CAB_Config') 一次")
+    eq(countPattern(facadeCodeOnly, 'include%s*%(%s*"CAB_InfoCollector"%s*%)'), 1, "门面应恰好 include('CAB_InfoCollector') 一次")
+    eq(countPattern(facadeCodeOnly, "include%s*%("), 3, "门面源码总 include 调用点应恰好为 3（含子文件循环加载）")
 
     -- 2. 动态加载洁净验证（A-01）
     local globalsBefore = globalSnapshot()
@@ -234,11 +250,27 @@ test("T-00", "WP1 冒烟与静态红线：CAB_TaskExecutor.lua 加载洁净、�
     end
     eq(actualExportCount, 12, "A-01：CAB_Executor 导出函数总数必须精确为 12")
 
-    -- CAB_TaskExecutor 直接 include CAB_Config + CAB_InfoCollector，后者内部再 include CAB_Config 一次
+    -- CAB_TaskExecutor 守卫加载 CAB_Config + CAB_InfoCollector（各仅 1 次）及各自 6 个同层子文件
     same(
         includeDiff(includesBefore),
-        { CAB_TaskExecutor = 1, CAB_InfoCollector = 1, CAB_Config = 2 },
-        "加载依赖计数应精确匹配单向依赖拓扑"
+        {
+            CAB_TaskExecutor = 1,
+            CAB_InfoCollector = 1,
+            CAB_Config = 1,
+            CAB_Collector_Core = 1,
+            CAB_Collector_Tactical = 1,
+            CAB_Collector_City = 1,
+            CAB_Collector_Domestic = 1,
+            CAB_Collector_Diplo = 1,
+            CAB_Collector_World = 1,
+            CAB_Executor_Core = 1,
+            CAB_Executor_Unit = 1,
+            CAB_Executor_City = 1,
+            CAB_Executor_Domestic = 1,
+            CAB_Executor_Diplo = 1,
+            CAB_Executor_World = 1,
+        },
+        "加载依赖计数应精确匹配 V2 五层单向与领域横向拆分拓扑"
     )
 
     local allowed = { CAB_Config = true, CAB_Collector = true, CAB_Executor = true }

@@ -57,7 +57,19 @@ SYNTAX_TARGETS: list[tuple[str, bool]] = [
     ("mod/Lua/Civ5AgentBridgeLoader.lua", True),
     ("mod/Lua/Civ5AgentBridgeUI.lua", True),
     ("mod/Lua/CAB_Config.lua", True),
+    ("mod/Lua/CAB_Collector_Core.lua", True),
+    ("mod/Lua/CAB_Collector_Tactical.lua", True),
+    ("mod/Lua/CAB_Collector_City.lua", True),
+    ("mod/Lua/CAB_Collector_Domestic.lua", True),
+    ("mod/Lua/CAB_Collector_Diplo.lua", True),
+    ("mod/Lua/CAB_Collector_World.lua", True),
     ("mod/Lua/CAB_InfoCollector.lua", True),
+    ("mod/Lua/CAB_Executor_Core.lua", True),
+    ("mod/Lua/CAB_Executor_Unit.lua", True),
+    ("mod/Lua/CAB_Executor_City.lua", True),
+    ("mod/Lua/CAB_Executor_Domestic.lua", True),
+    ("mod/Lua/CAB_Executor_Diplo.lua", True),
+    ("mod/Lua/CAB_Executor_World.lua", True),
     ("mod/Lua/CAB_TaskExecutor.lua", True),
     ("mod/Lua/CAB_Dispatcher.lua", True),
     ("mod/Lua/CAB_ExternalIO.lua", True),
@@ -67,12 +79,24 @@ SYNTAX_TARGETS: list[tuple[str, bool]] = [
     (FULLSTACK_CASE_FILE, True),
 ]
 
-# 正式合龙 10 个 VFS 文件清单（严格对齐决策 D-02 / D-05 与《M1Sub4工作计划.md》§4.3）
+# 正式合龙 VFS 文件清单（V1 10 基线文件 + WP-0B 横向拆分 12 域子文件，共 22 个）
 EXPECTED_MODINFO_FILES: list[str] = [
     "Lua/CAB_Config.lua",
     "Lua/Civ5AgentBridgeJson.lua",
     "Lua/CAB_ExternalIO.lua",
+    "Lua/CAB_Collector_Core.lua",
+    "Lua/CAB_Collector_Tactical.lua",
+    "Lua/CAB_Collector_City.lua",
+    "Lua/CAB_Collector_Domestic.lua",
+    "Lua/CAB_Collector_Diplo.lua",
+    "Lua/CAB_Collector_World.lua",
     "Lua/CAB_InfoCollector.lua",
+    "Lua/CAB_Executor_Core.lua",
+    "Lua/CAB_Executor_Unit.lua",
+    "Lua/CAB_Executor_City.lua",
+    "Lua/CAB_Executor_Domestic.lua",
+    "Lua/CAB_Executor_Diplo.lua",
+    "Lua/CAB_Executor_World.lua",
     "Lua/CAB_TaskExecutor.lua",
     "Lua/CAB_Dispatcher.lua",
     "Lua/Civ5AgentBridgeUI.xml",
@@ -497,13 +521,21 @@ def run_modinfo_validation() -> tuple[int, int]:
     all_forward_slash = all("\\" not in p for p in actual_files)
     no_duplicates = len(actual_files) == len(set(actual_files))
     no_core = all("Civ5AgentBridgeCore" not in p for p in actual_files)
-    exact_10_match = set(actual_files) == set(EXPECTED_MODINFO_FILES) and len(actual_files) == 10
+    exact_match = set(actual_files) == set(EXPECTED_MODINFO_FILES) and len(actual_files) == len(EXPECTED_MODINFO_FILES)
     all_exist = all((PROJECT_ROOT / "mod" / p).is_file() for p in actual_files)
 
-    check("VFS 文件清单精确为 10 个正式文件且无重复", exact_10_match and no_duplicates, f"actual={actual_files}")
+    check(
+        f"VFS 文件清单精确匹配 {len(EXPECTED_MODINFO_FILES)} 个正式文件且无重复",
+        exact_match and no_duplicates,
+        f"actual_count={len(actual_files)}, expected_count={len(EXPECTED_MODINFO_FILES)}",
+    )
     check("全部 <File> 均为 import='1' 且全正斜杠 /", all_import_1 and all_forward_slash, f"import1={all_import_1}, slash={all_forward_slash}")
     check("已彻底移除旧单体 Lua/Civ5AgentBridgeCore.lua", no_core, f"actual={actual_files}")
-    check("清单中全部 10 个文件均存在于 mod/ 磁盘目录", all_exist, f"missing={[p for p in actual_files if not (PROJECT_ROOT / 'mod' / p).is_file()]}")
+    check(
+        f"清单中全部 {len(EXPECTED_MODINFO_FILES)} 个文件均存在于 mod/ 磁盘目录",
+        all_exist,
+        f"missing={[p for p in actual_files if not (PROJECT_ROOT / 'mod' / p).is_file()]}",
+    )
 
     entry_elems = root.findall("./EntryPoints/EntryPoint")
     check(
