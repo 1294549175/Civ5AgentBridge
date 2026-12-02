@@ -64,6 +64,17 @@ local s_HeartbeatAccumSec = 0.0
 local s_TurnEventSeq = 0
 local s_PendingSettlement = nil
 local s_UiStatusCallback = nil
+-- 攻城占领弹窗（BUTTONPOPUP_CITY_CAPTURED）瞬态上下文（由调度层私有托管，维持 Collector 纯只读零状态）
+local s_PendingCityCapture = nil
+-- WP-C 考古抉择与创教/强教弹窗瞬态上下文（同样由调度层私有托管）
+local s_PendingArchaeology = nil
+local s_PendingReligionPopup = nil
+-- WP-D 双上下文角色标识与 AI 主动外交弹窗瞬态上下文（全部由调度层私有托管）
+local s_ContextRole = "INGAME"
+local s_InLeaderView = false
+local s_PendingDiploPrompt = nil
+local s_AutoCloseTimerSec = nil
+local s_AutoCloseTargetId = nil
 
 -- 锁入 AI_TURN_LOCKED 时的来源追踪（防止 end_turn / TurnEnd 刚锁入、引擎尚未将
 -- IsTurnActive() 置 false 的窗口期内被交叉对齐误解锁，同时支持读档/IGE 切人自校准）
@@ -71,7 +82,7 @@ local s_LockedTurnNumber = nil
 local s_LockedPlayerID = nil
 local s_TurnLockObservedInactive = false
 
--- 非活动回合（AI_TURN_LOCKED / not IsTurnActive）放行的 10 项零选区副作用只读/诊断方法（D-03 / D-08 / S-02）
+-- 非活动回合（AI_TURN_LOCKED / not IsTurnActive）放行的 22 项零选区副作用只读/诊断方法（D-03 / D-08 / WP-A~D / S-02）
 local AI_TURN_READONLY_WHITELIST = {
     ping = true,
     test_large_payload = true,
@@ -83,6 +94,18 @@ local AI_TURN_READONLY_WHITELIST = {
     get_research_options = true,
     get_policy_options = true,
     get_unit_promotions = true,
+    get_game_metadata = true,
+    get_explored_map = true,
+    get_notifications = true,
+    get_tech_tree = true,
+    get_city_production_options = true,
+    get_city_citizens = true,
+    get_pending_city_capture = true,
+    get_religion_overview = true,
+    get_ideology_and_special_choices = true,
+    get_diplomacy_overview = true,
+    get_pending_diplo_prompt = true,
+    get_city_states_overview = true,
 }
 
 -- test_large_payload 默认与安全上限字节数（防超大载荷引发 Lua 5.1 内存暴涨）
@@ -107,7 +130,7 @@ local REQUIRED_CONFIG_SPEC = {
     { key = "ENABLE_DEBUG_LOG",        kind = "boolean" },
 }
 
--- CAB_Collector 10 个对外只读主查询接口（原 7 项 + WP5 科研/政策/晋升 3 项）
+-- CAB_Collector 22 个对外只读主查询接口（原 7 项 + WP5 3 项 + WP-A 4 项 + WP-B 3 项 + WP-C 2 项 + WP-D 3 项）
 local REQUIRED_COLLECTOR_FUNCS = {
     "GetEmpireEconomy",
     "GetVisibilitySummary",
@@ -119,9 +142,21 @@ local REQUIRED_COLLECTOR_FUNCS = {
     "GetResearchOptions",
     "GetPolicyOptions",
     "GetUnitPromotions",
+    "GetGameMetadata",
+    "GetExploredMapSnapshot",
+    "GetNotifications",
+    "GetTechTree",
+    "GetCityProductionOptions",
+    "GetCityCitizens",
+    "GetPendingCityCapture",
+    "GetReligionOverview",
+    "GetIdeologyAndSpecialChoices",
+    "GetDiplomacyOverview",
+    "GetPendingDiploPrompt",
+    "GetCityStatesOverview",
 }
 
--- CAB_Executor 全部 12 个公开接口（原 9 项 + WP5 科研/政策/晋升 3 项）
+-- CAB_Executor 全部 27 个公开接口（原 9 项 + WP5 3 项 + WP-A 1 项 + WP-B 4 项 + WP-C 6 项 + WP-D 4 项）
 local REQUIRED_EXECUTOR_FUNCS = {
     "Initialize",
     "StartUnitAction",
@@ -135,6 +170,21 @@ local REQUIRED_EXECUTOR_FUNCS = {
     "SetResearchTech",
     "AdoptPolicyOrBranch",
     "PromoteUnit",
+    "ExecuteUnitMission",
+    "ResolveCityCapture",
+    "ManageCityStatus",
+    "ManageCityCitizens",
+    "ManageCityQueueAndBuildings",
+    "FoundPantheon",
+    "FoundOrEnhanceReligion",
+    "SetFaithPurchasePreference",
+    "ChooseIdeology",
+    "ChooseFreeGreatPerson",
+    "ChooseArchaeologyAction",
+    "ProposeOrExecuteDeal",
+    "ExecuteDiplomacyAction",
+    "RespondToDiploPrompt",
+    "ExecuteCityStateAction",
 }
 
 -- CAB_ExternalIO 全部 7 个公开契约接口（《模块内部接口设计.md》§三）
@@ -682,8 +732,9 @@ RPC_HANDLERS.get_turn_overview = function(reqId, _, activePlayerID)
     sendCollectorResult(reqId, CAB_Collector.BuildTurnOverview(activePlayerID))
 end
 
-RPC_HANDLERS.get_empire_economy = function(reqId, _, activePlayerID)
-    sendCollectorResult(reqId, CAB_Collector.GetEmpireEconomy(activePlayerID))
+RPC_HANDLERS.get_empire_economy = function(reqId, params, activePlayerID)
+    local includeDetails = (params.include_details == true)
+    sendCollectorResult(reqId, CAB_Collector.GetEmpireEconomy(activePlayerID, includeDetails))
 end
 
 RPC_HANDLERS.get_visibility_summary = function(reqId, _, activePlayerID)
@@ -1086,6 +1137,725 @@ RPC_HANDLERS.promote_unit = function(reqId, params, activePlayerID)
     )
 end
 
+-- WP-A 增补 5 项全图探索/元数据/通知/科技树查询与全量单位任务执行路由（21 ~ 25）
+
+RPC_HANDLERS.get_game_metadata = function(reqId, _, activePlayerID)
+    sendCollectorResult(reqId, CAB_Collector.GetGameMetadata(activePlayerID))
+end
+
+RPC_HANDLERS.get_explored_map = function(reqId, params, activePlayerID)
+    local page, errPage = parseOptionalInt(params, "page")
+    if errPage ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errPage, false)
+        return
+    end
+    local pageSize, errPS = parseOptionalInt(params, "page_size")
+    if errPS ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errPS, false)
+        return
+    end
+    local x1, errX1 = parseOptionalInt(params, "x1")
+    if errX1 ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errX1, false)
+        return
+    end
+    local y1, errY1 = parseOptionalInt(params, "y1")
+    if errY1 ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errY1, false)
+        return
+    end
+    local x2, errX2 = parseOptionalInt(params, "x2")
+    if errX2 ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errX2, false)
+        return
+    end
+    local y2, errY2 = parseOptionalInt(params, "y2")
+    if errY2 ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errY2, false)
+        return
+    end
+
+    local queryParams = {
+        page = page,
+        page_size = pageSize,
+        x1 = x1,
+        y1 = y1,
+        x2 = x2,
+        y2 = y2,
+        only_visible = (params.only_visible == true),
+    }
+    sendCollectorResult(reqId, CAB_Collector.GetExploredMapSnapshot(activePlayerID, queryParams))
+end
+
+RPC_HANDLERS.get_notifications = function(reqId, _, activePlayerID)
+    sendCollectorResult(reqId, CAB_Collector.GetNotifications(activePlayerID))
+end
+
+RPC_HANDLERS.get_tech_tree = function(reqId, _, activePlayerID)
+    sendCollectorResult(reqId, CAB_Collector.GetTechTree(activePlayerID))
+end
+
+RPC_HANDLERS.execute_unit_mission = function(reqId, params, activePlayerID)
+    local unitId, errUnit = parseRequiredInt(params, "unit_id")
+    if errUnit ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errUnit, false)
+        return
+    end
+
+    -- 主契约为 mission_category，兼容读取备选别名 mission / action_type
+    local missionCategory = params.mission_category
+    if missionCategory == nil then
+        missionCategory = (params.mission ~= nil) and params.mission or params.action_type
+    end
+    if type(missionCategory) ~= "string" or missionCategory == "" then
+        safeSendRpcResponse(
+            reqId,
+            false,
+            nil,
+            "Invalid or missing 'mission_category': expected non-empty string",
+            false
+        )
+        return
+    end
+
+    local tx, errTx = parseOptionalInt(params, "target_x")
+    if errTx ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errTx, false)
+        return
+    end
+    local ty, errTy = parseOptionalInt(params, "target_y")
+    if errTy ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errTy, false)
+        return
+    end
+    local buildType, errBuild = parseOptionalNonEmptyString(params, "build_type", nil)
+    if errBuild ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errBuild, false)
+        return
+    end
+
+    local overrideDelay = nil
+    if params.settle_delay_sec ~= nil then
+        if not isFiniteNumber(params.settle_delay_sec) then
+            safeSendRpcResponse(reqId, false, nil, "Invalid 'settle_delay_sec': expected finite number", false)
+            return
+        end
+        local maxSec = (type(CAB_Config) == "table" and isFiniteNumber(CAB_Config.MAX_SETTLE_TIMEOUT_SEC))
+            and CAB_Config.MAX_SETTLE_TIMEOUT_SEC or 1.50
+        overrideDelay = math.max(0, math.min(params.settle_delay_sec, maxSec))
+    end
+
+    local missionParams = {
+        target_x = tx,
+        target_y = ty,
+        build_type = buildType,
+        allow_declare_war = (params.allow_declare_war == true),
+    }
+
+    local okExec, errExec, baselineContext = CAB_Executor.ExecuteUnitMission(
+        activePlayerID,
+        unitId,
+        missionCategory,
+        missionParams
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ExecuteUnitMission failed"), false)
+        return
+    end
+
+    enrollPendingSettlement(
+        reqId,
+        "execute_unit_mission",
+        baselineContext,
+        "UNIT_MISSION",
+        CAB_Config.DEFAULT_UNIT_SETTLE_SEC,
+        overrideDelay
+    )
+end
+
+-- -----------------------------------------------------------------------------
+-- WP-B 7 项完整城市治理与攻城弹窗处置路由
+-- -----------------------------------------------------------------------------
+
+-- 26. get_city_production_options（AI 回合白名单放行）
+RPC_HANDLERS.get_city_production_options = function(reqId, params, activePlayerID)
+    local cityId = params.city_id
+    if not isFiniteInteger(cityId) then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid integer parameter: city_id", false)
+        return
+    end
+    local includeUnavailable = true
+    if params.include_unavailable ~= nil then
+        if type(params.include_unavailable) ~= "boolean" then
+            safeSendRpcResponse(reqId, false, nil, "Invalid boolean parameter: include_unavailable", false)
+            return
+        end
+        includeUnavailable = params.include_unavailable
+    end
+    local dto = CAB_Collector.GetCityProductionOptions(activePlayerID, cityId, includeUnavailable)
+    sendCollectorResult(reqId, dto)
+end
+
+-- 27. get_city_citizens（AI 回合白名单放行）
+RPC_HANDLERS.get_city_citizens = function(reqId, params, activePlayerID)
+    local cityId = params.city_id
+    if not isFiniteInteger(cityId) then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid integer parameter: city_id", false)
+        return
+    end
+    local dto = CAB_Collector.GetCityCitizens(activePlayerID, cityId)
+    sendCollectorResult(reqId, dto)
+end
+
+-- 28. get_pending_city_capture（AI 回合白名单放行）
+RPC_HANDLERS.get_pending_city_capture = function(reqId, _, activePlayerID)
+    local dto = CAB_Collector.GetPendingCityCapture(activePlayerID, s_PendingCityCapture)
+    if type(dto) == "table" and dto.stale == true then
+        s_PendingCityCapture = nil
+    end
+    sendCollectorResult(reqId, dto)
+end
+
+-- 29. resolve_city_capture（活动回合门控 + CITY_CAPTURE 短延迟异步结算）
+RPC_HANDLERS.resolve_city_capture = function(reqId, params, activePlayerID)
+    local decision = params.decision
+    if type(decision) ~= "string" or decision == "" then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid string parameter: decision", false)
+        return
+    end
+    local cityId = params.city_id
+    if cityId == nil and type(s_PendingCityCapture) == "table" then
+        cityId = s_PendingCityCapture.city_id
+    end
+    if not isFiniteInteger(cityId) then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid integer parameter: city_id (no pending city capture)", false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.ResolveCityCapture(
+        activePlayerID,
+        cityId,
+        decision,
+        s_PendingCityCapture
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ResolveCityCapture failed"), false)
+        return
+    end
+    -- 发包并关窗成功后清空挂起攻城缓存
+    if type(s_PendingCityCapture) == "table" and s_PendingCityCapture.city_id == cityId then
+        s_PendingCityCapture = nil
+    end
+    enrollPendingSettlement(
+        reqId,
+        "resolve_city_capture",
+        baselineContext,
+        "CITY_CAPTURE",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 30. manage_city_status（活动回合门控 + CITY_STATUS 短延迟异步结算）
+RPC_HANDLERS.manage_city_status = function(reqId, params, activePlayerID)
+    local cityId = params.city_id
+    if not isFiniteInteger(cityId) then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid integer parameter: city_id", false)
+        return
+    end
+    local action = params.action
+    if type(action) ~= "string" or action == "" then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid string parameter: action", false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.ManageCityStatus(activePlayerID, cityId, action)
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ManageCityStatus failed"), false)
+        return
+    end
+    enrollPendingSettlement(
+        reqId,
+        "manage_city_status",
+        baselineContext,
+        "CITY_STATUS",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 31. manage_city_citizens（活动回合门控 + CITY_CITIZENS 短延迟异步结算）
+RPC_HANDLERS.manage_city_citizens = function(reqId, params, activePlayerID)
+    local cityId = params.city_id
+    if not isFiniteInteger(cityId) then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid integer parameter: city_id", false)
+        return
+    end
+    local operation = params.operation
+    if type(operation) ~= "string" or operation == "" then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid string parameter: operation", false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.ManageCityCitizens(activePlayerID, cityId, operation, params)
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ManageCityCitizens failed"), false)
+        return
+    end
+    enrollPendingSettlement(
+        reqId,
+        "manage_city_citizens",
+        baselineContext,
+        "CITY_CITIZENS",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 32. manage_city_queue_and_buildings（活动回合门控 + CITY_QUEUE_BUILDING 短延迟异步结算）
+RPC_HANDLERS.manage_city_queue_and_buildings = function(reqId, params, activePlayerID)
+    local cityId = params.city_id
+    if not isFiniteInteger(cityId) then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid integer parameter: city_id", false)
+        return
+    end
+    local operation = params.operation
+    if type(operation) ~= "string" or operation == "" then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid string parameter: operation", false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.ManageCityQueueAndBuildings(
+        activePlayerID,
+        cityId,
+        operation,
+        params
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ManageCityQueueAndBuildings failed"), false)
+        return
+    end
+    enrollPendingSettlement(
+        reqId,
+        "manage_city_queue_and_buildings",
+        baselineContext,
+        "CITY_QUEUE_BUILDING",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 辅助：构造传给 WP-C Collector/Executor 的只读弹窗瞬态元数据快照
+local function buildDomesticPopupMeta()
+    local meta = {}
+    if type(s_PendingArchaeology) == "table" then
+        meta.archaeology_unit_index = s_PendingArchaeology.unit_index
+    end
+    if type(s_PendingReligionPopup) == "table" then
+        meta.religion_city_x = s_PendingReligionPopup.city_x
+        meta.religion_city_y = s_PendingReligionPopup.city_y
+        meta.religion_is_founding = s_PendingReligionPopup.is_founding
+    end
+    return meta
+end
+
+-- 33. get_religion_overview（AI 回合白名单放行）
+RPC_HANDLERS.get_religion_overview = function(reqId, _, activePlayerID)
+    sendCollectorResult(reqId, CAB_Collector.GetReligionOverview(activePlayerID))
+end
+
+-- 34. get_ideology_and_special_choices（AI 回合白名单放行）
+RPC_HANDLERS.get_ideology_and_special_choices = function(reqId, _, activePlayerID)
+    sendCollectorResult(reqId, CAB_Collector.GetIdeologyAndSpecialChoices(activePlayerID, buildDomesticPopupMeta()))
+end
+
+-- 35. found_pantheon（活动回合门控 + FOUND_PANTHEON 短延迟异步结算）
+RPC_HANDLERS.found_pantheon = function(reqId, params, activePlayerID)
+    local beliefKey = params.belief
+    if beliefKey == nil then
+        beliefKey = params.belief_id
+    end
+    if beliefKey == nil then
+        beliefKey = params.belief_type
+    end
+    if not ((type(beliefKey) == "string" and beliefKey ~= "") or isFiniteInteger(beliefKey)) then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid belief identifier (belief / belief_id / belief_type)", false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.FoundPantheon(activePlayerID, beliefKey)
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "FoundPantheon failed"), false)
+        return
+    end
+    enrollPendingSettlement(
+        reqId,
+        "found_pantheon",
+        baselineContext,
+        "FOUND_PANTHEON",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 36. found_or_enhance_religion（活动回合门控 + RELIGION_ACTION 短延迟异步结算）
+RPC_HANDLERS.found_or_enhance_religion = function(reqId, params, activePlayerID)
+    local mode, errMode = parseRequiredNonEmptyString(params, "mode")
+    if errMode ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errMode, false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.FoundOrEnhanceReligion(
+        activePlayerID,
+        mode,
+        params,
+        buildDomesticPopupMeta()
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "FoundOrEnhanceReligion failed"), false)
+        return
+    end
+    s_PendingReligionPopup = nil
+    enrollPendingSettlement(
+        reqId,
+        "found_or_enhance_religion",
+        baselineContext,
+        "RELIGION_ACTION",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 37. set_faith_purchase_preference（活动回合门控 + FAITH_PURCHASE_PREF 短延迟异步结算）
+RPC_HANDLERS.set_faith_purchase_preference = function(reqId, params, activePlayerID)
+    local purchaseType, errType = parseRequiredNonEmptyString(params, "purchase_type")
+    if errType ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errType, false)
+        return
+    end
+    local itemKey = params.item
+    if itemKey == nil then
+        itemKey = params.item_id
+    end
+    if itemKey == nil then
+        itemKey = params.item_type
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.SetFaithPurchasePreference(
+        activePlayerID,
+        purchaseType,
+        itemKey
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "SetFaithPurchasePreference failed"), false)
+        return
+    end
+    enrollPendingSettlement(
+        reqId,
+        "set_faith_purchase_preference",
+        baselineContext,
+        "FAITH_PURCHASE_PREF",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 38. choose_ideology（活动回合门控 + CHOOSE_IDEOLOGY 短延迟异步结算）
+RPC_HANDLERS.choose_ideology = function(reqId, params, activePlayerID)
+    local isRevolution = (params.is_revolution == true)
+    local branchKey = params.ideology
+    if branchKey == nil then
+        branchKey = params.branch
+    end
+    if branchKey == nil then
+        branchKey = params.branch_id
+    end
+    if branchKey == nil then
+        branchKey = params.branch_type
+    end
+    if (not isRevolution) and not ((type(branchKey) == "string" and branchKey ~= "") or isFiniteInteger(branchKey)) then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid ideology branch identifier", false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.ChooseIdeology(activePlayerID, branchKey, isRevolution)
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ChooseIdeology failed"), false)
+        return
+    end
+    enrollPendingSettlement(
+        reqId,
+        "choose_ideology",
+        baselineContext,
+        "CHOOSE_IDEOLOGY",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 39. choose_free_great_person（活动回合门控 + CHOOSE_GREAT_PERSON 短延迟异步结算）
+RPC_HANDLERS.choose_free_great_person = function(reqId, params, activePlayerID)
+    local unitKey = params.unit_type
+    if unitKey == nil then
+        unitKey = params.unit_id
+    end
+    if unitKey == nil then
+        unitKey = params.unit
+    end
+    if not ((type(unitKey) == "string" and unitKey ~= "") or isFiniteInteger(unitKey)) then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid Great Person unit identifier (unit_type / unit_id)", false)
+        return
+    end
+    local sourceKind, errSrc = parseOptionalNonEmptyString(params, "source_kind", nil)
+    if errSrc ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errSrc, false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.ChooseFreeGreatPerson(
+        activePlayerID,
+        unitKey,
+        sourceKind
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ChooseFreeGreatPerson failed"), false)
+        return
+    end
+    enrollPendingSettlement(
+        reqId,
+        "choose_free_great_person",
+        baselineContext,
+        "CHOOSE_GREAT_PERSON",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 40. choose_archaeology_action（活动回合门控 + CHOOSE_ARCHAEOLOGY 短延迟异步结算）
+RPC_HANDLERS.choose_archaeology_action = function(reqId, params, activePlayerID)
+    local choice = params.choice
+    if choice == nil then
+        choice = params.choice_id
+    end
+    if not ((type(choice) == "string" and choice ~= "") or isFiniteInteger(choice)) then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid archaeology choice (1..5 or choice name)", false)
+        return
+    end
+    local plotX, errX = parseOptionalInt(params, "plot_x")
+    if errX ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errX, false)
+        return
+    end
+    local plotY, errY = parseOptionalInt(params, "plot_y")
+    if errY ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errY, false)
+        return
+    end
+    local unitId, errU = parseOptionalInt(params, "unit_id")
+    if errU ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errU, false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.ChooseArchaeologyAction(
+        activePlayerID,
+        plotX,
+        plotY,
+        choice,
+        unitId,
+        buildDomesticPopupMeta()
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ChooseArchaeologyAction failed"), false)
+        return
+    end
+    s_PendingArchaeology = nil
+    enrollPendingSettlement(
+        reqId,
+        "choose_archaeology_action",
+        baselineContext,
+        "CHOOSE_ARCHAEOLOGY",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- -----------------------------------------------------------------------------
+-- WP-D 新增 7 项外交与城邦 IPC 路由（41 ~ 47）
+-- -----------------------------------------------------------------------------
+
+local function copyPendingDiploPrompt()
+    if type(s_PendingDiploPrompt) ~= "table" then
+        return nil
+    end
+    local copy = {}
+    for k, v in pairs(s_PendingDiploPrompt) do
+        copy[k] = v
+    end
+    return copy
+end
+
+-- 41. get_diplomacy_overview（零选区只读，白名单放行）
+RPC_HANDLERS.get_diplomacy_overview = function(reqId, params, activePlayerID)
+    local opts = {
+        include_tradeable = (params.include_tradeable ~= false),
+        include_current_deals = (params.include_current_deals ~= false),
+        in_leader_view = (s_InLeaderView == true),
+    }
+    sendCollectorResult(reqId, CAB_Collector.GetDiplomacyOverview(activePlayerID, opts))
+end
+
+-- 42. get_pending_diplo_prompt（零选区只读，白名单放行）
+RPC_HANDLERS.get_pending_diplo_prompt = function(reqId, _, activePlayerID)
+    sendCollectorResult(
+        reqId,
+        CAB_Collector.GetPendingDiploPrompt(activePlayerID, copyPendingDiploPrompt(), s_InLeaderView == true)
+    )
+end
+
+-- 43. get_city_states_overview（零选区只读，白名单放行）
+RPC_HANDLERS.get_city_states_overview = function(reqId, _, activePlayerID)
+    sendCollectorResult(reqId, CAB_Collector.GetCityStatesOverview(activePlayerID))
+end
+
+-- 44. propose_or_execute_deal（活动回合门控 + DIPLO_DEAL 短延迟异步结算）
+RPC_HANDLERS.propose_or_execute_deal = function(reqId, params, activePlayerID)
+    local targetId, errT = parseRequiredInt(params, "target_player_id")
+    if errT ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errT, false)
+        return
+    end
+    local dealSpec = params.deal_spec
+    if type(dealSpec) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, "Missing or invalid 'deal_spec': expected object table", false)
+        return
+    end
+    local evaluateOnly = (params.evaluate_only == true)
+    local opts = {
+        evaluate_mode = params.evaluate_mode,
+        is_peace_negotiation = (params.is_peace_negotiation == true),
+        close_after = (params.close_after ~= false),
+    }
+    local okExec, errExec, baselineContext = CAB_Executor.ProposeOrExecuteDeal(
+        activePlayerID,
+        targetId,
+        dealSpec,
+        evaluateOnly,
+        opts
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ProposeOrExecuteDeal failed"), false)
+        return
+    end
+    if baselineContext.closeAfter == true
+        and type(CAB_ExternalIO) == "table"
+        and type(CAB_ExternalIO.WritePayload) == "function"
+    then
+        pcall(CAB_ExternalIO.WritePayload, "cab_auto_close_diplo", tostring(targetId), false)
+    end
+    enrollPendingSettlement(
+        reqId,
+        "propose_or_execute_deal",
+        baselineContext,
+        "DIPLO_DEAL",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 45. execute_diplomacy_action（活动回合门控 + DIPLO_ACTION 短延迟异步结算）
+RPC_HANDLERS.execute_diplomacy_action = function(reqId, params, activePlayerID)
+    local targetId, errT = parseRequiredInt(params, "target_player_id")
+    if errT ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errT, false)
+        return
+    end
+    local actionType, errA = parseRequiredNonEmptyString(params, "action_type")
+    if errA ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errA, false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.ExecuteDiplomacyAction(
+        activePlayerID,
+        targetId,
+        actionType,
+        params
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ExecuteDiplomacyAction failed"), false)
+        return
+    end
+    if baselineContext.closeAfter == true
+        and type(CAB_ExternalIO) == "table"
+        and type(CAB_ExternalIO.WritePayload) == "function"
+    then
+        pcall(CAB_ExternalIO.WritePayload, "cab_auto_close_diplo", tostring(targetId), false)
+    end
+    enrollPendingSettlement(
+        reqId,
+        "execute_diplomacy_action",
+        baselineContext,
+        "DIPLO_ACTION",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 46. respond_to_diplo_prompt（活动回合或 AI 外交待应答态特批放行 + DIPLO_RESPONSE 短延迟异步结算）
+RPC_HANDLERS.respond_to_diplo_prompt = function(reqId, params, activePlayerID)
+    local respAction, errR = parseRequiredNonEmptyString(params, "response_action")
+    if errR ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errR, false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.RespondToDiploPrompt(
+        activePlayerID,
+        respAction,
+        params,
+        copyPendingDiploPrompt(),
+        s_InLeaderView == true
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "RespondToDiploPrompt failed"), false)
+        return
+    end
+    if baselineContext.leaveAfter == true then
+        s_PendingDiploPrompt = nil
+        s_InLeaderView = false
+    end
+    enrollPendingSettlement(
+        reqId,
+        "respond_to_diplo_prompt",
+        baselineContext,
+        "DIPLO_RESPONSE",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 47. execute_city_state_action（活动回合门控 + CITY_STATE_ACTION 短延迟异步结算）
+RPC_HANDLERS.execute_city_state_action = function(reqId, params, activePlayerID)
+    local minorId, errM = parseRequiredInt(params, "minor_player_id")
+    if errM ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errM, false)
+        return
+    end
+    local actionType, errA = parseRequiredNonEmptyString(params, "action_type")
+    if errA ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errA, false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.ExecuteCityStateAction(
+        activePlayerID,
+        minorId,
+        actionType,
+        params
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ExecuteCityStateAction failed"), false)
+        return
+    end
+    enrollPendingSettlement(
+        reqId,
+        "execute_city_state_action",
+        baselineContext,
+        "CITY_STATE_ACTION",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
 -- -----------------------------------------------------------------------------
 -- 第 3 节：7 个公开导出接口（D1 ~ D7）
 -- -----------------------------------------------------------------------------
@@ -1098,10 +1868,17 @@ end
 -- 输入：uiStatusCallback（可选 function(statusText: string) -> nil，非函数自动忽略）。
 -- 输出：boolean（初始化成功返回 true，任一依赖或下游初始化失败返回 false）。
 -- -----------------------------------------------------------------------------
-function CAB_Dispatcher.Initialize(uiStatusCallback)
+function CAB_Dispatcher.Initialize(uiStatusCallback, options)
     -- 1. 热重载重初始化保护：若存在残留挂起结算，先刷写回执再清槽（D-05 / S-03）
     if s_PendingSettlement ~= nil then
         flushPendingSettlement("reinitialize")
+    end
+
+    local opts = (type(options) == "table") and options or {}
+    if opts.contextRole == "DIPLO" then
+        s_ContextRole = "DIPLO"
+    else
+        s_ContextRole = "INGAME"
     end
 
     -- 2. 校验四模块导出契约
@@ -1147,19 +1924,30 @@ function CAB_Dispatcher.Initialize(uiStatusCallback)
         return false
     end
 
-    -- 5. 重置节流累加器并置位初始化完成标志
+    -- 5. 重置节流累加器、清空陈旧弹窗瞬态并置位初始化完成标志
     s_PollAccumSec = 0.0
     s_HeartbeatAccumSec = 0.0
+    s_PendingCityCapture = nil
+    s_PendingArchaeology = nil
+    s_PendingReligionPopup = nil
+    s_InLeaderView = false
+    s_PendingDiploPrompt = nil
+    s_AutoCloseTimerSec = nil
+    s_AutoCloseTargetId = nil
     s_Initialized = true
 
-    -- 6. 按当前是否处于玩家活动回合进行双态分流
+    -- 6. 按当前是否处于玩家活动回合进行双态分流（DIPLO 伴生上下文不覆盖 turn_overview_auto）
     if isActivePlayerTurnNow() then
         s_BridgeState = "IDLE"
         clearAiTurnLockMeta()
-        s_TurnEventSeq = s_TurnEventSeq + 1
-        pushCurrentTurnOverview(true)
+        if s_ContextRole ~= "DIPLO" then
+            s_TurnEventSeq = s_TurnEventSeq + 1
+            pushCurrentTurnOverview(true)
+        else
+            safeNotifyUi("Agent Diplo: Ready")
+        end
     else
-        enterAiTurnLockedState(true, true)
+        enterAiTurnLockedState(s_ContextRole ~= "DIPLO", true)
     end
 
     return true
@@ -1184,6 +1972,11 @@ function CAB_Dispatcher.OnActivePlayerTurnStart()
 
     s_PollAccumSec = 0.0
     s_HeartbeatAccumSec = 0.0
+    s_PendingCityCapture = nil
+    s_PendingArchaeology = nil
+    s_PendingReligionPopup = nil
+    s_InLeaderView = false
+    s_PendingDiploPrompt = nil
     s_BridgeState = "IDLE"
     clearAiTurnLockMeta()
     s_TurnEventSeq = s_TurnEventSeq + 1
@@ -1208,6 +2001,9 @@ function CAB_Dispatcher.OnActivePlayerTurnEnd()
         flushPendingSettlement("turn_end")
     end
 
+    s_PendingCityCapture = nil
+    s_PendingArchaeology = nil
+    s_PendingReligionPopup = nil
     enterAiTurnLockedState(true, false)
 end
 
@@ -1296,8 +2092,10 @@ function CAB_Dispatcher.OnExternalRequestReceived(reqObj)
         return
     end
 
-    -- 4. 非活动回合严格白名单门控（D-03 / S-02）：先于参数解析拦截 6 写指令与 get_unit_context
-    if (not turnAllowedForWrites) and (not AI_TURN_READONLY_WHITELIST[method]) then
+    -- 4. 非活动回合严格白名单门控（D-03 / S-02 / WP-D AI 外交待应答态特批放行）
+    local allowAiDiploResponse = (method == "respond_to_diplo_prompt")
+        and (s_InLeaderView == true or s_PendingDiploPrompt ~= nil)
+    if (not turnAllowedForWrites) and (not AI_TURN_READONLY_WHITELIST[method]) and (not allowAiDiploResponse) then
         safeSendRpcResponse(reqId, false, nil, "Player turn is not active (AI turn in progress)", false)
         return
     end
@@ -1423,6 +2221,46 @@ function CAB_Dispatcher.OnFrameUpdate(deltaTime)
         return
     end
 
+    -- 2.5 WP-D DIPLO 伴生上下文延迟关窗驱动（待 3D 领袖场景稳定切入 0.20s 后按原生时序退出）
+    if s_ContextRole == "DIPLO" and s_AutoCloseTimerSec ~= nil then
+        s_AutoCloseTimerSec = s_AutoCloseTimerSec - math.min(dt, 0.10)
+        if s_AutoCloseTimerSec <= 0 then
+            local closeTarget = s_AutoCloseTargetId
+            s_AutoCloseTimerSec = nil
+            s_AutoCloseTargetId = nil
+            if type(CAB_ExternalIO) == "table" and type(CAB_ExternalIO.WritePayload) == "function" then
+                pcall(CAB_ExternalIO.WritePayload, "cab_auto_close_diplo", "", false)
+            end
+            if isFiniteInteger(closeTarget) and Players ~= nil and Players[closeTarget] ~= nil then
+                local pT = Players[closeTarget]
+                if type(pT.DoTradeScreenClosed) == "function" then
+                    pcall(pT.DoTradeScreenClosed, pT, false)
+                end
+            end
+            if UIManager ~= nil and type(UIManager.DequeuePopup) == "function" and ContextPtr ~= nil then
+                for _, pPath in ipairs({ "/LeaderHeadRoot/DiscussionDialog", "/LeaderHeadRoot/DiploTrade" }) do
+                    local okC, ctrl = pcall(function() return ContextPtr:LookUpControl(pPath) end)
+                    if okC and ctrl ~= nil then
+                        pcall(function() UIManager:DequeuePopup(ctrl) end)
+                    end
+                end
+            end
+            if UI ~= nil then
+                if type(UI.SetOfferTradeRepeatCount) == "function" then
+                    pcall(UI.SetOfferTradeRepeatCount, 0)
+                end
+                if type(UI.SetLeaderHeadRootUp) == "function" then
+                    pcall(UI.SetLeaderHeadRootUp, false)
+                end
+                if type(UI.RequestLeaveLeader) == "function" then
+                    pcall(UI.RequestLeaveLeader)
+                end
+            end
+            debugLog("DIPLO deferred auto-close triggered RequestLeaveLeader for target=" .. tostring(closeTarget))
+            return
+        end
+    end
+
     -- 3. 分支一：推进在途异步结算（S-03：挂起期严格暂停 PollIncomingRequest）
     if s_PendingSettlement ~= nil then
         local pending = s_PendingSettlement
@@ -1470,8 +2308,14 @@ function CAB_Dispatcher.OnFrameUpdate(deltaTime)
     s_HeartbeatAccumSec = s_HeartbeatAccumSec + dt
     if s_HeartbeatAccumSec + TIME_EPSILON >= CAB_Config.HEARTBEAT_INTERVAL_SEC then
         s_HeartbeatAccumSec = 0.0
-        local hbStatus = (s_BridgeState == "AI_TURN_LOCKED" or not isActivePlayerTurnNow())
-            and "AI_TURN_PROCESSING" or "IDLE"
+        local hbStatus
+        if s_InLeaderView == true and s_PendingDiploPrompt ~= nil then
+            hbStatus = "AI_DIPLO_PROMPT_WAITING"
+        elseif s_BridgeState == "AI_TURN_LOCKED" or not isActivePlayerTurnNow() then
+            hbStatus = "AI_TURN_PROCESSING"
+        else
+            hbStatus = "IDLE"
+        end
         safeWriteHeartbeat(hbStatus)
     end
 end
@@ -1485,9 +2329,12 @@ end
 -- -----------------------------------------------------------------------------
 function CAB_Dispatcher.GetRuntimeState()
     local hasPending = (s_PendingSettlement ~= nil)
+    local hasCapture = (type(s_PendingCityCapture) == "table")
+    local hasDiploPrompt = (type(s_PendingDiploPrompt) == "table")
     return {
         __is_object = true,
         initialized = (s_Initialized == true),
+        context_role = s_ContextRole,
         bridge_state = s_BridgeState,
         turn_event_seq = s_TurnEventSeq,
         has_pending_settlement = hasPending,
@@ -1497,7 +2344,190 @@ function CAB_Dispatcher.GetRuntimeState()
         pending_elapsed_sec = hasPending and s_PendingSettlement.elapsedSec or nil,
         pending_min_wait_sec = hasPending and s_PendingSettlement.minWaitSec or nil,
         pending_max_timeout_sec = hasPending and s_PendingSettlement.maxTimeoutSec or nil,
+        has_pending_city_capture = hasCapture,
+        pending_capture_city_id = hasCapture and s_PendingCityCapture.city_id or nil,
+        in_leader_view = (s_InLeaderView == true),
+        has_pending_diplo_prompt = hasDiploPrompt,
+        pending_diplo_from_player = hasDiploPrompt and s_PendingDiploPrompt.from_player or nil,
         poll_accum_sec = s_PollAccumSec,
         heartbeat_accum_sec = s_HeartbeatAccumSec,
     }
+end
+
+-- -----------------------------------------------------------------------------
+-- D8：CAB_Dispatcher.OnGameMessagePopup(popupInfo) -> nil
+-- 做什么：响应 Events.SerialEventGameMessagePopup，捕获 BUTTONPOPUP_CITY_CAPTURED
+--         攻城占领弹窗元数据至私有 s_PendingCityCapture，供 get_pending_city_capture
+--         与 resolve_city_capture 使用。
+-- 为什么：严格遵循 EXP-V2-02 实机验真定论，同时保持 CAB_Collector 100% 纯只读零状态。
+-- 输入：popupInfo（引擎传入的弹窗描述表）。
+-- 输出：nil。
+-- -----------------------------------------------------------------------------
+function CAB_Dispatcher.OnGameMessagePopup(popupInfo)
+    if not s_Initialized or type(popupInfo) ~= "table" or ButtonPopupTypes == nil then
+        return
+    end
+    local pType = popupInfo.Type
+
+    if ButtonPopupTypes.BUTTONPOPUP_CITY_CAPTURED ~= nil
+        and pType == ButtonPopupTypes.BUTTONPOPUP_CITY_CAPTURED
+    then
+        if not isFiniteInteger(popupInfo.Data1) then
+            return
+        end
+        s_PendingCityCapture = {
+            city_id = popupInfo.Data1,
+            capture_gold = isFiniteInteger(popupInfo.Data2) and popupInfo.Data2 or 0,
+            capture_culture = isFiniteInteger(popupInfo.Data3) and popupInfo.Data3 or 0,
+            capture_great_works = isFiniteInteger(popupInfo.Data4) and popupInfo.Data4 or 0,
+            liberated_player_id = isFiniteInteger(popupInfo.Data5) and popupInfo.Data5 or -1,
+            is_minor_civ_buyout = (popupInfo.Option1 == true),
+            is_conquest = (popupInfo.Option2 == true),
+            captured_turn = getGameTurn(),
+        }
+        safeNotifyUi("Agent: City Captured (#" .. tostring(popupInfo.Data1) .. ")")
+        debugLog("Captured BUTTONPOPUP_CITY_CAPTURED for city_id=" .. tostring(popupInfo.Data1))
+    elseif ButtonPopupTypes.BUTTONPOPUP_CHOOSE_ARCHAEOLOGY ~= nil
+        and pType == ButtonPopupTypes.BUTTONPOPUP_CHOOSE_ARCHAEOLOGY
+    then
+        s_PendingArchaeology = {
+            unit_index = isFiniteInteger(popupInfo.Data2) and popupInfo.Data2 or nil,
+            captured_turn = getGameTurn(),
+        }
+        debugLog("Captured BUTTONPOPUP_CHOOSE_ARCHAEOLOGY unit_index=" .. tostring(popupInfo.Data2))
+    elseif ButtonPopupTypes.BUTTONPOPUP_FOUND_RELIGION ~= nil
+        and pType == ButtonPopupTypes.BUTTONPOPUP_FOUND_RELIGION
+    then
+        s_PendingReligionPopup = {
+            city_x = isFiniteInteger(popupInfo.Data1) and popupInfo.Data1 or nil,
+            city_y = isFiniteInteger(popupInfo.Data2) and popupInfo.Data2 or nil,
+            is_founding = (popupInfo.Option1 == true),
+            captured_turn = getGameTurn(),
+        }
+        debugLog("Captured BUTTONPOPUP_FOUND_RELIGION coords=(" .. tostring(popupInfo.Data1) .. "," .. tostring(popupInfo.Data2) .. ")")
+    end
+end
+
+-- -----------------------------------------------------------------------------
+-- D9：CAB_Dispatcher.OnGameMessagePopupProcessed(popupType, data1) -> nil
+-- 做什么：响应 Events.SerialEventGameMessagePopupProcessed，在攻城、考古或宗教弹窗
+--         被人工或远端关闭后清空对应私有瞬态表。
+-- 为什么：避免玩家在游戏 UI 中手动处理完弹窗后外部仍读到陈旧弹窗态。
+-- 输入：popupType（ButtonPopupTypes 整数枚举）、data1（可选整数）。
+-- 输出：nil。
+-- -----------------------------------------------------------------------------
+function CAB_Dispatcher.OnGameMessagePopupProcessed(popupType, _)
+    if not s_Initialized or ButtonPopupTypes == nil then
+        return
+    end
+    if ButtonPopupTypes.BUTTONPOPUP_CITY_CAPTURED ~= nil
+        and popupType == ButtonPopupTypes.BUTTONPOPUP_CITY_CAPTURED
+    then
+        s_PendingCityCapture = nil
+        debugLog("Cleared pending city capture after BUTTONPOPUP_CITY_CAPTURED processed")
+    elseif ButtonPopupTypes.BUTTONPOPUP_CHOOSE_ARCHAEOLOGY ~= nil
+        and popupType == ButtonPopupTypes.BUTTONPOPUP_CHOOSE_ARCHAEOLOGY
+    then
+        s_PendingArchaeology = nil
+        debugLog("Cleared pending archaeology popup after BUTTONPOPUP_CHOOSE_ARCHAEOLOGY processed")
+    elseif ButtonPopupTypes.BUTTONPOPUP_FOUND_RELIGION ~= nil
+        and popupType == ButtonPopupTypes.BUTTONPOPUP_FOUND_RELIGION
+    then
+        s_PendingReligionPopup = nil
+        debugLog("Cleared pending religion popup after BUTTONPOPUP_FOUND_RELIGION processed")
+    end
+end
+
+-- -----------------------------------------------------------------------------
+-- D10：CAB_Dispatcher.OnAILeaderMessage(iPlayer, iDiploUIState, szLeaderMessage, iAnimationAction, iData1) -> nil
+-- 做什么：响应 Events.AILeaderMessage，记录 AI 主动外交弹窗瞬态上下文至私有
+--         s_PendingDiploPrompt，置位 s_InLeaderView = true 并立即刷新 AI_DIPLO_PROMPT_WAITING 心跳。
+-- 为什么：严格落实 EXP-V2-01 实机定论，支持 InGameUIAddin 与 DiplomacyUIAddin 双壳层
+--         薄转发，使外部智能体能在 AI 回合 < 1s 感知并应答 AI 外交弹窗。
+-- 输入：与原生 Events.AILeaderMessage 签名一致。
+-- 输出：nil。
+-- -----------------------------------------------------------------------------
+function CAB_Dispatcher.OnAILeaderMessage(iPlayer, iDiploUIState, szLeaderMessage, iAnimationAction, iData1)
+    if not s_Initialized then
+        return
+    end
+    s_InLeaderView = true
+
+    local fromName = "Unknown"
+    if Players ~= nil and isFiniteInteger(iPlayer) and Players[iPlayer] ~= nil then
+        local okN, nm = pcall(function() return Players[iPlayer]:GetName() end)
+        if okN and type(nm) == "string" and nm ~= "" then
+            fromName = nm
+        end
+    end
+
+    local stateName = tostring(iDiploUIState)
+    if type(DiploUIStateTypes) == "table" and iDiploUIState ~= nil then
+        for k, v in pairs(DiploUIStateTypes) do
+            if v == iDiploUIState then
+                stateName = tostring(k)
+                break
+            end
+        end
+    end
+
+    s_PendingDiploPrompt = {
+        from_player = isFiniteInteger(iPlayer) and iPlayer or -1,
+        from_name = fromName,
+        diplo_ui_state = iDiploUIState,
+        diplo_ui_state_name = stateName,
+        message = tostring(szLeaderMessage or ""),
+        anim_action = iAnimationAction,
+        data1 = iData1,
+        received_turn = getGameTurn(),
+        context_tag = s_ContextRole,
+    }
+    s_HeartbeatAccumSec = 0.0
+    safeWriteHeartbeat("AI_DIPLO_PROMPT_WAITING")
+    safeNotifyUi("Agent: Diplo Prompt (" .. fromName .. ")")
+    debugLog(
+        "Captured AILeaderMessage from=" .. tostring(iPlayer)
+            .. " state=" .. stateName
+            .. " ctx=" .. tostring(s_ContextRole)
+    )
+
+    -- WP-D：若由 InGame 静默交易/外交触发，DIPLO 伴生上下文在栈顶稳定 0.20s 后优雅退出领袖界面
+    if s_ContextRole == "DIPLO"
+        and type(CAB_ExternalIO) == "table"
+        and type(CAB_ExternalIO.ReadPayload) == "function"
+    then
+        local okRead, rawAuto = pcall(CAB_ExternalIO.ReadPayload, "cab_auto_close_diplo")
+        if okRead and type(rawAuto) == "string" and rawAuto ~= "" then
+            local parsedTarget = tonumber(rawAuto)
+            s_AutoCloseTargetId = isFiniteInteger(parsedTarget) and parsedTarget or iPlayer
+            s_AutoCloseTimerSec = 0.20
+            debugLog("Armed DIPLO deferred auto-close (0.20s) for target=" .. tostring(s_AutoCloseTargetId))
+        end
+    end
+end
+
+-- -----------------------------------------------------------------------------
+-- D11：CAB_Dispatcher.OnLeavingLeaderViewMode() -> nil
+-- 做什么：响应 Events.LeavingLeaderViewMode，清理 s_InLeaderView 与 s_PendingDiploPrompt
+--         并恢复正常心跳状态。
+-- 为什么：避免退出领袖界面后残留过期的外交弹窗状态或误放行 AI 回合写指令。
+-- 输入：无。
+-- 输出：nil。
+-- -----------------------------------------------------------------------------
+function CAB_Dispatcher.OnLeavingLeaderViewMode()
+    if not s_Initialized then
+        return
+    end
+    s_InLeaderView = false
+    s_PendingDiploPrompt = nil
+    s_AutoCloseTimerSec = nil
+    s_AutoCloseTargetId = nil
+    s_HeartbeatAccumSec = 0.0
+    local hbStatus = (s_BridgeState == "AI_TURN_LOCKED" or not isActivePlayerTurnNow())
+        and "AI_TURN_PROCESSING" or "IDLE"
+    safeWriteHeartbeat(hbStatus)
+    if s_ContextRole == "DIPLO" then
+        safeNotifyUi("Agent Diplo: Idle")
+    end
+    debugLog("LeavingLeaderViewMode cleared pending diplo prompt (ctx=" .. tostring(s_ContextRole) .. ")")
 end

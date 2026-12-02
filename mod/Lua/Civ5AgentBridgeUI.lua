@@ -94,6 +94,38 @@ local function CAB_RegisterHostHooks()
         Events.ActivePlayerTurnEnd.Add(CAB_Dispatcher.OnActivePlayerTurnEnd)
     end
 
+    if Events ~= nil
+        and (type(Events.SerialEventGameMessagePopup) == "table" or type(Events.SerialEventGameMessagePopup) == "userdata")
+        and type(Events.SerialEventGameMessagePopup.Add) == "function"
+        and type(CAB_Dispatcher.OnGameMessagePopup) == "function"
+    then
+        Events.SerialEventGameMessagePopup.Add(CAB_Dispatcher.OnGameMessagePopup)
+    end
+
+    if Events ~= nil
+        and (type(Events.SerialEventGameMessagePopupProcessed) == "table" or type(Events.SerialEventGameMessagePopupProcessed) == "userdata")
+        and type(Events.SerialEventGameMessagePopupProcessed.Add) == "function"
+        and type(CAB_Dispatcher.OnGameMessagePopupProcessed) == "function"
+    then
+        Events.SerialEventGameMessagePopupProcessed.Add(CAB_Dispatcher.OnGameMessagePopupProcessed)
+    end
+
+    if Events ~= nil
+        and (type(Events.AILeaderMessage) == "table" or type(Events.AILeaderMessage) == "userdata")
+        and type(Events.AILeaderMessage.Add) == "function"
+        and type(CAB_Dispatcher.OnAILeaderMessage) == "function"
+    then
+        Events.AILeaderMessage.Add(CAB_Dispatcher.OnAILeaderMessage)
+    end
+
+    if Events ~= nil
+        and (type(Events.LeavingLeaderViewMode) == "table" or type(Events.LeavingLeaderViewMode) == "userdata")
+        and type(Events.LeavingLeaderViewMode.Add) == "function"
+        and type(CAB_Dispatcher.OnLeavingLeaderViewMode) == "function"
+    then
+        Events.LeavingLeaderViewMode.Add(CAB_Dispatcher.OnLeavingLeaderViewMode)
+    end
+
     if ContextPtr ~= nil and type(ContextPtr.SetUpdate) == "function" then
         ContextPtr:SetUpdate(CAB_Dispatcher.OnFrameUpdate)
     end

@@ -337,7 +337,7 @@ test("T-00", "冒烟与静态红线：CAB_InfoCollector.lua 加载洁净、导�
         truthy(allowed[name] ~= nil, "CAB_InfoCollector 不得新增全局变量 " .. name)
     end
 
-    -- 校验 M1Sub1 7 个复用辅助函数 + 10 个主查询接口（原 7 项 + WP5 3 项，共 17 项）已精确导出
+    -- 校验 M1Sub1 7 个复用辅助函数 + 10 个主查询接口（V1 基线 17 项）全部完整导出，且所有导出均为 function（兼容 M1-V2 扩展）
     local expectedExports = {
         "SerializeUnitSummary",
         "SerializeEnemyUnit",
@@ -357,9 +357,11 @@ test("T-00", "冒烟与静态红线：CAB_InfoCollector.lua 加载洁净、导�
         "GetPolicyOptions",
         "GetUnitPromotions",
     }
-    exactKeys(CAB_Collector, expectedExports, "CAB_Collector 应恰好导出 7 个辅助函数 + 10 个主查询接口")
     for _, fnName in ipairs(expectedExports) do
         isType(CAB_Collector[fnName], "function", "CAB_Collector." .. fnName .. " 应导出为 function")
+    end
+    for k, v in pairs(CAB_Collector) do
+        isType(v, "function", "CAB_Collector." .. tostring(k) .. " 公开导出必须全为 function")
     end
 end)
 

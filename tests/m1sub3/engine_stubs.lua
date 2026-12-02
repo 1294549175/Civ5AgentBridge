@@ -818,6 +818,14 @@ PlotMethods.GetFeatureType = function(p) return p._s.feature end
 PlotMethods.IsHills = function(p) return p._s.hills == true end
 PlotMethods.IsRiver = function(p) return p._s.river == true end
 PlotMethods.IsMountain = function(p) return p._s.mountain == true end
+PlotMethods.IsFreshWater = function(p) return p._s.freshWater == true or p._s.river == true end
+PlotMethods.GetNumResource = function(p) return p._s.resourceCount or 1 end
+PlotMethods.CalculateYield = function(p, yieldType, bDisplay) return (p._s.yields and p._s.yields[yieldType]) or 0 end
+PlotMethods.GetRouteType = function(p) return p._s.route or -1 end
+PlotMethods.IsImprovementPillaged = function(p) return p._s.improvementPillaged == true end
+PlotMethods.IsRoutePillaged = function(p) return p._s.routePillaged == true end
+PlotMethods.IsGoody = function(p) return p._s.goody == true end
+PlotMethods.GetBuildTurnsLeft = function(p, buildId, iPlayer, iExtra) return 4 end
 PlotMethods.IsWater = function(p)
     local row = p._w.info.Terrains[p._s.terrain]
     return row ~= nil and row.water == true
@@ -939,6 +947,56 @@ UnitMethods.CanMoveThrough = function(u, pPlot)
     if not isPlot then return false end
     return decide(u._s.canMoveThrough, u, keyOf(pPlot._s.x, pPlot._s.y), pPlot)
 end
+
+-- WP-A 原生 BNW 精确战损预测与扩展单位只读查询桩方法
+UnitMethods.GetMaxAttackStrength = function(u, pFrom, pTo, pEnemy)
+    return u._s.maxAttackStrength or u._s.combat or 0
+end
+UnitMethods.GetMaxDefenseStrength = function(u, pTo, pAttacker)
+    return u._s.maxDefenseStrength or u._s.combat or 0
+end
+UnitMethods.GetCombatDamage = function(u, iStrength, iOpponentStrength, iCurrentDamage, bIncludeRand, bAttackerIsCity, bDefenderIsCity)
+    if type(u._s.combatDamage) == "number" then return u._s.combatDamage end
+    if (iOpponentStrength or 0) <= 0 then return 30 end
+    return math.floor(30 * ((iStrength or 1) / iOpponentStrength))
+end
+UnitMethods.GetRangeCombatDamage = function(u, pDefender, pCity, bIncludeRand)
+    return u._s.rangeCombatDamage or math.max(10, math.floor((u._s.rangedCombat or 0) * 1.5))
+end
+UnitMethods.GetAirStrikeDefenseDamage = function(u, pAttacker, bIncludeRand)
+    return u._s.airStrikeDefenseDamage or 0
+end
+UnitMethods.CanSwapWithUnitHere = function(u, pPlot)
+    if pPlot == nil or pPlot._kind ~= "plot" then return false end
+    return decide(u._s.canSwapWithUnitHere, u, keyOf(pPlot._s.x, pPlot._s.y), pPlot)
+end
+UnitMethods.CanRebaseAt = function(u, pFrom, x, y)
+    return decide(u._s.canRebaseAt, u, keyOf(x, y), pFrom, x, y)
+end
+UnitMethods.CanAirliftAt = function(u, pFrom, x, y)
+    return decide(u._s.canAirliftAt, u, keyOf(x, y), pFrom, x, y)
+end
+UnitMethods.CanAirSweepAt = function(u, x, y)
+    local pPlot = u._w:getPlot(x, y)
+    S.record(u._w, { name = "CanAirSweepAt", self = u, args = { x, y }, plot = pPlot })
+    return decide(u._s.canAirSweepAt, u, keyOf(x, y), x, y)
+end
+UnitMethods.CanParadropAt = function(u, pFrom, x, y)
+    local pPlot = u._w:getPlot(x, y)
+    S.record(u._w, { name = "CanParadropAt", self = u, args = { pFrom, x, y }, plot = pPlot })
+    return decide(u._s.canParadropAt, u, keyOf(x, y), pFrom, x, y)
+end
+UnitMethods.CanNukeAt = function(u, pFrom, x, y)
+    local pPlot = u._w:getPlot(x, y)
+    S.record(u._w, { name = "CanNukeAt", self = u, args = { pFrom, x, y }, plot = pPlot })
+    return decide(u._s.canNukeAt, u, keyOf(x, y), pFrom, x, y)
+end
+UnitMethods.GetDropRange = function(u) return u._s.dropRange or 0 end
+UnitMethods.NukeDamageLevel = function(u) return u._s.nukeDamageLevel or -1 end
+UnitMethods.GetUpgradeUnitType = function(u) return u._s.upgradeUnitType or -1 end
+UnitMethods.UpgradePrice = function(u, unitType) return u._s.upgradePrice or 0 end
+UnitMethods.CargoSpace = function(u) return u._s.cargoSpace or 0 end
+
 UnitMethods.CanMoveOrAttackInto = makeTrap("Unit", "CanMoveOrAttackInto", FORBIDDEN_METHODS.CanMoveOrAttackInto)
 
 local CityMethods = {}
@@ -951,6 +1009,9 @@ CityMethods.GetY = function(c) return c._s.y end
 CityMethods.GetMaxHitPoints = function(c) return c._s.maxHp end
 CityMethods.GetDamage = function(c) return c._s.damage end
 CityMethods.GetStrengthValue = function(c) return c._s.strength end
+CityMethods.GetAirStrikeDefenseDamage = function(c, pAttacker, bIncludeRand)
+    return c._s.airStrikeDefenseDamage or 0
+end
 CityMethods.IsCapital = function(c) return c._s.isCapital == true end
 CityMethods.IsPuppet = function(c) return c._s.isPuppet == true end
 CityMethods.IsOccupied = function(c) return c._s.isOccupied == true end
@@ -1364,6 +1425,8 @@ local function makeMap(w)
             return w:getPlot(x, y)
         end,
         GetGridSize = function() return w.width, w.height end,
+        IsWrapX = function() return true end,
+        IsWrapY = function() return false end,
     }
     return setmetatable(map, { __index = function(_, key) return unknownMember("Map", key) end })
 end
@@ -1458,6 +1521,10 @@ end
 local function makeGame(w)
     local game = {
         GetGameTurn = function() return w.turn end,
+        GetGameSpeedType = function() return w.gameSpeed or 1 end,
+        GetHandicapType = function() return w.handicap or 4 end,
+        GetMaxTurns = function() return w.maxTurns or 500 end,
+        IsVictoryValid = function() return true end,
         IsProcessingMessages = function() return w.processingMessages end,
         GetActivePlayer = function() return w.activePlayer end,
         GetActiveTeam = function() return S.visionTeamOf(w) end,

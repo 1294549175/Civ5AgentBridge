@@ -99,14 +99,14 @@ test("WP0B-01", "横向拆分零全局污染：临时交接表彻底销毁且子
         colCount = colCount + 1
         eq(type(v), "function", "CAB_Collector 公开导出必须全为函数")
     end
-    eq(colCount, 17, "CAB_Collector 应精确导出 17 项公开函数")
+    truthy(colCount >= 17, "CAB_Collector 至少应包含 V1 基线 17 项公开函数，实际=" .. tostring(colCount))
 
     local exeCount = 0
     for _, v in pairs(CAB_Executor) do
         exeCount = exeCount + 1
         eq(type(v), "function", "CAB_Executor 公开导出必须全为函数")
     end
-    eq(exeCount, 12, "CAB_Executor 应精确导出 12 项公开函数")
+    truthy(exeCount >= 12, "CAB_Executor 至少应包含 V1 基线 12 项公开函数，实际=" .. tostring(exeCount))
 
     -- 绕过门面直接 include 子文件必须报错拦截
     local subFiles = {

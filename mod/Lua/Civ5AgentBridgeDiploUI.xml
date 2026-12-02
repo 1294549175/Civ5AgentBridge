@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Civ5AgentBridgeDiploUI.xml —— 外交栈顶伴生桥接状态条布局（WP-D）
+  职责：在全屏领袖外交界面期间通过动态 ChangeParent 跟随栈顶面板保活，
+        提供极轻量的状态提示标签且不遮挡原生外交交互按钮。
+-->
+<Context>
+  <Box Anchor="L,T" Offset="12,80" Size="260,24" Color="18,32,58,150" Hidden="1">
+    <Label ID="DiploBridgeStatusLabel" Anchor="C,C" Font="TwCenMT14" ColorSet="Beige_Black_Alpha" String="Agent Diplo: Ready" />
+  </Box>
+</Context>

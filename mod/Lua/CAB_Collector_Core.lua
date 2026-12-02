@@ -303,6 +303,151 @@ local function isTeamAtWarWithPlayer(pActiveTeam, otherPlayerID)
 end
 
 -- -----------------------------------------------------------------------------
+-- 函数：safeCallMethod(obj, methodName, ...)
+-- 做什么：在 pcall 保护下安全调用指定引擎对象的方法，缺失方法或异常时静默降级返回 false。
+-- 为什么：兼容原生 BNW 不同实体及精简离线测试桩，避免访问可选接口时抛错中断采集。
+-- 输入：obj（引擎对象或 nil）、methodName（方法名字符串）、...（可选参数）。
+-- 输出：(ok: boolean, result: any)。
+-- -----------------------------------------------------------------------------
+local function safeCallMethod(obj, methodName, ...)
+    if obj == nil or type(methodName) ~= "string" then
+        return false, nil
+    end
+    local fn = obj[methodName]
+    if type(fn) ~= "function" then
+        return false, nil
+    end
+    return pcall(fn, obj, ...)
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：safeNumberMethod(obj, methodName, defaultVal, ...)
+-- 做什么：经 safeCallMethod 读取引擎对象返回的有限数值，异常或非法值时返回默认值。
+-- 为什么：用于经济明细、黄金时代与通知坐标等数值字段的安全提取，避免 nil/NaN 污染 DTO。
+-- 输入：obj、methodName、defaultVal（默认数值）、...（可选方法参数）。
+-- 输出：number。
+-- -----------------------------------------------------------------------------
+local function safeNumberMethod(obj, methodName, defaultVal, ...)
+    local ok, val = safeCallMethod(obj, methodName, ...)
+    if ok and type(val) == "number" and val == val and val ~= math.huge and val ~= -math.huge then
+        return val
+    end
+    return defaultVal or 0
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：resolveNotificationTypeName(notifTypeId)
+-- 做什么：将玩家通知的整数类型枚举映射为 NotificationTypes 可读名称字符串。
+-- 为什么：供 GetNotifications 输出语义清晰的通知类别，避免调用方记忆数字枚举。
+-- 输入：notifTypeId（整数或 nil）。
+-- 输出：string。
+-- -----------------------------------------------------------------------------
+local function resolveNotificationTypeName(notifTypeId)
+    if not isInteger(notifTypeId) then
+        return "NOTIFICATION_UNKNOWN"
+    end
+    if NotificationTypes ~= nil then
+        for enumName, enumVal in pairs(NotificationTypes) do
+            if enumVal == notifTypeId then
+                return enumName
+            end
+        end
+    end
+    return "NOTIFICATION_TYPE_" .. tostring(notifTypeId)
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：collectGoldBreakdown(pPlayer)
+-- 做什么：采集帝国每回合金币收入与支出的完整分项明细（城市、商路、外交交易与各类维护费）。
+-- 为什么：在 GetEmpireEconomy(..., true) 模式下提供与游戏顶部经济面板一致的财政诊断数据。
+-- 输入：pPlayer（存活 Player 对象）。
+-- 输出：GoldBreakdownDTO（带 __is_object = true）。
+-- -----------------------------------------------------------------------------
+local function collectGoldBreakdown(pPlayer)
+    local grossGold = safeNumberMethod(pPlayer, "CalculateGrossGold", 0)
+    local cityGold = safeNumberMethod(pPlayer, "GetGoldFromCities", 0)
+    local tradeRouteGold = safeNumberMethod(pPlayer, "GetGoldFromCitiesTimes100", 0)
+    local dealGold = safeNumberMethod(pPlayer, "GetGoldPerTurnFromDiplomacy", 0)
+    local cityStatesGold = safeNumberMethod(pPlayer, "GetGoldFromCityStates", 0)
+    local unitMaint = safeNumberMethod(pPlayer, "CalculateUnitCost", 0)
+    local unitSupply = safeNumberMethod(pPlayer, "CalculateUnitSupply", 0)
+    local bldMaint = safeNumberMethod(pPlayer, "GetBuildingGoldMaintenance", 0)
+    local impMaint = safeNumberMethod(pPlayer, "GetImprovementGoldMaintenance", 0)
+    local totalExpense = safeNumberMethod(pPlayer, "CalculateTotalCosts", unitMaint + unitSupply + bldMaint + impMaint)
+
+    -- 优先使用 BNW 商路收入接口（GetInternationalTradeRouteGold），回退为 0
+    local intlTradeGold = safeNumberMethod(pPlayer, "GetInternationalTradeRouteGold", 0)
+    if intlTradeGold == 0 and tradeRouteGold > 0 and cityGold == 0 then
+        cityGold = math.floor(tradeRouteGold / 100)
+    end
+
+    return {
+        __is_object = true,
+        gross_gold = grossGold,
+        city_gold = cityGold,
+        trade_route_gold = intlTradeGold,
+        deal_gold_per_turn = dealGold,
+        city_state_gold = cityStatesGold,
+        unit_maintenance = unitMaint,
+        unit_supply_cost = unitSupply,
+        building_maintenance = bldMaint,
+        improvement_maintenance = impMaint,
+        total_expense = totalExpense,
+    }
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：collectResourceDetails(pPlayer)
+-- 做什么：采集所有存在持有、使用或进出口记录的战略与奢侈资源分项明细。
+-- 为什么：V1 仅返回净可用数，无法区分“自有产出/已消耗/进口/出口”，WP-A 需补全完整账本。
+-- 输入：pPlayer（存活 Player 对象）。
+-- 输出：{ __is_object = true, strategic = { ... }, luxury = { ... } }。
+-- -----------------------------------------------------------------------------
+local function collectResourceDetails(pPlayer)
+    local strategic = { __is_object = true }
+    local luxury = { __is_object = true }
+
+    if GameInfo ~= nil and GameInfo.Resources ~= nil and ResourceUsageTypes ~= nil then
+        for res in GameInfo.Resources() do
+            if res ~= nil and res.ID ~= nil and res.Type ~= nil then
+                local okUsage, iUsage = pcall(Game.GetResourceUsageType, res.ID)
+                if okUsage and (
+                    iUsage == ResourceUsageTypes.RESOURCEUSAGE_STRATEGIC
+                    or iUsage == ResourceUsageTypes.RESOURCEUSAGE_LUXURY
+                ) then
+                    local avail = safeNumberMethod(pPlayer, "GetNumResourceAvailable", 0, res.ID, true)
+                    local total = safeNumberMethod(pPlayer, "GetNumResourceTotal", avail, res.ID, true)
+                    local used = safeNumberMethod(pPlayer, "GetNumResourceUsed", 0, res.ID)
+                    local imported = safeNumberMethod(pPlayer, "GetResourceImport", 0, res.ID)
+                    local exported = safeNumberMethod(pPlayer, "GetResourceExport", 0, res.ID)
+                    if avail ~= 0 or total ~= 0 or used ~= 0 or imported ~= 0 or exported ~= 0 then
+                        local entry = {
+                            __is_object = true,
+                            total = total,
+                            available = avail,
+                            used = used,
+                            imported = imported,
+                            exported = exported,
+                        }
+                        if iUsage == ResourceUsageTypes.RESOURCEUSAGE_STRATEGIC then
+                            strategic[res.Type] = entry
+                        else
+                            luxury[res.Type] = entry
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return {
+        __is_object = true,
+        strategic = strategic,
+        luxury = luxury,
+    }
+end
+
+-- -----------------------------------------------------------------------------
 -- 第 2 节：7 个公开纯只读复用辅助函数（H1 ~ H7，供 CAB_TaskExecutor 复用）
 -- -----------------------------------------------------------------------------
 
@@ -609,15 +754,16 @@ end
 -- -----------------------------------------------------------------------------
 
 -- -----------------------------------------------------------------------------
--- 函数：CAB_Collector.GetEmpireEconomy(activePlayerID)  [F1]
+-- 函数：CAB_Collector.GetEmpireEconomy(activePlayerID, includeDetails)  [F1]
 -- 做什么：采集当前存活玩家的国库金币、回合金、科研、文化、信仰、快乐度、黄金时代态，
---         以及可用储量 > 0 的战略资源与奢侈资源明细字典。
+--         以及可用储量 > 0 的战略资源与奢侈资源明细字典；当 includeDetails == true 时，
+--         额外附带财政收支分项明细（gold_breakdown）与完整资源账本（resource_details）。
 -- 为什么：严格按 Game.GetResourceUsageType 区分战略/奢侈/加成资源，跳过加成资源与零储量条目，
---         并实时读取引擎最新值以兼容 IGE 即时修改金币/资源。
--- 输入：activePlayerID（玩家 ID）。
+--         默认 includeDetails 为 false 保持与 V1 精确 11 键 100% 向下兼容。
+-- 输入：activePlayerID（玩家 ID）、includeDetails（可选 boolean，默认 false）。
 -- 输出：EconomyDTO 表（带 __is_object = true）；非法/非存活玩家返回 { __is_object = true, error = "..." }。
 -- -----------------------------------------------------------------------------
-function CAB_Collector.GetEmpireEconomy(activePlayerID)
+function CAB_Collector.GetEmpireEconomy(activePlayerID, includeDetails)
     local pPlayer, errMsg = isValidAlivePlayer(activePlayerID)
     if pPlayer == nil then
         return makeErrorDto(errMsg)
@@ -647,7 +793,7 @@ function CAB_Collector.GetEmpireEconomy(activePlayerID)
         end
     end
 
-    return {
+    local dto = {
         __is_object = true,
         gold = pPlayer:GetGold() or 0,
         gold_per_turn = pPlayer:CalculateGoldRate() or 0,
@@ -660,6 +806,13 @@ function CAB_Collector.GetEmpireEconomy(activePlayerID)
         strategic_resources = strategicResources,
         luxury_resources = luxuryResources,
     }
+
+    if includeDetails == true then
+        dto.gold_breakdown = collectGoldBreakdown(pPlayer)
+        dto.resource_details = collectResourceDetails(pPlayer)
+    end
+
+    return dto
 end
 
 -- -----------------------------------------------------------------------------
@@ -938,3 +1091,6 @@ Core.resolveUnitTypeStr = resolveUnitTypeStr
 Core.resolveBlockingTypeName = resolveBlockingTypeName
 Core.resolveRowType = resolveRowType
 Core.isTeamAtWarWithPlayer = isTeamAtWarWithPlayer
+Core.safeCallMethod = safeCallMethod
+Core.safeNumberMethod = safeNumberMethod
+Core.resolveNotificationTypeName = resolveNotificationTypeName

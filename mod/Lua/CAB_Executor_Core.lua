@@ -492,11 +492,11 @@ end
 -- 输入：obj（引擎对象或 nil）、methodName（方法名字符串）。
 -- 输出：boolean。
 -- -----------------------------------------------------------------------------
-local function safeCallBool(obj, methodName)
+local function safeCallBool(obj, methodName, ...)
     if obj == nil or obj[methodName] == nil then
         return false
     end
-    local ok, res = pcall(function() return obj[methodName](obj) end)
+    local ok, res = pcall(obj[methodName], obj, ...)
     return ok and res == true
 end
 

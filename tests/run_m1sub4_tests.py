@@ -79,7 +79,7 @@ SYNTAX_TARGETS: list[tuple[str, bool]] = [
     (FULLSTACK_CASE_FILE, True),
 ]
 
-# 正式合龙 VFS 文件清单（V1 10 基线文件 + WP-0B 横向拆分 12 域子文件，共 22 个）
+# 正式合龙 VFS 文件清单（V1 10 基线 + WP-0B 横向拆分 12 域子文件 + WP-D 外交伴生壳层 4 文件，共 26 个）
 EXPECTED_MODINFO_FILES: list[str] = [
     "Lua/CAB_Config.lua",
     "Lua/Civ5AgentBridgeJson.lua",
@@ -103,6 +103,10 @@ EXPECTED_MODINFO_FILES: list[str] = [
     "Lua/Civ5AgentBridgeUI.lua",
     "Lua/Civ5AgentBridgeLoader.lua",
     "Lua/Civ5AgentBridgeLoader.xml",
+    "Lua/Civ5AgentBridgeDiploUI.xml",
+    "Lua/Civ5AgentBridgeDiploUI.lua",
+    "Lua/Civ5AgentBridgeDiploLoader.lua",
+    "Lua/Civ5AgentBridgeDiploLoader.xml",
 ]
 
 # 3 项负向语法自检样本：必须全部被 Lua 5.1 loadstring 拒绝
@@ -538,11 +542,14 @@ def run_modinfo_validation() -> tuple[int, int]:
     )
 
     entry_elems = root.findall("./EntryPoints/EntryPoint")
+    entry_pairs = {(e.attrib.get("type"), e.attrib.get("file")) for e in entry_elems}
+    expected_entries = {
+        ("InGameUIAddin", "Lua/Civ5AgentBridgeLoader.lua"),
+        ("DiplomacyUIAddin", "Lua/Civ5AgentBridgeDiploLoader.lua"),
+    }
     check(
-        "唯一 InGameUIAddin 入口为空壳 Lua/Civ5AgentBridgeLoader.lua",
-        len(entry_elems) == 1
-        and entry_elems[0].attrib.get("type") == "InGameUIAddin"
-        and entry_elems[0].attrib.get("file") == "Lua/Civ5AgentBridgeLoader.lua",
+        "双入口点精确匹配 InGameUIAddin 与 DiplomacyUIAddin 空壳 Loader",
+        len(entry_elems) == 2 and entry_pairs == expected_entries,
         f"entries={[e.attrib for e in entry_elems]}",
     )
 

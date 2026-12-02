@@ -45,11 +45,19 @@
     <File import="1">Lua/Civ5AgentBridgeUI.lua</File>
     <File import="1">Lua/Civ5AgentBridgeLoader.lua</File>
     <File import="1">Lua/Civ5AgentBridgeLoader.xml</File>
+    <File import="1">Lua/Civ5AgentBridgeDiploUI.xml</File>
+    <File import="1">Lua/Civ5AgentBridgeDiploUI.lua</File>
+    <File import="1">Lua/Civ5AgentBridgeDiploLoader.lua</File>
+    <File import="1">Lua/Civ5AgentBridgeDiploLoader.xml</File>
   </Files>
   <EntryPoints>
     <EntryPoint type="InGameUIAddin" file="Lua/Civ5AgentBridgeLoader.lua">
       <Name>Civ5AgentBridge</Name>
       <Description>Civ5AgentBridge UI Loader</Description>
+    </EntryPoint>
+    <EntryPoint type="DiplomacyUIAddin" file="Lua/Civ5AgentBridgeDiploLoader.lua">
+      <Name>Civ5AgentBridgeDiplo</Name>
+      <Description>Civ5AgentBridge DiplomacyUIAddin Companion Loader</Description>
     </EntryPoint>
   </EntryPoints>
 </Mod>

@@ -370,6 +370,17 @@ function CAB_ExternalIO.Initialize(onMessageCallback)
         s_ActiveSessionId = ""
     end
 
+    -- WP-D 跨上下文（InGameUIAddin / DiplomacyUIAddin 双 VM）共享水位线对齐
+    local rawSharedSess, okSharedSess = safeGetValue("rpc_last_processed_session_id")
+    local rawSharedReq, okSharedReq = safeGetValue("rpc_last_processed_req_id")
+    if okSharedSess and okSharedReq then
+        local sharedSess = normalizeSessionId(rawSharedSess)
+        local sharedReq = parseNonNegInt(rawSharedReq)
+        if sharedSess == s_ActiveSessionId and sharedReq ~= nil and sharedReq > s_LastProcessedReqId then
+            s_LastProcessedReqId = sharedReq
+        end
+    end
+
     s_OnMessageCallback = onMessageCallback
     s_Initialized = true
 
@@ -692,7 +703,7 @@ function CAB_ExternalIO.PollIncomingRequest()
         s_LastProcessedReqId = 0
     end
 
-    -- 2. 轻量检查请求发布屏障
+    -- 2. 轻量检查请求发布屏障（无新请求时严格仅执行 2 次轻量 GetValue，零性能退化）
     local rawReqId, okReq = safeGetValue("rpc_request_req_id")
     if not okReq then
         return false
@@ -702,8 +713,24 @@ function CAB_ExternalIO.PollIncomingRequest()
         return false
     end
 
-    -- 3. 发现新请求：立即推进水位线，确保无论后续解码或回调是否报错均永不重复触发（I-04）
+    -- 2.5 WP-D 跨上下文共享水位线二次确认（仅在发现候选新请求时触发，防双 VM 重复消费）
+    local rawSharedSess, okSharedSess = safeGetValue("rpc_last_processed_session_id")
+    local rawSharedReq, okSharedReq = safeGetValue("rpc_last_processed_req_id")
+    if okSharedSess and okSharedReq then
+        local sharedSess = normalizeSessionId(rawSharedSess)
+        local sharedReq = parseNonNegInt(rawSharedReq)
+        if sharedSess == s_ActiveSessionId and sharedReq ~= nil and sharedReq > s_LastProcessedReqId then
+            s_LastProcessedReqId = sharedReq
+            if reqId <= s_LastProcessedReqId then
+                return false
+            end
+        end
+    end
+
+    -- 3. 发现新请求：立即推进本地与 SQLite 共享水位线，确保无论后续解码或回调是否报错均永不重复触发（I-04）
     s_LastProcessedReqId = reqId
+    safeSetValue("rpc_last_processed_session_id", s_ActiveSessionId)
+    safeSetValue("rpc_last_processed_req_id", tostring(reqId))
 
     local rawJson = CAB_ExternalIO.ReadPayload("rpc_request")
     if rawJson == nil or rawJson == "" then

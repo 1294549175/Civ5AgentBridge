@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Civ5AgentBridgeDiploLoader.xml —— DiplomacyUIAddin 空壳装配布局
+  职责：以 LuaContext 子上下文装配外交伴生桥接壳层 Civ5AgentBridgeDiploUI.xml + .lua
+-->
+<Context>
+  <LuaContext FileName="Civ5AgentBridgeDiploUI" ID="Civ5AgentBridgeDiploUI" Hidden="0" />
+</Context>

@@ -938,3 +938,862 @@ Core.RegisterSettlementHandler("SET_PRODUCTION", {
         }
     end,
 })
+
+-- -----------------------------------------------------------------------------
+-- 第 2 节：WP-B 攻城占领处置、城市状态、市民专家与队列/卖建筑扩展
+-- -----------------------------------------------------------------------------
+
+-- 城市聚焦简写别名 -> 原生 CityAIFocusTypes 枚举名映射表
+local CITY_FOCUS_ALIAS_MAP = {
+    DEFAULT = "CITY_AI_FOCUS_TYPE_DEFAULT",
+    FOOD = "CITY_AI_FOCUS_TYPE_FOOD",
+    PRODUCTION = "CITY_AI_FOCUS_TYPE_PRODUCTION",
+    GOLD = "CITY_AI_FOCUS_TYPE_GOLD",
+    SCIENCE = "CITY_AI_FOCUS_TYPE_SCIENCE",
+    CULTURE = "CITY_AI_FOCUS_TYPE_CULTURE",
+    FAITH = "CITY_AI_FOCUS_TYPE_FAITH",
+    GREAT_PEOPLE = "CITY_AI_FOCUS_TYPE_GREAT_PEOPLE",
+    PRODUCTION_GROWTH = "CITY_AI_FOCUS_TYPE_PRODUCTION_GROWTH",
+    GOLD_GROWTH = "CITY_AI_FOCUS_TYPE_GOLD_GROWTH",
+}
+
+-- -----------------------------------------------------------------------------
+-- 函数：safeCallMethod(obj, methodName, ...) / safeNumberMethod(obj, methodName, defaultVal, ...)
+-- 做什么：经 pcall 安全调用引擎对象方法，防止缺失方法或异常返回中断写校验链路。
+-- 为什么：兼容原生 BNW 与轻量测试桩对象，确保失败路径零写入且错误可诊断。
+-- 输入：obj、methodName、可选默认值及参数。
+-- 输出：方法返回值或 nil / defaultVal。
+-- -----------------------------------------------------------------------------
+local function safeCallMethod(obj, methodName, ...)
+    if obj == nil or type(obj[methodName]) ~= "function" then
+        return nil
+    end
+    local ok, res = pcall(obj[methodName], obj, ...)
+    if ok then
+        return res
+    end
+    return nil
+end
+
+local function safeNumberMethod(obj, methodName, defaultVal, ...)
+    local v = safeCallMethod(obj, methodName, ...)
+    if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then
+        return v
+    end
+    return defaultVal
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：withSelectedCity(pCity, actionFn)
+-- 做什么：在 pcall 保护下临时清空单位选区、选中目标城市、执行回调并无条件清理城市选区。
+-- 为什么：CityView.lua 中专家增减与生产队列删改必须走 Game.SelectedCitiesGameNetMessage，
+--         必须保证无论成功或抛错均无残留选区污染玩家视角或后续操作。
+-- 输入：pCity（己方 City 对象）、actionFn（无参回调）。
+-- 输出：(ok: boolean, errOrRes: any)。
+-- -----------------------------------------------------------------------------
+local function withSelectedCity(pCity, actionFn)
+    if UI ~= nil and UI.ClearSelectionList ~= nil then
+        pcall(UI.ClearSelectionList)
+    end
+    if UI ~= nil and UI.SelectCity ~= nil then
+        pcall(UI.SelectCity, pCity)
+    end
+    local ok, res = pcall(actionFn)
+    if UI ~= nil and UI.ClearSelectedCities ~= nil then
+        pcall(UI.ClearSelectedCities)
+    end
+    return ok, res
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：dismissCityCapturePopup()
+-- 做什么：按 EXP-V2-02 实机验真序列安全关闭原生 BUTTONPOPUP_CITY_CAPTURED 模态弹窗。
+-- 为什么：实机验证直接发 SendDoTask 不会自动弹出 GenericPopup 栈，须补调 DequeuePopup
+--         与 SerialEventGameMessagePopupProcessed.CallImmediate 彻底释放模态信号量。
+-- 输入：无。
+-- 输出：nil。
+-- -----------------------------------------------------------------------------
+local function dismissCityCapturePopup()
+    if ContextPtr ~= nil and ContextPtr.LookUpControl ~= nil
+        and UIManager ~= nil and UIManager.DequeuePopup ~= nil
+    then
+        local okGp, gpCtrl = pcall(function()
+            return ContextPtr:LookUpControl("/InGame/GenericPopup")
+        end)
+        if okGp and gpCtrl ~= nil then
+            pcall(function() UIManager:DequeuePopup(gpCtrl) end)
+        end
+    end
+    if Events ~= nil
+        and Events.SerialEventGameMessagePopupProcessed ~= nil
+        and ButtonPopupTypes ~= nil
+        and ButtonPopupTypes.BUTTONPOPUP_CITY_CAPTURED ~= nil
+    then
+        local evt = Events.SerialEventGameMessagePopupProcessed
+        if (type(evt) == "table" or type(evt) == "userdata") and type(evt.CallImmediate) == "function" then
+            pcall(evt.CallImmediate, ButtonPopupTypes.BUTTONPOPUP_CITY_CAPTURED, 0)
+        elseif type(evt) == "function" then
+            pcall(evt, ButtonPopupTypes.BUTTONPOPUP_CITY_CAPTURED, 0)
+        end
+    end
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：resolveCityFocusEnum(focusKeyOrId)
+-- 做什么：将外部传入的聚焦别名（"FOOD"）、完整枚举名（"CITY_AI_FOCUS_TYPE_FOOD"）
+--         或整数枚举值解析为引擎 CityAIFocusTypes 数值与规范名称。
+-- 为什么：同时兼容智能体简写与原生枚举名，非法值在校验阶段拦截。
+-- 输入：focusKeyOrId（string | int）。
+-- 输出：(focusEnum: int | nil, focusName: string | nil)。
+-- -----------------------------------------------------------------------------
+local function resolveCityFocusEnum(focusKeyOrId)
+    if CityAIFocusTypes == nil then
+        return nil, nil
+    end
+    if type(focusKeyOrId) == "string" and focusKeyOrId ~= "" then
+        local upper = string.upper(focusKeyOrId)
+        local canonical = CITY_FOCUS_ALIAS_MAP[upper] or upper
+        local val = CityAIFocusTypes[canonical]
+        if isInteger(val) then
+            return val, canonical
+        end
+        return nil, nil
+    end
+    if isInteger(focusKeyOrId) then
+        for _, enumName in pairs(CITY_FOCUS_ALIAS_MAP) do
+            if CityAIFocusTypes[enumName] == focusKeyOrId then
+                return focusKeyOrId, enumName
+            end
+        end
+        for k, v in pairs(CityAIFocusTypes) do
+            if type(k) == "string" and v == focusKeyOrId then
+                return focusKeyOrId, k
+            end
+        end
+    end
+    return nil, nil
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：resolveCityPlotIndex(pCity, params)
+-- 做什么：从 params.plot_index 或 (params.x, params.y) 解析城市 3 环地块索引。
+-- 为什么：支持调用方既可直接传 GetCityCitizens 返回的 plot_index，也可直接传地图坐标。
+-- 输入：pCity、params（table）。
+-- 输出：(plotIndex: int | nil, pPlot: Plot | nil, errMsg: string | nil)。
+-- -----------------------------------------------------------------------------
+local function resolveCityPlotIndex(pCity, params)
+    local numCityPlots = safeNumberMethod(pCity, "GetNumCityPlots", 0)
+    if type(params) ~= "table" then
+        return nil, nil, "Missing params table for plot resolution"
+    end
+    if params.plot_index ~= nil then
+        if not isInteger(params.plot_index) or params.plot_index < 0 or params.plot_index >= numCityPlots then
+            return nil, nil, "Invalid plot_index: " .. tostring(params.plot_index)
+        end
+        local pPlot = safeCallMethod(pCity, "GetCityIndexPlot", params.plot_index)
+        if pPlot == nil then
+            return nil, nil, "City plot not found at index " .. tostring(params.plot_index)
+        end
+        return params.plot_index, pPlot, nil
+    end
+    if isInteger(params.x) and isInteger(params.y) then
+        for i = 0, numCityPlots - 1 do
+            local pPlot = safeCallMethod(pCity, "GetCityIndexPlot", i)
+            if pPlot ~= nil and pPlot:GetX() == params.x and pPlot:GetY() == params.y then
+                return i, pPlot, nil
+            end
+        end
+        return nil, nil, string.format("Plot (%d,%d) is not within city 3-ring plots", params.x, params.y)
+    end
+    return nil, nil, "Missing plot_index or (x, y) coordinates"
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：CAB_Executor.ResolveCityCapture(activePlayerID, cityID, decision, capturePopupMeta)
+-- 做什么：处置攻城占领后的城市归属（ANNEX / PUPPET / RAZE / LIBERATE），自动关闭原生
+--         BUTTONPOPUP_CITY_CAPTURED 模态弹窗并返回 CITY_CAPTURE 异步结算基线。
+-- 为什么：
+--   1. 严格落实 E-01 / E-02（前置校验失败零写入、不关闭弹窗）；
+--   2. 严格遵循 PuppetCityPopup.lua:52-108 与 EXP-V2-02 实机验真序列，确保无人值守
+--      攻城后零弹窗卡死且可继续 end_turn。
+-- 输入：activePlayerID (int)、cityID (int)、decision ("ANNEX"|"PUPPET"|"RAZE"|"LIBERATE")、
+--       capturePopupMeta (table|nil，由调度层传入当前捕获的攻城弹窗上下文)。
+-- 输出：(ok: boolean, errMsg: string | nil, baselineContext: table | nil)。
+-- -----------------------------------------------------------------------------
+function CAB_Executor.ResolveCityCapture(activePlayerID, cityID, decision, capturePopupMeta)
+    local gateOk, gateErr, pPlayer = validateActivePlayerWriteGate(activePlayerID)
+    if not gateOk then
+        return false, gateErr, nil
+    end
+
+    if not isInteger(cityID) then
+        return false, "Invalid cityID: " .. tostring(cityID), nil
+    end
+    local pCity = pPlayer:GetCityByID(cityID)
+    if pCity == nil or pCity:GetOwner() ~= activePlayerID then
+        return false, "Captured city not found or not owned by active player: " .. tostring(cityID), nil
+    end
+
+    if type(decision) ~= "string" then
+        return false, "Invalid city capture decision: " .. tostring(decision), nil
+    end
+    local normDecision = string.upper(decision)
+
+    local liberatedPlayerId = -1
+    if normDecision == "ANNEX" then
+        if safeCallBool(pPlayer, "MayNotAnnex") then
+            return false, "Active player is not allowed to annex cities (MayNotAnnex)", nil
+        end
+    elseif normDecision == "PUPPET" then
+        -- 任何已攻占城市均允许设为傀儡
+    elseif normDecision == "RAZE" then
+        if not safeCallBool(pPlayer, "CanRaze", pCity) then
+            return false, "City cannot be razed (capital, holy city, or city-state)", nil
+        end
+    elseif normDecision == "LIBERATE" then
+        if type(capturePopupMeta) == "table" and isInteger(capturePopupMeta.liberated_player_id) then
+            liberatedPlayerId = capturePopupMeta.liberated_player_id
+        else
+            liberatedPlayerId = safeNumberMethod(pCity, "GetOriginalOwner", -1)
+        end
+        if not isInteger(liberatedPlayerId) or liberatedPlayerId < 0 or liberatedPlayerId == activePlayerID then
+            return false, "City cannot be liberated (no valid original owner to liberate)", nil
+        end
+    else
+        return false, "Unsupported city capture decision: " .. tostring(decision), nil
+    end
+
+    -- 严格按 PuppetCityPopup.lua 与 EXP-V2-02 实机定论下发指令
+    if normDecision == "ANNEX" then
+        Network.SendDoTask(cityID, TaskTypes.TASK_ANNEX_PUPPET, -1, -1, false, false, false, false)
+        if pCity.ChooseProduction ~= nil then
+            pcall(function() pCity:ChooseProduction() end)
+        end
+    elseif normDecision == "PUPPET" then
+        Network.SendDoTask(cityID, TaskTypes.TASK_CREATE_PUPPET, -1, -1, false, false, false, false)
+    elseif normDecision == "RAZE" then
+        Network.SendDoTask(cityID, TaskTypes.TASK_RAZE, -1, -1, false, false, false, false)
+    elseif normDecision == "LIBERATE" then
+        Network.SendLiberateMinor(liberatedPlayerId, cityID)
+    end
+
+    -- 安全关闭原生 GenericPopup 并释放 BUTTONPOPUP_CITY_CAPTURED 事件队列
+    dismissCityCapturePopup()
+
+    local updateType = (CityUpdateTypes and CityUpdateTypes.CITY_UPDATE_TYPE_BANNER) or 1
+    notifySpecificCityInfoDirty(activePlayerID, cityID, updateType)
+
+    debugLog(
+        "ResolveCityCapture dispatched city=" .. tostring(cityID)
+            .. " decision=" .. normDecision
+            .. " liberatedPlayer=" .. tostring(liberatedPlayerId)
+    )
+
+    local baselineContext = {
+        settlementKind = "CITY_CAPTURE",
+        activePlayerID = activePlayerID,
+        cityID = cityID,
+        actionType = "RESOLVE_CITY_CAPTURE",
+        decision = normDecision,
+        liberatedPlayerId = liberatedPlayerId,
+        minWaitSec = (type(CAB_Config) == "table" and CAB_Config.PLOT_BUY_SETTLE_SEC) or 0.10,
+        maxTimeoutSec = (type(CAB_Config) == "table" and CAB_Config.MAX_SETTLE_TIMEOUT_SEC) or 1.50,
+    }
+    return true, nil, baselineContext
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：CAB_Executor.ManageCityStatus(activePlayerID, cityID, action)
+-- 做什么：管理既有己方城市状态（傀儡转吞并 ANNEX_PUPPET、开始焚城 START_RAZE、
+--         停止焚城 STOP_RAZE），返回 CITY_STATUS 短延迟异步结算基线。
+-- 为什么：覆盖攻城之后在任意回合对已傀儡或正在焚烧城市的后续状态变更（CityView.lua:2476-2494）。
+-- 输入：activePlayerID (int)、cityID (int)、action ("ANNEX_PUPPET"|"START_RAZE"|"STOP_RAZE")。
+-- 输出：(ok: boolean, errMsg: string | nil, baselineContext: table | nil)。
+-- -----------------------------------------------------------------------------
+function CAB_Executor.ManageCityStatus(activePlayerID, cityID, action)
+    local gateOk, gateErr, pPlayer = validateActivePlayerWriteGate(activePlayerID)
+    if not gateOk then
+        return false, gateErr, nil
+    end
+
+    if not isInteger(cityID) then
+        return false, "Invalid cityID: " .. tostring(cityID), nil
+    end
+    local pCity = pPlayer:GetCityByID(cityID)
+    if pCity == nil or pCity:GetOwner() ~= activePlayerID then
+        return false, "City not found or not owned by active player: " .. tostring(cityID), nil
+    end
+
+    if type(action) ~= "string" then
+        return false, "Invalid city status action: " .. tostring(action), nil
+    end
+    local normAction = string.upper(action)
+
+    if normAction == "ANNEX_PUPPET" then
+        if not safeCallBool(pCity, "IsPuppet") then
+            return false, "City is not a puppet city", nil
+        end
+        if safeCallBool(pPlayer, "MayNotAnnex") then
+            return false, "Active player is not allowed to annex cities (MayNotAnnex)", nil
+        end
+        Network.SendDoTask(cityID, TaskTypes.TASK_ANNEX_PUPPET, -1, -1, false, false, false, false)
+        if pCity.ChooseProduction ~= nil then
+            pcall(function() pCity:ChooseProduction() end)
+        end
+    elseif normAction == "START_RAZE" then
+        if safeCallBool(pCity, "IsRazing") then
+            return false, "City is already being razed", nil
+        end
+        if not safeCallBool(pPlayer, "CanRaze", pCity) then
+            return false, "City cannot be razed", nil
+        end
+        Network.SendDoTask(cityID, TaskTypes.TASK_RAZE, -1, -1, false, false, false, false)
+    elseif normAction == "STOP_RAZE" then
+        if not safeCallBool(pCity, "IsRazing") then
+            return false, "City is not currently being razed", nil
+        end
+        Network.SendDoTask(cityID, TaskTypes.TASK_UNRAZE, -1, -1, false, false, false, false)
+    else
+        return false, "Unsupported city status action: " .. tostring(action), nil
+    end
+
+    local updateType = (CityUpdateTypes and CityUpdateTypes.CITY_UPDATE_TYPE_BANNER) or 1
+    notifySpecificCityInfoDirty(activePlayerID, cityID, updateType)
+
+    debugLog("ManageCityStatus dispatched city=" .. tostring(cityID) .. " action=" .. normAction)
+
+    local baselineContext = {
+        settlementKind = "CITY_STATUS",
+        activePlayerID = activePlayerID,
+        cityID = cityID,
+        actionType = "MANAGE_CITY_STATUS",
+        statusAction = normAction,
+        minWaitSec = (type(CAB_Config) == "table" and CAB_Config.PLOT_BUY_SETTLE_SEC) or 0.10,
+        maxTimeoutSec = (type(CAB_Config) == "table" and CAB_Config.MAX_SETTLE_TIMEOUT_SEC) or 1.50,
+    }
+    return true, nil, baselineContext
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：CAB_Executor.ManageCityCitizens(activePlayerID, cityID, operation, params)
+-- 做什么：执行城市市民与专家全套微操（锁/解工作格、重置市民、增减专家、切换手动专家、
+--         切换城市聚焦、切换避涨人口、移除空闲市民），返回 CITY_CITIZENS 异步结算基线。
+-- 为什么：严格对齐官方 CityView.lua:1984, 2284, 2345-2379, 2606-2619，并拦截傀儡/抵抗/焚城。
+-- 输入：activePlayerID (int)、cityID (int)、operation (string)、params (table|nil)。
+-- 输出：(ok: boolean, errMsg: string | nil, baselineContext: table | nil)。
+-- -----------------------------------------------------------------------------
+function CAB_Executor.ManageCityCitizens(activePlayerID, cityID, operation, params)
+    local gateOk, gateErr, pPlayer = validateActivePlayerWriteGate(activePlayerID)
+    if not gateOk then
+        return false, gateErr, nil
+    end
+
+    if not isInteger(cityID) then
+        return false, "Invalid cityID: " .. tostring(cityID), nil
+    end
+    local pCity = pPlayer:GetCityByID(cityID)
+    if pCity == nil or pCity:GetOwner() ~= activePlayerID then
+        return false, "City not found or not owned by active player: " .. tostring(cityID), nil
+    end
+
+    local writableOk, writableErr = checkCityDomesticWritable(pCity)
+    if not writableOk then
+        return false, writableErr, nil
+    end
+
+    if type(operation) ~= "string" then
+        return false, "Invalid citizen operation: " .. tostring(operation), nil
+    end
+    local normOp = string.upper(operation)
+    local opParams = (type(params) == "table") and params or {}
+
+    local baselineContext = {
+        settlementKind = "CITY_CITIZENS",
+        activePlayerID = activePlayerID,
+        cityID = cityID,
+        actionType = "MANAGE_CITY_CITIZENS",
+        operation = normOp,
+        minWaitSec = (type(CAB_Config) == "table" and CAB_Config.PLOT_BUY_SETTLE_SEC) or 0.10,
+        maxTimeoutSec = (type(CAB_Config) == "table" and CAB_Config.MAX_SETTLE_TIMEOUT_SEC) or 1.50,
+    }
+
+    if normOp == "TOGGLE_PLOT" then
+        local plotIndex, pPlot, plotErr = resolveCityPlotIndex(pCity, opParams)
+        if plotIndex == nil then
+            return false, plotErr, nil
+        end
+        if plotIndex == 0 then
+            return false, "Cannot toggle city center plot (use RESET_CITIZENS to reset all tiles)", nil
+        end
+        if pPlot:GetOwner() ~= activePlayerID then
+            return false, "Target plot is not owned by active player", nil
+        end
+        baselineContext.plotIndex = plotIndex
+        baselineContext.beforeForced = safeCallBool(pCity, "IsForcedWorkingPlot", pPlot)
+        baselineContext.beforeWorked = safeCallBool(pCity, "IsWorkingPlot", pPlot)
+        Network.SendDoTask(cityID, TaskTypes.TASK_CHANGE_WORKING_PLOT, plotIndex, -1, false, false, false, false)
+        if Network ~= nil and Network.SendUpdateCityCitizens ~= nil then
+            Network.SendUpdateCityCitizens(cityID)
+        end
+    elseif normOp == "RESET_CITIZENS" then
+        Network.SendDoTask(cityID, TaskTypes.TASK_CHANGE_WORKING_PLOT, 0, -1, false, false, false, false)
+        if Network ~= nil and Network.SendUpdateCityCitizens ~= nil then
+            Network.SendUpdateCityCitizens(cityID)
+        end
+    elseif normOp == "ADD_SPECIALIST" or normOp == "REMOVE_SPECIALIST" then
+        local bldKeyOrId = opParams.building_type
+        if bldKeyOrId == nil then
+            bldKeyOrId = opParams.building_id
+        end
+        local bldId, bldType = resolveGameInfoEntry(GameInfo and GameInfo.Buildings, bldKeyOrId)
+        if bldId == nil or bldType == nil then
+            return false, "Unknown building identifier for specialist: " .. tostring(bldKeyOrId), nil
+        end
+        if safeNumberMethod(pCity, "GetNumRealBuilding", 0, bldId) <= 0 then
+            return false, "City does not have building: " .. bldType, nil
+        end
+        local bldRow = GameInfo.Buildings[bldId]
+        local specTypeStr = bldRow and bldRow.SpecialistType or nil
+        if specTypeStr == nil or GameInfo.Specialists == nil or GameInfo.Specialists[specTypeStr] == nil then
+            return false, "Building does not provide specialist slots: " .. bldType, nil
+        end
+        local specId = GameInfo.Specialists[specTypeStr].ID
+        local assignedBefore = safeNumberMethod(pCity, "GetNumSpecialistsInBuilding", 0, bldId)
+
+        if normOp == "ADD_SPECIALIST" then
+            if not safeCallBool(pCity, "IsCanAddSpecialistToBuilding", bldId) then
+                return false, "Cannot add specialist to building (slots full or no available citizen): " .. bldType, nil
+            end
+        else
+            if assignedBefore <= 0 then
+                return false, "No assigned specialist to remove in building: " .. bldType, nil
+            end
+        end
+
+        baselineContext.buildingId = bldId
+        baselineContext.buildingType = bldType
+        baselineContext.specialistId = specId
+        baselineContext.assignedBefore = assignedBefore
+
+        local okSel, selErr = withSelectedCity(pCity, function()
+            if not safeCallBool(pCity, "IsNoAutoAssignSpecialists") then
+                Game.SelectedCitiesGameNetMessage(
+                    GameMessageTypes.GAMEMESSAGE_DO_TASK,
+                    TaskTypes.TASK_NO_AUTO_ASSIGN_SPECIALISTS,
+                    -1, -1, true
+                )
+            end
+            local taskType = (normOp == "ADD_SPECIALIST")
+                and TaskTypes.TASK_ADD_SPECIALIST
+                or TaskTypes.TASK_REMOVE_SPECIALIST
+            Game.SelectedCitiesGameNetMessage(
+                GameMessageTypes.GAMEMESSAGE_DO_TASK,
+                taskType,
+                specId,
+                bldId
+            )
+        end)
+        if not okSel then
+            return false, "Specialist net message failed: " .. tostring(selErr), nil
+        end
+    elseif normOp == "SET_MANUAL_SPECIALISTS" then
+        if type(opParams.enabled) ~= "boolean" then
+            return false, "Missing or invalid boolean parameter: enabled", nil
+        end
+        baselineContext.expectedManual = opParams.enabled
+        local okSel, selErr = withSelectedCity(pCity, function()
+            Game.SelectedCitiesGameNetMessage(
+                GameMessageTypes.GAMEMESSAGE_DO_TASK,
+                TaskTypes.TASK_NO_AUTO_ASSIGN_SPECIALISTS,
+                -1, -1, opParams.enabled
+            )
+        end)
+        if not okSel then
+            return false, "Set manual specialists failed: " .. tostring(selErr), nil
+        end
+    elseif normOp == "SET_FOCUS" then
+        local focusEnum, focusName = resolveCityFocusEnum(opParams.focus_type)
+        if focusEnum == nil then
+            return false, "Unknown city focus_type: " .. tostring(opParams.focus_type), nil
+        end
+        baselineContext.expectedFocusEnum = focusEnum
+        baselineContext.expectedFocusName = focusName
+        Network.SendSetCityAIFocus(cityID, focusEnum)
+    elseif normOp == "SET_AVOID_GROWTH" then
+        if type(opParams.avoid_growth) ~= "boolean" then
+            return false, "Missing or invalid boolean parameter: avoid_growth", nil
+        end
+        baselineContext.expectedAvoidGrowth = opParams.avoid_growth
+        Network.SendSetCityAvoidGrowth(cityID, opParams.avoid_growth)
+    elseif normOp == "REMOVE_SLACKER" then
+        local slackerTypeId = (GameDefines and GameDefines.DEFAULT_SPECIALIST) or 0
+        local slackerBefore = safeNumberMethod(pCity, "GetSpecialistCount", 0, slackerTypeId)
+        if slackerBefore <= 0 then
+            return false, "City has no idle slacker citizen to remove", nil
+        end
+        baselineContext.slackerBefore = slackerBefore
+        Network.SendDoTask(cityID, TaskTypes.TASK_REMOVE_SLACKER, 0, -1, false, false, false, false)
+    else
+        return false, "Unsupported citizen operation: " .. tostring(operation), nil
+    end
+
+    local updateType = (CityUpdateTypes and CityUpdateTypes.CITY_UPDATE_TYPE_BANNER) or 1
+    notifySpecificCityInfoDirty(activePlayerID, cityID, updateType)
+    debugLog("ManageCityCitizens dispatched city=" .. tostring(cityID) .. " op=" .. normOp)
+    return true, nil, baselineContext
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：CAB_Executor.ManageCityQueueAndBuildings(activePlayerID, cityID, operation, params)
+-- 做什么：编辑城市生产队列（POP_QUEUE_ITEM / SWAP_QUEUE_ITEM）或出售己方建筑（SELL_BUILDING），
+--         返回 CITY_QUEUE_BUILDING 短延迟异步结算基线。
+-- 为什么：严格对齐官方 CityView.lua:2217, 2236, 2673-2695，校验索引区间与 IsBuildingSellable。
+-- 输入：activePlayerID (int)、cityID (int)、operation (string)、params (table|nil)。
+-- 输出：(ok: boolean, errMsg: string | nil, baselineContext: table | nil)。
+-- -----------------------------------------------------------------------------
+function CAB_Executor.ManageCityQueueAndBuildings(activePlayerID, cityID, operation, params)
+    local gateOk, gateErr, pPlayer = validateActivePlayerWriteGate(activePlayerID)
+    if not gateOk then
+        return false, gateErr, nil
+    end
+
+    if not isInteger(cityID) then
+        return false, "Invalid cityID: " .. tostring(cityID), nil
+    end
+    local pCity = pPlayer:GetCityByID(cityID)
+    if pCity == nil or pCity:GetOwner() ~= activePlayerID then
+        return false, "City not found or not owned by active player: " .. tostring(cityID), nil
+    end
+
+    local writableOk, writableErr = checkCityDomesticWritable(pCity)
+    if not writableOk then
+        return false, writableErr, nil
+    end
+
+    if type(operation) ~= "string" then
+        return false, "Invalid queue/building operation: " .. tostring(operation), nil
+    end
+    local normOp = string.upper(operation)
+    local opParams = (type(params) == "table") and params or {}
+
+    local baselineContext = {
+        settlementKind = "CITY_QUEUE_BUILDING",
+        activePlayerID = activePlayerID,
+        cityID = cityID,
+        actionType = "MANAGE_CITY_QUEUE_AND_BUILDINGS",
+        operation = normOp,
+        queueLenBefore = safeNumberMethod(pCity, "GetOrderQueueLength", 0),
+        minWaitSec = (type(CAB_Config) == "table" and CAB_Config.PLOT_BUY_SETTLE_SEC) or 0.10,
+        maxTimeoutSec = (type(CAB_Config) == "table" and CAB_Config.MAX_SETTLE_TIMEOUT_SEC) or 1.50,
+    }
+
+    if normOp == "POP_QUEUE_ITEM" then
+        local queueIdx = opParams.queue_index
+        local queueLen = baselineContext.queueLenBefore
+        if not isInteger(queueIdx) or queueIdx < 0 or queueIdx >= queueLen then
+            return false,
+                string.format("Invalid queue_index %s for queue length %d", tostring(queueIdx), queueLen),
+                nil
+        end
+        baselineContext.queueIndex = queueIdx
+        local okSel, selErr = withSelectedCity(pCity, function()
+            Game.SelectedCitiesGameNetMessage(GameMessageTypes.GAMEMESSAGE_POP_ORDER, queueIdx)
+        end)
+        if not okSel then
+            return false, "POP_QUEUE_ITEM failed: " .. tostring(selErr), nil
+        end
+    elseif normOp == "SWAP_QUEUE_ITEM" then
+        local queueIdx = opParams.queue_index
+        local queueLen = baselineContext.queueLenBefore
+        -- CityView.lua:2238-2249 核实：GAMEMESSAGE_SWAP_ORDER(idx) 交换 idx 与 idx+1
+        if not isInteger(queueIdx) or queueIdx < 0 or queueIdx >= (queueLen - 1) then
+            return false,
+                string.format("Invalid swap queue_index %s for queue length %d (must be 0..%d)",
+                    tostring(queueIdx), queueLen, math.max(-1, queueLen - 2)),
+                nil
+        end
+        baselineContext.queueIndex = queueIdx
+        if pCity.GetOrderFromQueue ~= nil then
+            local okOrd, ordType, ordData1 = pcall(function() return pCity:GetOrderFromQueue(queueIdx) end)
+            if okOrd then
+                baselineContext.beforeOrderTypeAtIdx = ordType
+                baselineContext.beforeOrderDataAtIdx = ordData1
+            end
+        end
+        local okSel, selErr = withSelectedCity(pCity, function()
+            Game.SelectedCitiesGameNetMessage(GameMessageTypes.GAMEMESSAGE_SWAP_ORDER, queueIdx)
+        end)
+        if not okSel then
+            return false, "SWAP_QUEUE_ITEM failed: " .. tostring(selErr), nil
+        end
+    elseif normOp == "SELL_BUILDING" then
+        local bldKeyOrId = opParams.building_type
+        if bldKeyOrId == nil then
+            bldKeyOrId = opParams.building_id
+        end
+        local bldId, bldType = resolveGameInfoEntry(GameInfo and GameInfo.Buildings, bldKeyOrId)
+        if bldId == nil or bldType == nil then
+            return false, "Unknown building identifier: " .. tostring(bldKeyOrId), nil
+        end
+        local countBefore = safeNumberMethod(pCity, "GetNumRealBuilding", 0, bldId)
+        if countBefore <= 0 then
+            return false, "City does not have building to sell: " .. bldType, nil
+        end
+        if not safeCallBool(pCity, "IsBuildingSellable", bldId) then
+            return false, "Building is not sellable (or already sold a building this turn): " .. bldType, nil
+        end
+        baselineContext.buildingId = bldId
+        baselineContext.buildingType = bldType
+        baselineContext.buildingCountBefore = countBefore
+        baselineContext.goldBefore = safeNumberMethod(pPlayer, "GetGold", 0)
+        baselineContext.expectedRefund = safeNumberMethod(pCity, "GetSellBuildingRefund", 0, bldId)
+        Network.SendSellBuilding(cityID, bldId)
+    else
+        return false, "Unsupported queue/building operation: " .. tostring(operation), nil
+    end
+
+    local updateType = (CityUpdateTypes and CityUpdateTypes.CITY_UPDATE_TYPE_PRODUCTION) or 0
+    notifySpecificCityInfoDirty(activePlayerID, cityID, updateType)
+    debugLog("ManageCityQueueAndBuildings dispatched city=" .. tostring(cityID) .. " op=" .. normOp)
+    return true, nil, baselineContext
+end
+
+-- -----------------------------------------------------------------------------
+-- 向核心结算注册表注册 WP-B 4 类短延迟异步结算处理器
+-- -----------------------------------------------------------------------------
+
+local function isCityCaptureApplied(pPlayer, baselineContext)
+    local pCity = (pPlayer ~= nil and isInteger(baselineContext.cityID))
+        and pPlayer:GetCityByID(baselineContext.cityID) or nil
+    local decision = baselineContext.decision
+    if decision == "LIBERATE" then
+        return (pCity == nil or pCity:GetOwner() ~= baselineContext.activePlayerID)
+    end
+    if pCity == nil then
+        return false
+    end
+    if decision == "ANNEX" then
+        return not safeCallBool(pCity, "IsPuppet")
+    elseif decision == "PUPPET" then
+        return safeCallBool(pCity, "IsPuppet")
+    elseif decision == "RAZE" then
+        return safeCallBool(pCity, "IsRazing")
+    end
+    return false
+end
+
+Core.RegisterSettlementHandler("CITY_CAPTURE", {
+    isBusy = function(pPlayer, baselineContext)
+        return not isCityCaptureApplied(pPlayer, baselineContext)
+    end,
+    finalize = function(pPlayer, baselineContext, waitMs, timedOut)
+        local applied = isCityCaptureApplied(pPlayer, baselineContext)
+        local pCity = (pPlayer ~= nil and isInteger(baselineContext.cityID))
+            and pPlayer:GetCityByID(baselineContext.cityID) or nil
+        local cityAfter = (pCity ~= nil and pCity:GetOwner() == baselineContext.activePlayerID)
+            and CAB_Collector.SerializeCitySummary(pCity) or nil
+        local errorReason = nil
+        if not applied then
+            errorReason = timedOut
+                and "City capture decision did not apply before settlement timeout"
+                or "City capture decision did not apply"
+        end
+        return {
+            __is_object = true,
+            executed = applied,
+            applied = applied,
+            error_reason = errorReason,
+            city_id = baselineContext.cityID,
+            decision = baselineContext.decision,
+            city_after = cityAfter,
+            settle_wait_ms = waitMs,
+            timed_out = timedOut,
+        }
+    end,
+})
+
+local function isCityStatusApplied(pCity, baselineContext)
+    if pCity == nil then
+        return false
+    end
+    local act = baselineContext.statusAction
+    if act == "ANNEX_PUPPET" then
+        return not safeCallBool(pCity, "IsPuppet")
+    elseif act == "START_RAZE" then
+        return safeCallBool(pCity, "IsRazing")
+    elseif act == "STOP_RAZE" then
+        return not safeCallBool(pCity, "IsRazing")
+    end
+    return false
+end
+
+Core.RegisterSettlementHandler("CITY_STATUS", {
+    isBusy = function(pPlayer, baselineContext)
+        local pCity = (pPlayer ~= nil and isInteger(baselineContext.cityID))
+            and pPlayer:GetCityByID(baselineContext.cityID) or nil
+        if pCity == nil then
+            return false
+        end
+        return not isCityStatusApplied(pCity, baselineContext)
+    end,
+    finalize = function(pPlayer, baselineContext, waitMs, timedOut)
+        local pCity = (pPlayer ~= nil and isInteger(baselineContext.cityID))
+            and pPlayer:GetCityByID(baselineContext.cityID) or nil
+        local applied = isCityStatusApplied(pCity, baselineContext)
+        local errorReason = nil
+        if not applied then
+            errorReason = timedOut
+                and "City status change did not apply before settlement timeout"
+                or "City status change did not apply"
+        end
+        return {
+            __is_object = true,
+            executed = applied,
+            applied = applied,
+            error_reason = errorReason,
+            city_id = baselineContext.cityID,
+            action = baselineContext.statusAction,
+            city_after = (pCity ~= nil) and CAB_Collector.SerializeCitySummary(pCity) or nil,
+            settle_wait_ms = waitMs,
+            timed_out = timedOut,
+        }
+    end,
+})
+
+local function isCityCitizensApplied(pCity, baselineContext)
+    if pCity == nil then
+        return false
+    end
+    local op = baselineContext.operation
+    if op == "SET_FOCUS" then
+        return safeNumberMethod(pCity, "GetFocusType", -999) == baselineContext.expectedFocusEnum
+    elseif op == "SET_AVOID_GROWTH" then
+        return safeCallBool(pCity, "IsForcedAvoidGrowth") == baselineContext.expectedAvoidGrowth
+    elseif op == "SET_MANUAL_SPECIALISTS" then
+        return safeCallBool(pCity, "IsNoAutoAssignSpecialists") == baselineContext.expectedManual
+    elseif op == "ADD_SPECIALIST" then
+        return safeNumberMethod(pCity, "GetNumSpecialistsInBuilding", 0, baselineContext.buildingId)
+            > (baselineContext.assignedBefore or 0)
+    elseif op == "REMOVE_SPECIALIST" then
+        return safeNumberMethod(pCity, "GetNumSpecialistsInBuilding", 0, baselineContext.buildingId)
+            < (baselineContext.assignedBefore or 0)
+    elseif op == "TOGGLE_PLOT" then
+        local pPlot = safeCallMethod(pCity, "GetCityIndexPlot", baselineContext.plotIndex)
+        if pPlot == nil then
+            return true
+        end
+        return safeCallBool(pCity, "IsForcedWorkingPlot", pPlot) ~= baselineContext.beforeForced
+            or safeCallBool(pCity, "IsWorkingPlot", pPlot) ~= baselineContext.beforeWorked
+    elseif op == "REMOVE_SLACKER" then
+        local slackerTypeId = (GameDefines and GameDefines.DEFAULT_SPECIALIST) or 0
+        return safeNumberMethod(pCity, "GetSpecialistCount", 0, slackerTypeId)
+            < (baselineContext.slackerBefore or 0)
+    elseif op == "RESET_CITIZENS" then
+        return true
+    end
+    return true
+end
+
+Core.RegisterSettlementHandler("CITY_CITIZENS", {
+    isBusy = function(pPlayer, baselineContext)
+        local pCity = (pPlayer ~= nil and isInteger(baselineContext.cityID))
+            and pPlayer:GetCityByID(baselineContext.cityID) or nil
+        if pCity == nil then
+            return false
+        end
+        return not isCityCitizensApplied(pCity, baselineContext)
+    end,
+    finalize = function(pPlayer, baselineContext, waitMs, timedOut)
+        local pCity = (pPlayer ~= nil and isInteger(baselineContext.cityID))
+            and pPlayer:GetCityByID(baselineContext.cityID) or nil
+        local applied = isCityCitizensApplied(pCity, baselineContext)
+        local errorReason = nil
+        if not applied then
+            errorReason = timedOut
+                and "City citizen operation did not apply before settlement timeout"
+                or "City citizen operation did not apply"
+        end
+        return {
+            __is_object = true,
+            executed = applied,
+            applied = applied,
+            error_reason = errorReason,
+            city_id = baselineContext.cityID,
+            operation = baselineContext.operation,
+            avoid_growth = (pCity ~= nil) and safeCallBool(pCity, "IsForcedAvoidGrowth") or false,
+            no_auto_assign_specialists = (pCity ~= nil) and safeCallBool(pCity, "IsNoAutoAssignSpecialists") or false,
+            city_after = (pCity ~= nil) and CAB_Collector.SerializeCitySummary(pCity) or nil,
+            settle_wait_ms = waitMs,
+            timed_out = timedOut,
+        }
+    end,
+})
+
+local function isCityQueueOrBuildingApplied(pCity, baselineContext)
+    if pCity == nil then
+        return false
+    end
+    local op = baselineContext.operation
+    if op == "POP_QUEUE_ITEM" then
+        return safeNumberMethod(pCity, "GetOrderQueueLength", 0) < (baselineContext.queueLenBefore or 0)
+    elseif op == "SWAP_QUEUE_ITEM" then
+        if pCity.GetOrderFromQueue ~= nil and baselineContext.beforeOrderDataAtIdx ~= nil then
+            local okOrd, ordType, ordData1 = pcall(function()
+                return pCity:GetOrderFromQueue(baselineContext.queueIndex)
+            end)
+            if okOrd then
+                return (ordType ~= baselineContext.beforeOrderTypeAtIdx)
+                    or (ordData1 ~= baselineContext.beforeOrderDataAtIdx)
+            end
+        end
+        return true
+    elseif op == "SELL_BUILDING" then
+        return safeNumberMethod(pCity, "GetNumRealBuilding", 0, baselineContext.buildingId)
+            < (baselineContext.buildingCountBefore or 0)
+    end
+    return false
+end
+
+Core.RegisterSettlementHandler("CITY_QUEUE_BUILDING", {
+    isBusy = function(pPlayer, baselineContext)
+        local pCity = (pPlayer ~= nil and isInteger(baselineContext.cityID))
+            and pPlayer:GetCityByID(baselineContext.cityID) or nil
+        if pCity == nil then
+            return false
+        end
+        return not isCityQueueOrBuildingApplied(pCity, baselineContext)
+    end,
+    finalize = function(pPlayer, baselineContext, waitMs, timedOut)
+        local pCity = (pPlayer ~= nil and isInteger(baselineContext.cityID))
+            and pPlayer:GetCityByID(baselineContext.cityID) or nil
+        local applied = isCityQueueOrBuildingApplied(pCity, baselineContext)
+        local errorReason = nil
+        if not applied then
+            errorReason = timedOut
+                and "City queue/building operation did not apply before settlement timeout"
+                or "City queue/building operation did not apply"
+        end
+        local res = {
+            __is_object = true,
+            executed = applied,
+            applied = applied,
+            error_reason = errorReason,
+            city_id = baselineContext.cityID,
+            operation = baselineContext.operation,
+            queue_length_after = (pCity ~= nil) and safeNumberMethod(pCity, "GetOrderQueueLength", 0) or 0,
+            city_after = (pCity ~= nil) and CAB_Collector.SerializeCitySummary(pCity) or nil,
+            settle_wait_ms = waitMs,
+            timed_out = timedOut,
+        }
+        if baselineContext.operation == "SELL_BUILDING" then
+            local goldBefore = baselineContext.goldBefore or 0
+            local goldAfter = safeNumberMethod(pPlayer, "GetGold", goldBefore)
+            res.building_type = baselineContext.buildingType
+            res.gold_before = goldBefore
+            res.gold_after = goldAfter
+            res.gold_refunded = math.max(0, goldAfter - goldBefore)
+            res.expected_refund = baselineContext.expectedRefund or 0
+        end
+        return res
+    end,
+})
