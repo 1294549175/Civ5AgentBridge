@@ -82,7 +82,7 @@ local s_LockedTurnNumber = nil
 local s_LockedPlayerID = nil
 local s_TurnLockObservedInactive = false
 
--- 非活动回合（AI_TURN_LOCKED / not IsTurnActive）放行的 22 项零选区副作用只读/诊断方法（D-03 / D-08 / WP-A~D / S-02）
+-- 非活动回合（AI_TURN_LOCKED / not IsTurnActive）放行的 27 项零选区副作用只读/诊断方法（D-03 / D-08 / WP-A~E / S-02）
 local AI_TURN_READONLY_WHITELIST = {
     ping = true,
     test_large_payload = true,
@@ -106,6 +106,11 @@ local AI_TURN_READONLY_WHITELIST = {
     get_diplomacy_overview = true,
     get_pending_diplo_prompt = true,
     get_city_states_overview = true,
+    get_trade_routes_overview = true,
+    get_espionage_overview = true,
+    get_world_congress_overview = true,
+    get_culture_and_tourism_overview = true,
+    get_victory_and_demographics = true,
 }
 
 -- test_large_payload 默认与安全上限字节数（防超大载荷引发 Lua 5.1 内存暴涨）
@@ -130,7 +135,7 @@ local REQUIRED_CONFIG_SPEC = {
     { key = "ENABLE_DEBUG_LOG",        kind = "boolean" },
 }
 
--- CAB_Collector 22 个对外只读主查询接口（原 7 项 + WP5 3 项 + WP-A 4 项 + WP-B 3 项 + WP-C 2 项 + WP-D 3 项）
+-- CAB_Collector 27 个对外只读主查询接口（原 7 项 + WP5 3 项 + WP-A 4 项 + WP-B 3 项 + WP-C 2 项 + WP-D 3 项 + WP-E 5 项）
 local REQUIRED_COLLECTOR_FUNCS = {
     "GetEmpireEconomy",
     "GetVisibilitySummary",
@@ -154,9 +159,14 @@ local REQUIRED_COLLECTOR_FUNCS = {
     "GetDiplomacyOverview",
     "GetPendingDiploPrompt",
     "GetCityStatesOverview",
+    "GetTradeRoutesOverview",
+    "GetEspionageOverview",
+    "GetWorldCongressOverview",
+    "GetCultureAndTourismOverview",
+    "GetVictoryAndDemographics",
 }
 
--- CAB_Executor 全部 27 个公开接口（原 9 项 + WP5 3 项 + WP-A 1 项 + WP-B 4 项 + WP-C 6 项 + WP-D 4 项）
+-- CAB_Executor 全部 31 个公开接口（原 9 项 + WP5 3 项 + WP-A 1 项 + WP-B 4 项 + WP-C 6 项 + WP-D 4 项 + WP-E 4 项）
 local REQUIRED_EXECUTOR_FUNCS = {
     "Initialize",
     "StartUnitAction",
@@ -185,6 +195,10 @@ local REQUIRED_EXECUTOR_FUNCS = {
     "ExecuteDiplomacyAction",
     "RespondToDiploPrompt",
     "ExecuteCityStateAction",
+    "ManageTradeUnit",
+    "ManageEspionage",
+    "ExecuteWorldCongressAction",
+    "ManageGreatWorks",
 }
 
 -- CAB_ExternalIO 全部 7 个公开契约接口（《模块内部接口设计.md》§三）
@@ -1851,6 +1865,150 @@ RPC_HANDLERS.execute_city_state_action = function(reqId, params, activePlayerID)
         "execute_city_state_action",
         baselineContext,
         "CITY_STATE_ACTION",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 48. get_trade_routes_overview（AI 回合只读放行，支持可选 unit_id 查询目标报价单）
+RPC_HANDLERS.get_trade_routes_overview = function(reqId, params, activePlayerID)
+    local unitId = nil
+    if type(params) == "table" and params.unit_id ~= nil then
+        local parsed = tonumber(params.unit_id)
+        if not isFiniteInteger(parsed) or parsed < 0 then
+            safeSendRpcResponse(reqId, false, nil, "Invalid 'unit_id': expected non-negative integer", false)
+            return
+        end
+        unitId = parsed
+    end
+    sendCollectorResult(reqId, CAB_Collector.GetTradeRoutesOverview(activePlayerID, unitId))
+end
+
+-- 49. get_espionage_overview（AI 回合只读放行）
+RPC_HANDLERS.get_espionage_overview = function(reqId, _, activePlayerID)
+    sendCollectorResult(reqId, CAB_Collector.GetEspionageOverview(activePlayerID))
+end
+
+-- 50. get_world_congress_overview（AI 回合只读放行）
+RPC_HANDLERS.get_world_congress_overview = function(reqId, _, activePlayerID)
+    sendCollectorResult(reqId, CAB_Collector.GetWorldCongressOverview(activePlayerID))
+end
+
+-- 51. get_culture_and_tourism_overview（AI 回合只读放行）
+RPC_HANDLERS.get_culture_and_tourism_overview = function(reqId, _, activePlayerID)
+    sendCollectorResult(reqId, CAB_Collector.GetCultureAndTourismOverview(activePlayerID))
+end
+
+-- 52. get_victory_and_demographics（AI 回合只读放行）
+RPC_HANDLERS.get_victory_and_demographics = function(reqId, _, activePlayerID)
+    sendCollectorResult(reqId, CAB_Collector.GetVictoryAndDemographics(activePlayerID))
+end
+
+-- 53. manage_trade_unit（活动回合门控 + TRADE_UNIT 短延迟异步结算）
+RPC_HANDLERS.manage_trade_unit = function(reqId, params, activePlayerID)
+    local unitId, errU = parseRequiredInt(params, "unit_id")
+    if errU ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errU, false)
+        return
+    end
+    local operation, errOp = parseRequiredNonEmptyString(params, "operation")
+    if errOp ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errOp, false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.ManageTradeUnit(
+        activePlayerID,
+        unitId,
+        operation,
+        params
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ManageTradeUnit failed"), false)
+        return
+    end
+    enrollPendingSettlement(
+        reqId,
+        "manage_trade_unit",
+        baselineContext,
+        "TRADE_UNIT",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 54. manage_espionage（活动回合门控 + ESPIONAGE_ACTION 短延迟异步结算）
+RPC_HANDLERS.manage_espionage = function(reqId, params, activePlayerID)
+    local operation, errOp = parseRequiredNonEmptyString(params, "operation")
+    if errOp ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errOp, false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.ManageEspionage(
+        activePlayerID,
+        operation,
+        params
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ManageEspionage failed"), false)
+        return
+    end
+    enrollPendingSettlement(
+        reqId,
+        "manage_espionage",
+        baselineContext,
+        "ESPIONAGE_ACTION",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 55. execute_world_congress_action（活动回合门控 + WORLD_CONGRESS_ACTION 短延迟异步结算）
+RPC_HANDLERS.execute_world_congress_action = function(reqId, params, activePlayerID)
+    local operation, errOp = parseRequiredNonEmptyString(params, "operation")
+    if errOp ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errOp, false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.ExecuteWorldCongressAction(
+        activePlayerID,
+        operation,
+        params
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ExecuteWorldCongressAction failed"), false)
+        return
+    end
+    enrollPendingSettlement(
+        reqId,
+        "execute_world_congress_action",
+        baselineContext,
+        "WORLD_CONGRESS_ACTION",
+        CAB_Config.PLOT_BUY_SETTLE_SEC,
+        nil
+    )
+end
+
+-- 56. manage_great_works（活动回合门控 + GREAT_WORK_ACTION 短延迟异步结算）
+RPC_HANDLERS.manage_great_works = function(reqId, params, activePlayerID)
+    local operation, errOp = parseRequiredNonEmptyString(params, "operation")
+    if errOp ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errOp, false)
+        return
+    end
+    local okExec, errExec, baselineContext = CAB_Executor.ManageGreatWorks(
+        activePlayerID,
+        operation,
+        params
+    )
+    if not okExec or type(baselineContext) ~= "table" then
+        safeSendRpcResponse(reqId, false, nil, tostring(errExec or "ManageGreatWorks failed"), false)
+        return
+    end
+    enrollPendingSettlement(
+        reqId,
+        "manage_great_works",
+        baselineContext,
+        "GREAT_WORK_ACTION",
         CAB_Config.PLOT_BUY_SETTLE_SEC,
         nil
     )
