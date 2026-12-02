@@ -365,7 +365,7 @@ test("T-00", "冒烟与静态红线：CAB_InfoCollector.lua 加载洁净、导�
     end
 end)
 
-test("T-01", "CAB_Config 契约：12 个键的类型、默认值、零嵌套依赖与零引擎调用", function()
+test("T-01", "CAB_Config 契约：13 个键的类型、默认值、零嵌套依赖与零引擎调用", function()
     if not S.hasModule("CAB_Config") then
         skip("mod/Lua/CAB_Config.lua 尚未创建")
     end
@@ -383,6 +383,7 @@ test("T-01", "CAB_Config 契约：12 个键的类型、默认值、零嵌套依�
         DELTA_REVEAL_SCAN_RADIUS = 5,
         MAX_SCAN_RADIUS = 8,
         ENABLE_DEBUG_LOG = true,
+        ENABLE_ORACLE_EVAL_CHANNEL = false,
     }
 
     local globalsBefore = globalSnapshot()
@@ -402,14 +403,15 @@ test("T-01", "CAB_Config 契约：12 个键的类型、默认值、零嵌套依�
         "POLL_INTERVAL_SEC", "HEARTBEAT_INTERVAL_SEC",
         "DEFAULT_UNIT_SETTLE_SEC", "PLOT_BUY_SETTLE_SEC", "MAX_SETTLE_TIMEOUT_SEC",
         "DEFAULT_SCAN_RADIUS", "DELTA_REVEAL_SCAN_RADIUS", "MAX_SCAN_RADIUS",
-        "ENABLE_DEBUG_LOG",
-    }, "CAB_Config 应恰好包含 12 个规定键")
-    same(CAB_Config, EXPECTED, "CAB_Config 全部键值应严格对齐设计文档 §4.1 与决策 D-06")
+        "ENABLE_DEBUG_LOG", "ENABLE_ORACLE_EVAL_CHANNEL",
+    }, "CAB_Config 应恰好包含 13 个规定键")
+    same(CAB_Config, EXPECTED, "CAB_Config 全部键值应严格对齐设计文档 §4.1、决策 D-06 与 WP-F §5.6")
 
     isType(CAB_Config.DB_NAME, "string", "DB_NAME 应为 string")
     isType(CAB_Config.ENABLE_DEBUG_LOG, "boolean", "ENABLE_DEBUG_LOG 应为 boolean")
+    isType(CAB_Config.ENABLE_ORACLE_EVAL_CHANNEL, "boolean", "ENABLE_ORACLE_EVAL_CHANNEL 应为 boolean")
     for name, value in pairs(CAB_Config) do
-        if name ~= "DB_NAME" and name ~= "ENABLE_DEBUG_LOG" then
+        if name ~= "DB_NAME" and name ~= "ENABLE_DEBUG_LOG" and name ~= "ENABLE_ORACLE_EVAL_CHANNEL" then
             isType(value, "number", "CAB_Config." .. name .. " 应为 number")
         end
     end

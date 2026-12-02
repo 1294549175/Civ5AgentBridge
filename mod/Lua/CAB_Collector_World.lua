@@ -1,13 +1,14 @@
 -- =============================================================================
 -- 文件：mod/Lua/CAB_Collector_World.lua
--- 职责：CAB_Collector BNW 世界特色系统采集域（横向拆分域 6/6，WP-E 实现）。
+-- 职责：CAB_Collector BNW 世界特色系统采集域（横向拆分域 6/6，WP-E / WP-F 实现）。
 --       提供 5 项严格只读、零跨调用状态缓存的 BNW 世界特色系统查询接口：
 --         1. GetTradeRoutesOverview(activePlayerID, optionalUnitID)
 --         2. GetEspionageOverview(activePlayerID)
 --         3. GetWorldCongressOverview(activePlayerID)
 --         4. GetCultureAndTourismOverview(activePlayerID)
 --         5. GetVictoryAndDemographics(activePlayerID)
---       （WP-F 独立隔离的后台评判 Oracle 通道将在后续单独区块追加）
+--       并在第 3 节提供独立隔离的超人类后台评判通道（受 CAB_Config.ENABLE_ORACLE_EVAL_CHANNEL 严格门控）：
+--         6. GetOracleEvalSnapshot(activePlayerID, options)
 -- 依赖：由门面 CAB_InfoCollector.lua 在 CAB_Collector_Core 之后装配加载。
 -- 安全红线：
 --   * 严守战争迷雾 6 红线：未遇文明在 F9 极值/得分榜、文化影响矩阵、可交换巨作、
@@ -1459,5 +1460,765 @@ function CAB_Collector.GetVictoryAndDemographics(activePlayerID)
                 max_turns = maxTurns,
             },
         },
+    }
+end
+
+-- =============================================================================
+-- 第 3 节：WP-F 超人类后台评判与训练特权通道（Oracle Eval Channel，独立隔离区）
+-- 门禁铁律：
+--   1. 严格受 CAB_Config.ENABLE_ORACLE_EVAL_CHANNEL == true（Fail-Closed）总闸门控制，
+--      未显式开启时第一步即返回错误 DTO，零触发任何无迷雾引擎 API 调用；
+--   2. 与第 1~2 节常规决策采集通道完全隔离，绝不修改或放宽任何常规通道的迷雾红线；
+--   3. 100% 只读、零跨调用缓存、严禁索引全局环境表。
+-- =============================================================================
+
+local ORACLE_DEFAULT_MAX_UNITS_PER_PLAYER = 100
+local ORACLE_HARD_MAX_UNITS_PER_PLAYER = 300
+
+-- -----------------------------------------------------------------------------
+-- 函数：isOracleChannelEnabled()
+-- 做什么：校验超人类后台评判通道总闸门是否显式开启。
+-- 为什么：落实 Fail-Closed 物理隔离铁律，任何 false / nil / 非布尔值一律拒绝放行。
+-- 输入：无。
+-- 输出：boolean（仅当 CAB_Config.ENABLE_ORACLE_EVAL_CHANNEL == true 时返回 true）。
+-- -----------------------------------------------------------------------------
+local function isOracleChannelEnabled()
+    return type(CAB_Config) == "table" and CAB_Config.ENABLE_ORACLE_EVAL_CHANNEL == true
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：getMaxCivPlayers()
+-- 做什么：实时读取文明玩家槽位上限（主要文明 + 城邦，默认 63，不含野蛮人槽位 63）。
+-- 为什么：用于遍历全部存活城邦槽位，且不在模块顶层缓存 GameDefines。
+-- 输入：无。
+-- 输出：正整数。
+-- -----------------------------------------------------------------------------
+local function getMaxCivPlayers()
+    local maxC = GameDefines and GameDefines.MAX_CIV_PLAYERS
+    if type(maxC) == "number" and maxC > 0 then
+        return math.floor(maxC)
+    end
+    return 63
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：resolveGameStateName(stateId)
+-- 做什么：将 Game.GetGameState() 返回的整数枚举映射为 GameStateTypes 枚举名。
+-- 为什么：为外部评判器提供可读的对局终态语义（如 GAMEPLAY_GAMESTATE_ON / OVER）。
+-- 输入：stateId（number | nil）。
+-- 输出：string。
+-- -----------------------------------------------------------------------------
+local function resolveGameStateName(stateId)
+    if stateId == nil then
+        return "UNKNOWN"
+    end
+    if type(GameStateTypes) == "table" then
+        for k, v in pairs(GameStateTypes) do
+            if v == stateId then
+                return tostring(k)
+            end
+        end
+    end
+    return tostring(stateId)
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：resolveVictoryTypeName(victoryId)
+-- 做什么：将胜利类型整数 ID 解析为 GameInfo.Victories.Type 字符串。
+-- 为什么：对局结束时向外部评判器精确报告获胜类型（征服/科技/文化/外交/时间）。
+-- 输入：victoryId（number | nil）。
+-- 输出：string | nil。
+-- -----------------------------------------------------------------------------
+local function resolveVictoryTypeName(victoryId)
+    if not Core.isInteger(victoryId) or victoryId < 0 then
+        return nil
+    end
+    if GameInfo ~= nil and GameInfo.Victories ~= nil then
+        local ok, row = pcall(function() return GameInfo.Victories[victoryId] end)
+        if ok and row ~= nil and type(row.Type) == "string" and row.Type ~= "" then
+            return row.Type
+        end
+    end
+    return tostring(victoryId)
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：resolveEraName(eraId)
+-- 做什么：将时代整数 ID 解析为 GameInfo.Eras.Type 字符串。
+-- 为什么：供外部评判器直观比较各存活文明所处时代进度。
+-- 输入：eraId（number | nil）。
+-- 输出：string。
+-- -----------------------------------------------------------------------------
+local function resolveEraName(eraId)
+    if not Core.isInteger(eraId) or eraId < 0 then
+        return "UNKNOWN"
+    end
+    if GameInfo ~= nil and GameInfo.Eras ~= nil then
+        local ok, row = pcall(function() return GameInfo.Eras[eraId] end)
+        if ok and row ~= nil and type(row.Type) == "string" and row.Type ~= "" then
+            return row.Type
+        end
+    end
+    return tostring(eraId)
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：resolveApproachName(approachId)
+-- 做什么：将 MajorCivApproachTypes 整数枚举解析为可读态度名。
+-- 为什么：统一 AI 隐藏真实外交态度（GetMajorCivApproach）与表面猜测态度的输出格式。
+-- 输入：approachId（number | nil）。
+-- 输出：string。
+-- -----------------------------------------------------------------------------
+local function resolveApproachName(approachId)
+    if not Core.isInteger(approachId) or approachId < 0 then
+        return "UNKNOWN"
+    end
+    if type(MajorCivApproachTypes) == "table" then
+        for k, v in pairs(MajorCivApproachTypes) do
+            if v == approachId then
+                local name = tostring(k)
+                local stripped = name:match("^MAJOR_CIV_APPROACH_(.+)$")
+                return stripped or name
+            end
+        end
+    end
+    return tostring(approachId)
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：countPlayerTechs(pTeam)
+-- 做什么：统计指定队伍已掌握的科技总数。
+-- 为什么：精确度量各存活文明科技研发真值，供 Reward 与技术差距评估使用。
+-- 输入：pTeam（Team | nil）。
+-- 输出：非负整数。
+-- -----------------------------------------------------------------------------
+local function countPlayerTechs(pTeam)
+    if pTeam == nil or GameInfo == nil or GameInfo.Technologies == nil then
+        return 0
+    end
+    local pTeamTechs = callMethodVal(pTeam, "GetTeamTechs")
+    if pTeamTechs == nil then
+        return 0
+    end
+    local count = 0
+    for row in GameInfo.Technologies() do
+        if row ~= nil and row.ID ~= nil and callMethodVal(pTeamTechs, "HasTech", row.ID) == true then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：countPlayerPolicies(pPlayer)
+-- 做什么：统计指定文明已采纳的社会政策（含意识形态信条）总数。
+-- 为什么：优先调用原生 GetNumPolicies()，缺失时回退遍历 GameInfo.Policies()。
+-- 输入：pPlayer（Player | nil）。
+-- 输出：非负整数。
+-- -----------------------------------------------------------------------------
+local function countPlayerPolicies(pPlayer)
+    if pPlayer == nil then
+        return 0
+    end
+    local direct = callMethodVal(pPlayer, "GetNumPolicies")
+    if type(direct) == "number" and direct >= 0 then
+        return math.floor(direct)
+    end
+    if GameInfo == nil or GameInfo.Policies == nil then
+        return 0
+    end
+    local count = 0
+    for row in GameInfo.Policies() do
+        if row ~= nil and row.ID ~= nil and callMethodVal(pPlayer, "HasPolicy", row.ID) == true then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：collectOracleMapSummary(activePlayerID, pActiveTeam)
+-- 做什么：全图无迷雾扫描，汇总地图尺寸、陆水格数、参考玩家探索率、野蛮人营地数、
+--         自然奇观数与各国真实领土格数分布。
+-- 为什么：仅在 Oracle 通道开启时运行，为后台评判器提供全局地缘态势宏观特征。
+-- 输入：activePlayerID（int）、pActiveTeam（Team | nil）。
+-- 输出：map_summary 结构化 DTO。
+-- -----------------------------------------------------------------------------
+local function collectOracleMapSummary(activePlayerID, pActiveTeam)
+    local width, height = 0, 0
+    if Map ~= nil and type(Map.GetGridSize) == "function" then
+        local okG, w, h = pcall(Map.GetGridSize)
+        if okG then
+            width = tonumber(w) or 0
+            height = tonumber(h) or 0
+        end
+    end
+    local totalPlots = 0
+    if Map ~= nil and type(Map.GetNumPlots) == "function" then
+        local okN, n = pcall(Map.GetNumPlots)
+        if okN and type(n) == "number" and n > 0 then
+            totalPlots = math.floor(n)
+        end
+    end
+    if totalPlots <= 0 and width > 0 and height > 0 then
+        totalPlots = width * height
+    end
+
+    local activeTeamId = pActiveTeam ~= nil and callMethodVal(pActiveTeam, "GetID") or nil
+    local campImpId = GameInfoTypes ~= nil and GameInfoTypes.IMPROVEMENT_BARBARIAN_CAMP or nil
+
+    local landPlots = 0
+    local waterPlots = 0
+    local revealedPlots = 0
+    local barbCampCount = 0
+    local naturalWonderCount = 0
+    local ownerMap = {}
+
+    if Map ~= nil and totalPlots > 0 then
+        local hasGetPlotByIndex = (type(Map.GetPlotByIndex) == "function")
+        local hasGetPlot = (type(Map.GetPlot) == "function")
+        for idx = 0, totalPlots - 1 do
+            local pPlot = nil
+            if hasGetPlotByIndex then
+                local okP, pl = pcall(Map.GetPlotByIndex, idx)
+                if okP then
+                    pPlot = pl
+                end
+            elseif hasGetPlot and width > 0 then
+                local px = idx % width
+                local py = math.floor(idx / width)
+                local okP, pl = pcall(Map.GetPlot, px, py)
+                if okP then
+                    pPlot = pl
+                end
+            end
+            if pPlot ~= nil then
+                if callMethodVal(pPlot, "IsWater") == true then
+                    waterPlots = waterPlots + 1
+                else
+                    landPlots = landPlots + 1
+                end
+                if activeTeamId ~= nil and callMethodVal(pPlot, "IsRevealed", activeTeamId, false) == true then
+                    revealedPlots = revealedPlots + 1
+                end
+                if campImpId ~= nil and callMethodVal(pPlot, "GetImprovementType") == campImpId then
+                    barbCampCount = barbCampCount + 1
+                end
+                local featId = callMethodVal(pPlot, "GetFeatureType")
+                if Core.isInteger(featId) and featId >= 0 and GameInfo ~= nil and GameInfo.Features ~= nil then
+                    local okF, fRow = pcall(function() return GameInfo.Features[featId] end)
+                    if okF and fRow ~= nil and fRow.NaturalWonder == true then
+                        naturalWonderCount = naturalWonderCount + 1
+                    end
+                end
+                local ownerId = callMethodVal(pPlot, "GetOwner")
+                if Core.isInteger(ownerId) and ownerId >= 0 then
+                    ownerMap[ownerId] = (ownerMap[ownerId] or 0) + 1
+                end
+            end
+        end
+    end
+
+    local ownerCounts = {}
+    for oid, cnt in pairs(ownerMap) do
+        table.insert(ownerCounts, {
+            __is_object = true,
+            player_id = oid,
+            plot_count = cnt,
+        })
+    end
+    table.sort(ownerCounts, function(a, b)
+        if a.plot_count ~= b.plot_count then
+            return a.plot_count > b.plot_count
+        end
+        return a.player_id < b.player_id
+    end)
+
+    local exploredRatio = totalPlots > 0 and Core.trunc2(revealedPlots / totalPlots) or 0
+
+    return {
+        __is_object = true,
+        width = width,
+        height = height,
+        total_plots = totalPlots,
+        land_plots = landPlots,
+        water_plots = waterPlots,
+        active_player_revealed_plots = revealedPlots,
+        active_player_explored_ratio = exploredRatio,
+        barbarian_camp_count = barbCampCount,
+        natural_wonder_count = naturalWonderCount,
+        owner_plot_counts = ownerCounts,
+    }
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：collectOracleMajorCivEntry(pid, pPlayer, activePlayerID, pActivePlayer, pActiveTeam, opts, pLeague)
+-- 做什么：无迷雾采集单个存活主要文明的完整后台真值（身份、经济、军力、科技、政策、
+--         得分、胜利进度、对参考玩家真实外交倾向，及可选城市/单位明细）。
+-- 为什么：供外部评判器与 Reward 计算直接读取所有文明（含未遇 AI）真实状态。
+-- 输入：目标玩家 ID/对象、参考玩家 ID/对象/队伍、裁剪选项 opts、当前议会对象 pLeague。
+-- 输出：单文明真值 DTO 对象。
+-- -----------------------------------------------------------------------------
+local function collectOracleMajorCivEntry(pid, pPlayer, activePlayerID, pActivePlayer, pActiveTeam, opts, pLeague)
+    local teamId = callMethodVal(pPlayer, "GetTeam")
+    local pTeam = (Teams ~= nil and teamId ~= nil) and Teams[teamId] or nil
+    local eraId = Core.safeNumberMethod(pPlayer, "GetCurrentEra", 0)
+
+    -- 城市与原始首都统计（及可选无迷雾城市明细）
+    local numCities = 0
+    local totalPop = 0
+    local originalCapitals = 0
+    local citiesList = opts.include_cities and {} or nil
+    if pPlayer.Cities ~= nil then
+        for pCity in pPlayer:Cities() do
+            if pCity ~= nil then
+                numCities = numCities + 1
+                local pop = Core.safeNumberMethod(pCity, "GetPopulation", 0)
+                totalPop = totalPop + pop
+                local isOrigCap = (callMethodVal(pCity, "IsOriginalCapital") == true)
+                if isOrigCap then
+                    originalCapitals = originalCapitals + 1
+                end
+                if citiesList ~= nil then
+                    local maxHp = Core.getMaxCityHp(pCity)
+                    local dmg = Core.safeNumberMethod(pCity, "GetDamage", 0)
+                    table.insert(citiesList, {
+                        __is_object = true,
+                        city_id = callMethodVal(pCity, "GetID"),
+                        name = tostring(callMethodVal(pCity, "GetName") or ""),
+                        x = Core.safeNumberMethod(pCity, "GetX", -1),
+                        y = Core.safeNumberMethod(pCity, "GetY", -1),
+                        population = pop,
+                        is_capital = (callMethodVal(pCity, "IsCapital") == true),
+                        is_original_capital = isOrigCap,
+                        is_puppet = (callMethodVal(pCity, "IsPuppet") == true),
+                        hp = math.max(0, maxHp - dmg),
+                        max_hp = maxHp,
+                        strength = Core.safeNumberMethod(pCity, "GetStrengthValue", 0),
+                    })
+                end
+            end
+        end
+    end
+    if numCities == 0 then
+        numCities = Core.safeNumberMethod(pPlayer, "GetNumCities", 0)
+    end
+    if totalPop == 0 then
+        totalPop = Core.safeNumberMethod(pPlayer, "GetTotalPopulation", 0)
+    end
+
+    -- 单位统计（及可选无迷雾单位明细，受 max_units_per_player 上限截断）
+    local numUnits = 0
+    local combatUnits = 0
+    local unitsList = opts.include_units and {} or nil
+    local unitsTruncated = false
+    if pPlayer.Units ~= nil then
+        for pUnit in pPlayer:Units() do
+            if pUnit ~= nil and Core.isUnitAlive(pUnit) then
+                numUnits = numUnits + 1
+                local isCombat = (callMethodVal(pUnit, "IsCombatUnit") == true)
+                if isCombat then
+                    combatUnits = combatUnits + 1
+                end
+                if unitsList ~= nil then
+                    if #unitsList < opts.max_units_per_player then
+                        local maxHp = Core.getMaxUnitHp(pUnit)
+                        local dmg = Core.safeNumberMethod(pUnit, "GetDamage", 0)
+                        local uTypeId = callMethodVal(pUnit, "GetUnitType")
+                        table.insert(unitsList, {
+                            __is_object = true,
+                            unit_id = callMethodVal(pUnit, "GetID"),
+                            unit_type = Core.resolveUnitTypeStr(uTypeId),
+                            x = Core.safeNumberMethod(pUnit, "GetX", -1),
+                            y = Core.safeNumberMethod(pUnit, "GetY", -1),
+                            hp = math.max(0, maxHp - dmg),
+                            max_hp = maxHp,
+                            is_combat = isCombat,
+                            strength = Core.safeNumberMethod(pUnit, "GetBaseCombatStrength", 0),
+                            ranged_strength = Core.safeNumberMethod(pUnit, "GetBaseRangedCombatStrength", 0),
+                        })
+                    else
+                        unitsTruncated = true
+                    end
+                end
+            end
+        end
+    end
+    if numUnits == 0 then
+        numUnits = Core.safeNumberMethod(pPlayer, "GetNumUnits", 0)
+    end
+
+    -- 科技与飞船进度真值
+    local techCount = countPlayerTechs(pTeam)
+    local apolloId = GameInfoTypes ~= nil and GameInfoTypes.PROJECT_APOLLO_PROGRAM or nil
+    local hasApollo = (pTeam ~= nil and apolloId ~= nil)
+        and (Core.safeNumberMethod(pTeam, "GetProjectCount", 0, apolloId) >= 1) or false
+    local ssParts = 0
+    if pTeam ~= nil and GameInfoTypes ~= nil then
+        local ssKeys = {
+            "PROJECT_SS_COCKPIT",
+            "PROJECT_SS_STASIS_CHAMBER",
+            "PROJECT_SS_ENGINE",
+            "PROJECT_SS_BOOSTER",
+        }
+        for _, pk in ipairs(ssKeys) do
+            local projId = GameInfoTypes[pk]
+            if projId ~= nil then
+                ssParts = ssParts + Core.safeNumberMethod(pTeam, "GetProjectCount", 0, projId)
+            end
+        end
+    end
+
+    -- 议会票数真值
+    local leagueVotes = 0
+    if pLeague ~= nil then
+        leagueVotes = Core.safeNumberMethod(pLeague, "GetRemainingVotesForMember", 0, pid)
+            + Core.safeNumberMethod(pLeague, "GetSpentVotesForMember", 0, pid)
+    end
+
+    -- 对参考玩家的真实外交态（含隐藏真实态度 GetMajorCivApproach）
+    local diploToActive = nil
+    if opts.include_diplomacy_matrix and pid ~= activePlayerID then
+        local activeTeamId = pActiveTeam ~= nil and callMethodVal(pActiveTeam, "GetID") or nil
+        local isMet = (pActiveTeam ~= nil and teamId ~= nil)
+            and (teamId == activeTeamId or callMethodVal(pActiveTeam, "IsHasMet", teamId) == true) or false
+        local isAtWar = (pActiveTeam ~= nil and teamId ~= nil)
+            and (callMethodVal(pActiveTeam, "IsAtWar", teamId) == true) or false
+        local hasDof = (callMethodVal(pPlayer, "IsDoF", activePlayerID) == true)
+        local isDenouncedUs = (callMethodVal(pPlayer, "IsDenouncedPlayer", activePlayerID) == true)
+        local trueApproach = Core.safeNumberMethod(pPlayer, "GetMajorCivApproach", -1, activePlayerID)
+        local approachGuess = (pActivePlayer ~= nil)
+            and Core.safeNumberMethod(pActivePlayer, "GetApproachTowardsUsGuess", -1, pid) or -1
+        diploToActive = {
+            __is_object = true,
+            is_met = isMet,
+            is_at_war = isAtWar,
+            has_dof = hasDof,
+            is_denounced_us = isDenouncedUs,
+            true_approach_id = trueApproach,
+            true_approach_name = resolveApproachName(trueApproach),
+            approach_guess_id = approachGuess,
+            approach_guess_name = resolveApproachName(approachGuess),
+        }
+    end
+
+    local entry = {
+        __is_object = true,
+        player_id = pid,
+        team_id = teamId,
+        civ_name = getSafeCivName(pPlayer, true),
+        leader_name = getSafeLeaderName(pPlayer, true),
+        is_human = (callMethodVal(pPlayer, "IsHuman") == true),
+        is_active_player = (pid == activePlayerID),
+        is_alive = true,
+        era_id = eraId,
+        era_name = resolveEraName(eraId),
+
+        -- 经济与产出真值
+        gold = Core.safeNumberMethod(pPlayer, "GetGold", 0),
+        gold_per_turn = Core.safeNumberMethod(pPlayer, "CalculateGoldRate", 0),
+        science_per_turn = Core.safeNumberMethod(pPlayer, "GetScience", 0),
+        culture_per_turn = Core.safeNumberMethod(pPlayer, "GetTotalJONSCulturePerTurn", 0),
+        faith = Core.safeNumberMethod(pPlayer, "GetFaith", 0),
+        faith_per_turn = Core.safeNumberMethod(pPlayer, "GetTotalFaithPerTurn", 0),
+        tourism = Core.safeNumberMethod(pPlayer, "GetTourism", 0),
+        happiness = Core.safeNumberMethod(pPlayer, "GetHappiness", 0),
+        excess_happiness = Core.safeNumberMethod(pPlayer, "GetExcessHappiness", 0),
+        golden_age_turns_left = Core.safeNumberMethod(pPlayer, "GetGoldenAgeTurns", 0),
+
+        -- 规模与军力真值
+        num_cities = numCities,
+        total_population = totalPop,
+        real_population = Core.safeNumberMethod(pPlayer, "GetRealPopulation", 0),
+        num_plots = Core.safeNumberMethod(pPlayer, "GetNumPlots", 0),
+        num_units = numUnits,
+        combat_unit_count = combatUnits,
+        military_might = Core.safeNumberMethod(pPlayer, "GetMilitaryMight", 0),
+        tech_count = techCount,
+        policy_count = countPlayerPolicies(pPlayer),
+        wonder_count = Core.safeNumberMethod(pPlayer, "GetNumWorldWonders", 0),
+        original_capitals_controlled = originalCapitals,
+
+        -- 得分真值
+        total_score = Core.safeNumberMethod(pPlayer, "GetScore", 0),
+        score_cities = Core.safeNumberMethod(pPlayer, "GetScoreFromCities", 0),
+        score_population = Core.safeNumberMethod(pPlayer, "GetScoreFromPopulation", 0),
+        score_land = Core.safeNumberMethod(pPlayer, "GetScoreFromLand", 0),
+        score_wonders = Core.safeNumberMethod(pPlayer, "GetScoreFromWonders", 0),
+        score_techs = Core.safeNumberMethod(pPlayer, "GetScoreFromTechs", 0),
+        score_policies = Core.safeNumberMethod(pPlayer, "GetScoreFromPolicies", 0),
+        score_religion = Core.safeNumberMethod(pPlayer, "GetScoreFromReligion", 0),
+        score_great_works = Core.safeNumberMethod(pPlayer, "GetScoreFromGreatWorks", 0),
+
+        -- 胜利进度真值
+        apollo_completed = hasApollo,
+        spaceship_parts_completed = ssParts,
+        civs_influential_on = Core.safeNumberMethod(pPlayer, "GetNumCivsInfluentialOn", 0),
+        league_votes = leagueVotes,
+    }
+
+    if diploToActive ~= nil then
+        entry.diplomacy_to_active = diploToActive
+    end
+    if citiesList ~= nil then
+        entry.cities = citiesList
+    end
+    if unitsList ~= nil then
+        entry.units = unitsList
+        entry.units_truncated = unitsTruncated
+    end
+
+    return entry
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：collectOracleMinorCivs(activePlayerID, pActiveTeam)
+-- 做什么：无迷雾遍历全部存活城邦，导出真实名称、盟友、影响力、交战态与城/兵规模。
+-- 为什么：供外部评判器评估城邦控制力与外交胜利潜力（仅在 include_minor_civs=true 时调用）。
+-- 输入：activePlayerID（int）、pActiveTeam（Team | nil）。
+-- 输出：minor_civs 数组。
+-- -----------------------------------------------------------------------------
+local function collectOracleMinorCivs(activePlayerID, pActiveTeam)
+    local result = {}
+    if Players == nil then
+        return result
+    end
+    local startId = getMaxMajorCivs()
+    local endId = getMaxCivPlayers() - 1
+    for minorId = startId, endId do
+        local pMinor = Players[minorId]
+        if pMinor ~= nil and callMethodVal(pMinor, "IsAlive") == true then
+            local mTeam = callMethodVal(pMinor, "GetTeam")
+            local isAtWar = (pActiveTeam ~= nil and mTeam ~= nil)
+                and (callMethodVal(pActiveTeam, "IsAtWar", mTeam) == true) or false
+            local allyId = Core.safeNumberMethod(pMinor, "GetAlly", -1)
+            table.insert(result, {
+                __is_object = true,
+                player_id = minorId,
+                name = getSafeCivName(pMinor, true),
+                ally_id = allyId,
+                active_player_influence = Core.safeNumberMethod(pMinor, "GetMinorCivFriendshipWithMajor", 0, activePlayerID),
+                is_at_war_with_active = isAtWar,
+                num_cities = Core.safeNumberMethod(pMinor, "GetNumCities", 0),
+                num_units = Core.safeNumberMethod(pMinor, "GetNumUnits", 0),
+            })
+        end
+    end
+    return result
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：buildEvalFeatures(activePlayerID, majorCivs)
+-- 做什么：基于全存活主要文明真值计算供外部评判器与 Reward Shaping 直接消费的聚合特征。
+-- 为什么：避免外部每次重复手写排名、领先分差与相对均值的统计逻辑，保证口径一致。
+-- 输入：activePlayerID（int）、majorCivs（array）。
+-- 输出：eval_features 结构化对象。
+-- -----------------------------------------------------------------------------
+local function buildEvalFeatures(activePlayerID, majorCivs)
+    local aliveCount = #majorCivs
+    local activeEntry = nil
+    local sumScore = 0
+    local bestRivalScore = nil
+    local bestRivalMilitary = nil
+    local bestRivalTech = nil
+    local atWarMajorCount = 0
+
+    for _, entry in ipairs(majorCivs) do
+        sumScore = sumScore + (entry.total_score or 0)
+        if entry.player_id == activePlayerID then
+            activeEntry = entry
+        else
+            if bestRivalScore == nil or (entry.total_score or 0) > bestRivalScore then
+                bestRivalScore = entry.total_score or 0
+            end
+            if bestRivalMilitary == nil or (entry.military_might or 0) > bestRivalMilitary then
+                bestRivalMilitary = entry.military_might or 0
+            end
+            if bestRivalTech == nil or (entry.tech_count or 0) > bestRivalTech then
+                bestRivalTech = entry.tech_count or 0
+            end
+            if entry.diplomacy_to_active ~= nil and entry.diplomacy_to_active.is_at_war == true then
+                atWarMajorCount = atWarMajorCount + 1
+            end
+        end
+    end
+
+    local activeScore = activeEntry and (activeEntry.total_score or 0) or 0
+    local activeMilitary = activeEntry and (activeEntry.military_might or 0) or 0
+    local activeScience = activeEntry and (activeEntry.science_per_turn or 0) or 0
+    local activeTech = activeEntry and (activeEntry.tech_count or 0) or 0
+
+    local scoreRank = 1
+    local militaryRank = 1
+    local scienceRank = 1
+    for _, entry in ipairs(majorCivs) do
+        if entry.player_id ~= activePlayerID then
+            if (entry.total_score or 0) > activeScore then
+                scoreRank = scoreRank + 1
+            end
+            if (entry.military_might or 0) > activeMilitary then
+                militaryRank = militaryRank + 1
+            end
+            if (entry.science_per_turn or 0) > activeScience then
+                scienceRank = scienceRank + 1
+            end
+        end
+    end
+
+    local avgScore = aliveCount > 0 and (sumScore / aliveCount) or 0
+    local scoreRatioToAvg = avgScore > 0 and Core.trunc2(activeScore / avgScore) or 0
+    local militaryRatioToBest = (bestRivalMilitary ~= nil and bestRivalMilitary > 0)
+        and Core.trunc2(activeMilitary / bestRivalMilitary) or 0
+
+    return {
+        __is_object = true,
+        alive_major_count = aliveCount,
+        active_score = activeScore,
+        active_score_rank = scoreRank,
+        score_lead_over_best_rival = (bestRivalScore ~= nil) and (activeScore - bestRivalScore) or activeScore,
+        score_ratio_to_avg = scoreRatioToAvg,
+        active_military_might = activeMilitary,
+        military_rank = militaryRank,
+        military_ratio_to_best_rival = militaryRatioToBest,
+        active_science_per_turn = activeScience,
+        science_rank = scienceRank,
+        active_tech_count = activeTech,
+        tech_lead_over_best_rival = (bestRivalTech ~= nil) and (activeTech - bestRivalTech) or activeTech,
+        active_population = activeEntry and (activeEntry.total_population or 0) or 0,
+        active_cities = activeEntry and (activeEntry.num_cities or 0) or 0,
+        active_excess_happiness = activeEntry and (activeEntry.excess_happiness or 0) or 0,
+        active_gold = activeEntry and (activeEntry.gold or 0) or 0,
+        active_at_war_major_count = atWarMajorCount,
+    }
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：CAB_Collector.GetOracleEvalSnapshot(activePlayerID, options)
+-- 做什么：超人类后台评判与训练特权通道（Oracle Eval Channel）唯一只读入口。
+--         仅当 CAB_Config.ENABLE_ORACLE_EVAL_CHANNEL == true 时放行，采集全局无迷雾
+--         态势摘要、所有存活文明真值、游戏终态胜负与外部 Reward 聚合特征。
+-- 为什么：严格物理隔离生产决策通道与后台评判/训练采集通道，确保生产模式 100%
+--         零越权泄露，同时为评估与微调提供完备、低开销的真值快照。
+-- 输入：activePlayerID（int）、options（可选 table，支持按需开关各明细区块）。
+-- 输出：Oracle 评判快照 DTO（含 oracle_channel = true），或错误 DTO。
+-- -----------------------------------------------------------------------------
+function CAB_Collector.GetOracleEvalSnapshot(activePlayerID, options)
+    -- 1. 总闸门第一时间 Fail-Closed 拦截（关闭态零触发任何无迷雾引擎 API）
+    if not isOracleChannelEnabled() then
+        return Core.makeErrorDto("Oracle eval channel is disabled")
+    end
+
+    -- 2. 校验参考玩家合法性
+    local pActivePlayer, errMsg = Core.isValidAlivePlayer(activePlayerID)
+    if pActivePlayer == nil then
+        return Core.makeErrorDto(errMsg)
+    end
+    local activeTeamId = callMethodVal(pActivePlayer, "GetTeam")
+    local pActiveTeam = (Teams ~= nil and activeTeamId ~= nil) and Teams[activeTeamId] or nil
+
+    -- 3. 规范化裁剪选项与上限
+    local rawOpts = (type(options) == "table") and options or {}
+    local maxUnits = ORACLE_DEFAULT_MAX_UNITS_PER_PLAYER
+    if Core.isInteger(rawOpts.max_units_per_player) and rawOpts.max_units_per_player >= 1 then
+        maxUnits = math.min(rawOpts.max_units_per_player, ORACLE_HARD_MAX_UNITS_PER_PLAYER)
+    end
+    local opts = {
+        include_map_summary = (rawOpts.include_map_summary ~= false),
+        include_cities = (rawOpts.include_cities == true),
+        include_units = (rawOpts.include_units == true),
+        include_minor_civs = (rawOpts.include_minor_civs == true),
+        include_diplomacy_matrix = (rawOpts.include_diplomacy_matrix ~= false),
+        max_units_per_player = maxUnits,
+    }
+
+    -- 4. 采集当前回合与游戏终态胜负信息
+    local currentTurn = (Game ~= nil and type(Game.GetGameTurn) == "function")
+        and (select(2, pcall(Game.GetGameTurn)) or 0) or 0
+    local maxTurns = (Game ~= nil and type(Game.GetMaxTurns) == "function")
+        and (select(2, pcall(Game.GetMaxTurns)) or 0) or 0
+
+    local stateId = (Game ~= nil and type(Game.GetGameState) == "function")
+        and select(2, pcall(Game.GetGameState)) or nil
+    local stateName = resolveGameStateName(stateId)
+    local winnerTeamId = -1
+    if Game ~= nil and type(Game.GetWinner) == "function" then
+        local okW, wVal = pcall(Game.GetWinner)
+        if okW and Core.isInteger(wVal) then
+            winnerTeamId = wVal
+        end
+    end
+    local victoryId = -1
+    if Game ~= nil and type(Game.GetVictory) == "function" then
+        local okV, vVal = pcall(Game.GetVictory)
+        if okV and Core.isInteger(vVal) then
+            victoryId = vVal
+        end
+    end
+    local gameOverEnum = (type(GameStateTypes) == "table") and GameStateTypes.GAMESTATE_OVER or nil
+    local isGameOver = (winnerTeamId >= 0)
+        or (gameOverEnum ~= nil and stateId == gameOverEnum)
+        or (stateName == "GAMESTATE_OVER" or stateName == "GAMEPLAY_GAMESTATE_OVER")
+
+    local gameState = {
+        __is_object = true,
+        state_id = stateId,
+        state_name = stateName,
+        is_game_over = isGameOver,
+        winner_team_id = winnerTeamId,
+        victory_type_id = victoryId,
+        victory_type_name = resolveVictoryTypeName(victoryId),
+        active_player_alive = (callMethodVal(pActivePlayer, "IsAlive") == true),
+        active_player_won = (winnerTeamId >= 0 and activeTeamId ~= nil and winnerTeamId == activeTeamId),
+    }
+
+    -- 5. 按需采集全图无迷雾宏观摘要
+    local mapSummary = nil
+    if opts.include_map_summary then
+        mapSummary = collectOracleMapSummary(activePlayerID, pActiveTeam)
+    end
+
+    -- 6. 采集全部存活主要文明无迷雾真值（按总分降序）
+    local pLeague = nil
+    if Game ~= nil and type(Game.GetActiveLeague) == "function" then
+        local okL, leagueObj = pcall(Game.GetActiveLeague)
+        if okL then
+            pLeague = leagueObj
+        end
+    end
+    local majorCivs = {}
+    local maxMajor = getMaxMajorCivs()
+    if Players ~= nil then
+        for pid = 0, maxMajor - 1 do
+            local pP = Players[pid]
+            if pP ~= nil and callMethodVal(pP, "IsAlive") == true then
+                table.insert(
+                    majorCivs,
+                    collectOracleMajorCivEntry(pid, pP, activePlayerID, pActivePlayer, pActiveTeam, opts, pLeague)
+                )
+            end
+        end
+    end
+    table.sort(majorCivs, function(a, b)
+        if (a.total_score or 0) ~= (b.total_score or 0) then
+            return (a.total_score or 0) > (b.total_score or 0)
+        end
+        return a.player_id < b.player_id
+    end)
+
+    -- 7. 按需采集城邦真值与评判聚合特征
+    local minorCivs = opts.include_minor_civs and collectOracleMinorCivs(activePlayerID, pActiveTeam) or nil
+    local evalFeatures = buildEvalFeatures(activePlayerID, majorCivs)
+
+    return {
+        __is_object = true,
+        oracle_channel = true,
+        turn = currentTurn,
+        max_turns = maxTurns,
+        active_player_id = activePlayerID,
+        game_state = gameState,
+        map_summary = mapSummary,
+        major_civs = majorCivs,
+        minor_civs = minorCivs,
+        eval_features = evalFeatures,
     }
 end

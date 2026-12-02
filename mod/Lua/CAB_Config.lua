@@ -4,17 +4,19 @@
 --       集中收敛全部可调阈值：SQLite IPC 标识、分片字节上限、轮询/心跳间隔、
 --       异步动画结算时长、视野扫描半径及调试日志开关。
 -- 依赖：零依赖（禁止任何 include、函数定义或引擎 API 调用）。
--- 对外契约：仅导出唯一全局变量 CAB_Config（共 12 个静态字面量键，只读）。
+-- 对外契约：仅导出唯一全局变量 CAB_Config（共 13 个静态字面量键，只读）。
 -- 接口依据：
 --   * 前 11 键的键名、类型与默认值严格对齐《docs/M1/模块设计说明.md》§4.1；
---   * MAX_SCAN_RADIUS = 8 按《docs/M1/M1Sub1/M1Sub1工作计划.md》§4.1 及决策 D-06 增补。
+--   * MAX_SCAN_RADIUS = 8 按《docs/M1/M1Sub1/M1Sub1工作计划.md》§4.1 及决策 D-06 增补；
+--   * ENABLE_ORACLE_EVAL_CHANNEL = false 按《docs/M1/M1_V2整改与能力补齐总纲.md》§5.6 增补。
 --
 -- 子模块使用归属：
 --   * CAB_InfoCollector（信息收集）：DEFAULT_SCAN_RADIUS、DELTA_REVEAL_SCAN_RADIUS、
---                                    MAX_SCAN_RADIUS、ENABLE_DEBUG_LOG
+--                                    MAX_SCAN_RADIUS、ENABLE_DEBUG_LOG、ENABLE_ORACLE_EVAL_CHANNEL
 --   * CAB_TaskExecutor （任务执行）：DEFAULT_UNIT_SETTLE_SEC、PLOT_BUY_SETTLE_SEC、
 --                                    MAX_SETTLE_TIMEOUT_SEC
---   * CAB_Dispatcher   （调度控制）：POLL_INTERVAL_SEC、HEARTBEAT_INTERVAL_SEC、ENABLE_DEBUG_LOG
+--   * CAB_Dispatcher   （调度控制）：POLL_INTERVAL_SEC、HEARTBEAT_INTERVAL_SEC、
+--                                    ENABLE_DEBUG_LOG、ENABLE_ORACLE_EVAL_CHANNEL
 --   * CAB_ExternalIO   （外部交互）：DB_NAME、DB_VERSION、CHUNK_SIZE_BYTES
 -- =============================================================================
 
@@ -52,4 +54,7 @@ CAB_Config = {
 
     -- 是否向 Logs/Lua.log 输出调试与异常诊断日志
     ENABLE_DEBUG_LOG = true,
+
+    -- WP-F 超人类后台评判与训练特权通道总闸门（生产决策模式默认关闭，仅评判/训练采集环境显式开启）
+    ENABLE_ORACLE_EVAL_CHANNEL = false,
 }

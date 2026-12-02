@@ -82,7 +82,7 @@ local s_LockedTurnNumber = nil
 local s_LockedPlayerID = nil
 local s_TurnLockObservedInactive = false
 
--- 非活动回合（AI_TURN_LOCKED / not IsTurnActive）放行的 27 项零选区副作用只读/诊断方法（D-03 / D-08 / WP-A~E / S-02）
+-- 非活动回合（AI_TURN_LOCKED / not IsTurnActive）放行的 28 项零选区副作用只读/诊断方法（D-03 / D-08 / WP-A~F / S-02）
 local AI_TURN_READONLY_WHITELIST = {
     ping = true,
     test_large_payload = true,
@@ -111,6 +111,7 @@ local AI_TURN_READONLY_WHITELIST = {
     get_world_congress_overview = true,
     get_culture_and_tourism_overview = true,
     get_victory_and_demographics = true,
+    get_oracle_eval_snapshot = true,
 }
 
 -- test_large_payload 默认与安全上限字节数（防超大载荷引发 Lua 5.1 内存暴涨）
@@ -135,7 +136,7 @@ local REQUIRED_CONFIG_SPEC = {
     { key = "ENABLE_DEBUG_LOG",        kind = "boolean" },
 }
 
--- CAB_Collector 27 个对外只读主查询接口（原 7 项 + WP5 3 项 + WP-A 4 项 + WP-B 3 项 + WP-C 2 项 + WP-D 3 项 + WP-E 5 项）
+-- CAB_Collector 28 个对外只读主查询接口（原 7 项 + WP5 3 项 + WP-A 4 项 + WP-B 3 项 + WP-C 2 项 + WP-D 3 项 + WP-E 5 项 + WP-F 1 项）
 local REQUIRED_COLLECTOR_FUNCS = {
     "GetEmpireEconomy",
     "GetVisibilitySummary",
@@ -164,6 +165,7 @@ local REQUIRED_COLLECTOR_FUNCS = {
     "GetWorldCongressOverview",
     "GetCultureAndTourismOverview",
     "GetVictoryAndDemographics",
+    "GetOracleEvalSnapshot",
 }
 
 -- CAB_Executor 全部 31 个公开接口（原 9 项 + WP5 3 项 + WP-A 1 项 + WP-B 4 项 + WP-C 6 项 + WP-D 4 项 + WP-E 4 项）
@@ -2012,6 +2014,36 @@ RPC_HANDLERS.manage_great_works = function(reqId, params, activePlayerID)
         CAB_Config.PLOT_BUY_SETTLE_SEC,
         nil
     )
+end
+
+-- 57. get_oracle_eval_snapshot（WP-F 独立隔离超人类后台评判通道，受 ENABLE_ORACLE_EVAL_CHANNEL 总闸门门控，AI 回合只读放行）
+RPC_HANDLERS.get_oracle_eval_snapshot = function(reqId, params, activePlayerID)
+    if type(CAB_Config) ~= "table" or CAB_Config.ENABLE_ORACLE_EVAL_CHANNEL ~= true then
+        safeSendRpcResponse(reqId, false, nil, "Oracle eval channel is disabled", false)
+        return
+    end
+    local opts = (type(params) == "table") and params or {}
+    local boolKeys = {
+        "include_map_summary",
+        "include_cities",
+        "include_units",
+        "include_minor_civs",
+        "include_diplomacy_matrix",
+    }
+    for _, key in ipairs(boolKeys) do
+        if opts[key] ~= nil and type(opts[key]) ~= "boolean" then
+            safeSendRpcResponse(reqId, false, nil, "Invalid parameter '" .. key .. "': must be a boolean", false)
+            return
+        end
+    end
+    if opts.max_units_per_player ~= nil then
+        local parsed = tonumber(opts.max_units_per_player)
+        if not isFiniteInteger(parsed) or parsed < 1 then
+            safeSendRpcResponse(reqId, false, nil, "Invalid parameter 'max_units_per_player': must be a positive integer", false)
+            return
+        end
+    end
+    sendCollectorResult(reqId, CAB_Collector.GetOracleEvalSnapshot(activePlayerID, opts))
 end
 
 -- -----------------------------------------------------------------------------
