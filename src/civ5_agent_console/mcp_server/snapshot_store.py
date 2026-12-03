@@ -352,7 +352,7 @@ class SnapshotStore:
     ) -> dict[str, Any]:
         """在内存中识别三类输入字典并水合为 `SnapshotV2Document` 兼容结构。"""
         schema_version = raw_obj.get("schema_version")
-        if schema_version == "civ5_snapshot_v2":
+        if schema_version in ("civ5_snapshot_v2", "civ5_snapshot_v3"):
             return raw_obj
 
         if "initial_overview" in raw_obj:

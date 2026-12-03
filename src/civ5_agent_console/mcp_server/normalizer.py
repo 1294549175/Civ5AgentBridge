@@ -28,25 +28,62 @@ from pydantic.fields import PydanticUndefined
 from civ5_agent_console.schemas import (
     ActionExecutionResultDTO,
     AdoptPolicyResultDTO,
+    ChooseArchaeologyResultDTO,
+    ChooseGreatPersonResultDTO,
+    ChooseIdeologyResultDTO,
     CityAttackResultDTO,
+    CityCitizensDTO,
     CityDetailDTO,
+    CityProductionOptionsDTO,
+    CityStateActionResultDTO,
+    CityStatesOverviewDTO,
+    CultureTourismOverviewDTO,
     DeltaObservationDTO,
+    DiplomacyActionResultDTO,
+    DiplomacyOverviewDTO,
     EconomyDTO,
     EndTurnResultDTO,
     EndTurnStatusDTO,
+    EspionageOverviewDTO,
+    ExploredMapDTO,
+    FoundOrEnhanceReligionResultDTO,
+    FoundPantheonResultDTO,
+    GameMetadataDTO,
     HeartbeatDTO,
+    IdeologyAndSpecialChoicesDTO,
+    ManageCityCitizensResultDTO,
+    ManageCityQueueBuildingResultDTO,
+    ManageCityStatusResultDTO,
+    ManageEspionageResultDTO,
+    ManageGreatWorksResultDTO,
+    ManageTradeUnitResultDTO,
+    NotificationsDTO,
+    OracleEvalSnapshotDTO,
+    PendingCityCaptureDTO,
+    PendingDiploPromptDTO,
     PingResultDTO,
     PolicyOptionsDTO,
     PromoteUnitResultDTO,
+    ProposeDealResultDTO,
     PurchaseItemResultDTO,
     PurchasePlotResultDTO,
+    ReligionOverviewDTO,
     ResearchOptionsDTO,
+    ResolveCityCaptureResultDTO,
+    RespondDiploPromptResultDTO,
+    SetFaithPurchasePrefResultDTO,
     SetProductionResultDTO,
     SetResearchResultDTO,
+    TechTreeDTO,
+    TradeRoutesOverviewDTO,
     TurnOverviewDTO,
+    UnitMissionResultDTO,
     UnitPromotionsDTO,
     UnitTacticalContextDTO,
+    VictoryDemographicsDTO,
     VisibilitySummaryDTO,
+    WorldCongressActionResultDTO,
+    WorldCongressOverviewDTO,
 )
 
 from .errors import BridgeConnectionError
@@ -343,6 +380,184 @@ class LivePayloadNormalizer:
     def normalize_end_turn_result(self, raw: Any) -> EndTurnResultDTO:
         """归一化 `end_turn` 回合结束结算载荷为 `EndTurnResultDTO`（保真 `BLOCKED` 与阻塞详情）。"""
         return self._normalize(EndTurnResultDTO, raw)
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPA：全图探索、元数据、通知/科技树与全量单位任务（5 项）
+    # -----------------------------------------------------------------------
+
+    def normalize_game_metadata(self, raw: Any) -> GameMetadataDTO:
+        """归一化 `get_game_metadata` 对局元数据载荷为 `GameMetadataDTO`。"""
+        return self._normalize(GameMetadataDTO, raw)
+
+    def normalize_explored_map(self, raw: Any) -> ExploredMapDTO:
+        """归一化 `get_explored_map` 全图分页/矩形窗探索载荷为 `ExploredMapDTO`（严守迷雾分层）。"""
+        return self._normalize(ExploredMapDTO, raw)
+
+    def normalize_notifications(self, raw: Any) -> NotificationsDTO:
+        """归一化 `get_notifications` 本回合右侧事件通知流载荷为 `NotificationsDTO`。"""
+        return self._normalize(NotificationsDTO, raw)
+
+    def normalize_tech_tree(self, raw: Any) -> TechTreeDTO:
+        """归一化 `get_tech_tree` 完整科技树 DAG 载荷为 `TechTreeDTO`。"""
+        return self._normalize(TechTreeDTO, raw)
+
+    def normalize_unit_mission_result(self, raw: Any) -> UnitMissionResultDTO:
+        """归一化 `execute_unit_mission` 全量 31 类单位任务异步结算载荷为 `UnitMissionResultDTO`。"""
+        return self._normalize(UnitMissionResultDTO, raw)
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPB：完整城市治理、攻城占领弹窗与市民/专家微操（7 项）
+    # -----------------------------------------------------------------------
+
+    def normalize_city_production_options(self, raw: Any) -> CityProductionOptionsDTO:
+        """归一化 `get_city_production_options` 城市可生产清单与队列载荷为 `CityProductionOptionsDTO`。"""
+        return self._normalize(CityProductionOptionsDTO, raw)
+
+    def normalize_city_citizens(self, raw: Any) -> CityCitizensDTO:
+        """归一化 `get_city_citizens` 城市 3 环市民、专家与伟人进度载荷为 `CityCitizensDTO`。"""
+        return self._normalize(CityCitizensDTO, raw)
+
+    def normalize_pending_city_capture(self, raw: Any) -> PendingCityCaptureDTO:
+        """归一化 `get_pending_city_capture` 攻城占领挂起弹窗载荷为 `PendingCityCaptureDTO`。"""
+        return self._normalize(PendingCityCaptureDTO, raw)
+
+    def normalize_resolve_city_capture_result(self, raw: Any) -> ResolveCityCaptureResultDTO:
+        """归一化 `resolve_city_capture` 攻城占领处置结算载荷为 `ResolveCityCaptureResultDTO`。"""
+        return self._normalize(ResolveCityCaptureResultDTO, raw)
+
+    def normalize_manage_city_status_result(self, raw: Any) -> ManageCityStatusResultDTO:
+        """归一化 `manage_city_status` 城市状态变更结算载荷为 `ManageCityStatusResultDTO`。"""
+        return self._normalize(ManageCityStatusResultDTO, raw)
+
+    def normalize_manage_city_citizens_result(self, raw: Any) -> ManageCityCitizensResultDTO:
+        """归一化 `manage_city_citizens` 市民与专家微操结算载荷为 `ManageCityCitizensResultDTO`。"""
+        return self._normalize(ManageCityCitizensResultDTO, raw)
+
+    def normalize_manage_city_queue_building_result(self, raw: Any) -> ManageCityQueueBuildingResultDTO:
+        """归一化 `manage_city_queue_and_buildings` 队列编辑/卖建筑结算载荷为 `ManageCityQueueBuildingResultDTO`。"""
+        return self._normalize(ManageCityQueueBuildingResultDTO, raw)
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPC：宗教全系统、意识形态与非议会类硬阻塞闭环（8 项）
+    # -----------------------------------------------------------------------
+
+    def normalize_religion_overview(self, raw: Any) -> ReligionOverviewDTO:
+        """归一化 `get_religion_overview` 完整宗教态势载荷为 `ReligionOverviewDTO`。"""
+        return self._normalize(ReligionOverviewDTO, raw)
+
+    def normalize_ideology_and_special_choices(self, raw: Any) -> IdeologyAndSpecialChoicesDTO:
+        """归一化 `get_ideology_and_special_choices` 意识形态/伟人/考古抉择载荷为 `IdeologyAndSpecialChoicesDTO`。"""
+        return self._normalize(IdeologyAndSpecialChoicesDTO, raw)
+
+    def normalize_found_pantheon_result(self, raw: Any) -> FoundPantheonResultDTO:
+        """归一化 `found_pantheon` 创立万神殿结算载荷为 `FoundPantheonResultDTO`。"""
+        return self._normalize(FoundPantheonResultDTO, raw)
+
+    def normalize_found_or_enhance_religion_result(
+        self, raw: Any
+    ) -> FoundOrEnhanceReligionResultDTO:
+        """归一化 `found_or_enhance_religion` 创教/强教/改革结算载荷为 `FoundOrEnhanceReligionResultDTO`。"""
+        return self._normalize(FoundOrEnhanceReligionResultDTO, raw)
+
+    def normalize_set_faith_purchase_pref_result(
+        self, raw: Any
+    ) -> SetFaithPurchasePrefResultDTO:
+        """归一化 `set_faith_purchase_preference` 自动信仰购买偏好结算载荷为 `SetFaithPurchasePrefResultDTO`。"""
+        return self._normalize(SetFaithPurchasePrefResultDTO, raw)
+
+    def normalize_choose_ideology_result(self, raw: Any) -> ChooseIdeologyResultDTO:
+        """归一化 `choose_ideology` 意识形态首立/革命结算载荷为 `ChooseIdeologyResultDTO`。"""
+        return self._normalize(ChooseIdeologyResultDTO, raw)
+
+    def normalize_choose_great_person_result(self, raw: Any) -> ChooseGreatPersonResultDTO:
+        """归一化 `choose_free_great_person` 自由/信仰/玛雅伟人结算载荷为 `ChooseGreatPersonResultDTO`。"""
+        return self._normalize(ChooseGreatPersonResultDTO, raw)
+
+    def normalize_choose_archaeology_result(self, raw: Any) -> ChooseArchaeologyResultDTO:
+        """归一化 `choose_archaeology_action` 考古发掘抉择结算载荷为 `ChooseArchaeologyResultDTO`。"""
+        return self._normalize(ChooseArchaeologyResultDTO, raw)
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPD：主外交、双边交易、AI 外交弹窗与城邦外交（7 项）
+    # -----------------------------------------------------------------------
+
+    def normalize_diplomacy_overview(self, raw: Any) -> DiplomacyOverviewDTO:
+        """归一化 `get_diplomacy_overview` 主外交态势、生效交易与可交易池载荷为 `DiplomacyOverviewDTO`。"""
+        return self._normalize(DiplomacyOverviewDTO, raw)
+
+    def normalize_pending_diplo_prompt(self, raw: Any) -> PendingDiploPromptDTO:
+        """归一化 `get_pending_diplo_prompt` AI 主动外交弹窗载荷为 `PendingDiploPromptDTO`。"""
+        return self._normalize(PendingDiploPromptDTO, raw)
+
+    def normalize_city_states_overview(self, raw: Any) -> CityStatesOverviewDTO:
+        """归一化 `get_city_states_overview` 城邦外交全览载荷为 `CityStatesOverviewDTO`。"""
+        return self._normalize(CityStatesOverviewDTO, raw)
+
+    def normalize_propose_deal_result(self, raw: Any) -> ProposeDealResultDTO:
+        """归一化 `propose_or_execute_deal` 双边交易询价/成交结算载荷为 `ProposeDealResultDTO`。"""
+        return self._normalize(ProposeDealResultDTO, raw)
+
+    def normalize_diplomacy_action_result(self, raw: Any) -> DiplomacyActionResultDTO:
+        """归一化 `execute_diplomacy_action` 主动外交动作结算载荷为 `DiplomacyActionResultDTO`。"""
+        return self._normalize(DiplomacyActionResultDTO, raw)
+
+    def normalize_respond_diplo_prompt_result(self, raw: Any) -> RespondDiploPromptResultDTO:
+        """归一化 `respond_to_diplo_prompt` AI 弹窗应答结算载荷为 `RespondDiploPromptResultDTO`。"""
+        return self._normalize(RespondDiploPromptResultDTO, raw)
+
+    def normalize_city_state_action_result(self, raw: Any) -> CityStateActionResultDTO:
+        """归一化 `execute_city_state_action` 城邦 10 类操作结算载荷为 `CityStateActionResultDTO`。"""
+        return self._normalize(CityStateActionResultDTO, raw)
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPE：BNW 世界系统（商路 / 间谍 / 世界议会 / 文化巨作 / 统计胜利，9 项）
+    # -----------------------------------------------------------------------
+
+    def normalize_trade_routes_overview(self, raw: Any) -> TradeRoutesOverviewDTO:
+        """归一化 `get_trade_routes_overview` 商路总览载荷为 `TradeRoutesOverviewDTO`。"""
+        return self._normalize(TradeRoutesOverviewDTO, raw)
+
+    def normalize_espionage_overview(self, raw: Any) -> EspionageOverviewDTO:
+        """归一化 `get_espionage_overview` 间谍总览载荷为 `EspionageOverviewDTO`。"""
+        return self._normalize(EspionageOverviewDTO, raw)
+
+    def normalize_world_congress_overview(self, raw: Any) -> WorldCongressOverviewDTO:
+        """归一化 `get_world_congress_overview` 世界议会总览载荷为 `WorldCongressOverviewDTO`。"""
+        return self._normalize(WorldCongressOverviewDTO, raw)
+
+    def normalize_culture_and_tourism_overview(self, raw: Any) -> CultureTourismOverviewDTO:
+        """归一化 `get_culture_and_tourism_overview` 文化旅游与巨作总览载荷为 `CultureTourismOverviewDTO`。"""
+        return self._normalize(CultureTourismOverviewDTO, raw)
+
+    def normalize_victory_and_demographics(self, raw: Any) -> VictoryDemographicsDTO:
+        """归一化 `get_victory_and_demographics` F9 统计与五大胜利进度载荷为 `VictoryDemographicsDTO`。"""
+        return self._normalize(VictoryDemographicsDTO, raw)
+
+    def normalize_manage_trade_unit_result(self, raw: Any) -> ManageTradeUnitResultDTO:
+        """归一化 `manage_trade_unit` 商路单位操作结算载荷为 `ManageTradeUnitResultDTO`。"""
+        return self._normalize(ManageTradeUnitResultDTO, raw)
+
+    def normalize_manage_espionage_result(self, raw: Any) -> ManageEspionageResultDTO:
+        """归一化 `manage_espionage` 间谍操作结算载荷为 `ManageEspionageResultDTO`。"""
+        return self._normalize(ManageEspionageResultDTO, raw)
+
+    def normalize_world_congress_action_result(
+        self, raw: Any
+    ) -> WorldCongressActionResultDTO:
+        """归一化 `execute_world_congress_action` 世界议会操作结算载荷为 `WorldCongressActionResultDTO`。"""
+        return self._normalize(WorldCongressActionResultDTO, raw)
+
+    def normalize_manage_great_works_result(self, raw: Any) -> ManageGreatWorksResultDTO:
+        """归一化 `manage_great_works` 巨作管理操作结算载荷为 `ManageGreatWorksResultDTO`。"""
+        return self._normalize(ManageGreatWorksResultDTO, raw)
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPF：Oracle 超人类后台评判通道（仅限 CLI 调用，严禁注册为 MCP Tool）
+    # -----------------------------------------------------------------------
+
+    def normalize_oracle_eval_snapshot(self, raw: Any) -> OracleEvalSnapshotDTO:
+        """归一化 `get_oracle_eval_snapshot` 超人类后台评判快照载荷为 `OracleEvalSnapshotDTO`。"""
+        return self._normalize(OracleEvalSnapshotDTO, raw)
 
 
 __all__: list[str] = ["LivePayloadNormalizer"]

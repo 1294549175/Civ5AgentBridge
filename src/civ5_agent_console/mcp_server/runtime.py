@@ -38,6 +38,9 @@ from civ5_agent_console.schemas import (
     AdoptPolicyResultDTO,
     AssetKindLiteral,
     BridgeStatusDTO,
+    ChooseArchaeologyResultDTO,
+    ChooseGreatPersonResultDTO,
+    ChooseIdeologyResultDTO,
     CityAttackResultDTO,
     CityDetailDTO,
     ConfirmRequiredDTO,
@@ -46,10 +49,21 @@ from civ5_agent_console.schemas import (
     EmpireIntelScopeLiteral,
     EndTurnResultDTO,
     EndTurnStatusDTO,
+    ExploredMapDTO,
+    FoundOrEnhanceReligionResultDTO,
+    FoundPantheonResultDTO,
+    GameMetadataDTO,
+    GreatPersonSourceLiteral,
     HeartbeatDTO,
+    IdeologyAndSpecialChoicesDTO,
     LoadSnapshotResultDTO,
+    ManageCityCitizensResultDTO,
+    ManageCityQueueBuildingResultDTO,
+    ManageCityStatusResultDTO,
     NextTurnSyncResultDTO,
+    NotificationsDTO,
     OrderCategoryLiteral,
+    PendingCityCaptureDTO,
     PingResultDTO,
     PolicyOptionsDTO,
     PolicyTargetCategoryLiteral,
@@ -59,21 +73,112 @@ from civ5_agent_console.schemas import (
     PurchaseItemResultDTO,
     PurchasePlotResultDTO,
     ReadOnlyBlockedDTO,
+    ReligionActionModeLiteral,
+    ReligionOverviewDTO,
     ResearchOptionsDTO,
+    ResolveCityCaptureResultDTO,
+    RiskCategoryLiteral,
     RuntimeMode,
+    SetFaithPurchasePrefResultDTO,
     SetProductionResultDTO,
     SetResearchResultDTO,
     SnapshotV2Document,
     SwitchModeResultDTO,
+    TechTreeDTO,
     TurnOverviewDTO,
+    UnitMissionCategoryLiteral,
+    UnitMissionResultDTO,
     UnitPromotionsDTO,
     UnitTacticalContextDTO,
     VisibilitySummaryDTO,
     YieldTypeLiteral,
+    CityCaptureDecisionLiteral,
+    CityCitizenOperationLiteral,
+    CityCitizensDTO,
+    CityProductionOptionsDTO,
+    CityQueueBuildingOperationLiteral,
+    CityStateActionResultDTO,
+    CityStateActionTypeLiteral,
+    CityStatesOverviewDTO,
+    CityStatusActionLiteral,
+    DealEvaluateModeLiteral,
+    DiplomacyActionResultDTO,
+    DiplomacyActionTypeLiteral,
+    DiplomacyOverviewDTO,
+    DiploPromptResponseActionLiteral,
+    PendingDiploPromptDTO,
+    ProposeDealResultDTO,
+    RespondDiploPromptResultDTO,
+    CultureTourismOverviewDTO,
+    EspionageOperationLiteral,
+    EspionageOverviewDTO,
+    GreatWorkOperationLiteral,
+    ManageEspionageResultDTO,
+    ManageGreatWorksResultDTO,
+    ManageTradeUnitResultDTO,
+    TradeRoutesOverviewDTO,
+    TradeUnitOperationLiteral,
+    VictoryDemographicsDTO,
+    WorldCongressActionResultDTO,
+    WorldCongressDirectionLiteral,
+    WorldCongressOperationLiteral,
+    WorldCongressOverviewDTO,
 )
 
+from ._runtime_v2_city import (
+    rt_get_city_citizens,
+    rt_get_city_production_options,
+    rt_get_pending_city_capture,
+    rt_manage_city_citizens,
+    rt_manage_city_queue_and_buildings,
+    rt_manage_city_status,
+    rt_resolve_city_capture,
+)
+from ._runtime_v2_diplo import (
+    runtime_execute_city_state_action,
+    runtime_execute_diplomacy_action,
+    runtime_get_city_states_overview,
+    runtime_get_diplomacy_overview,
+    runtime_get_pending_diplo_prompt,
+    runtime_propose_or_execute_deal,
+    runtime_respond_to_diplo_prompt,
+)
+from ._runtime_v2_domestic import (
+    rt_choose_archaeology_action,
+    rt_choose_free_great_person,
+    rt_choose_ideology,
+    rt_found_or_enhance_religion,
+    rt_found_pantheon,
+    rt_get_ideology_and_special_choices,
+    rt_get_religion_overview,
+    rt_set_faith_purchase_preference,
+)
+from ._runtime_v2_world_sys import (
+    rt_execute_world_congress_action,
+    rt_get_culture_and_tourism_overview,
+    rt_get_espionage_overview,
+    rt_get_trade_routes_overview,
+    rt_get_victory_and_demographics,
+    rt_get_world_congress_overview,
+    rt_manage_espionage,
+    rt_manage_great_works,
+    rt_manage_trade_unit,
+)
+from ._runtime_v2_world_unit import (
+    rt_execute_unit_mission,
+    rt_get_explored_map,
+    rt_get_game_metadata,
+    rt_get_notifications,
+    rt_get_tech_tree,
+)
 from .config import McpServerConfig
-from .errors import BridgeConnectionError, Civ5McpError, LuaRpcError, SnapshotError
+from .errors import (
+    BridgeConnectionError,
+    BridgeTimeoutError,
+    Civ5McpError,
+    LuaRpcError,
+    SnapshotError,
+)
 from .mock_sandbox import OfflineCiv5Sandbox
 from .normalizer import LivePayloadNormalizer
 from .safety_guard import WriteSafetyGuard
@@ -164,6 +269,35 @@ def _require_item_identifier(value: Any, name: str) -> str | int:
         code="INVALID_PARAMS",
         details={"param": name, "value": repr(value)},
     )
+
+
+def _require_optional_strict_int(value: Any, name: str) -> int | None:
+    """校验可选参数为 `None` 或非布尔整数，否则抛出 `LuaRpcError(code='INVALID_PARAMS')`。"""
+    if value is None:
+        return None
+    return _require_strict_int(value, name)
+
+
+def _require_non_empty_str(value: Any, name: str) -> str:
+    """校验参数为非空字符串并返回去除首尾空白后的结果，否则抛出 `LuaRpcError(code='INVALID_PARAMS')`。"""
+    if not isinstance(value, str) or not value.strip():
+        raise LuaRpcError(
+            f"参数 {name} 必须为非空字符串，收到 {type(value).__name__}: {value!r}",
+            code="INVALID_PARAMS",
+            details={"param": name, "value": repr(value)},
+        )
+    return value.strip()
+
+
+def _require_bool(value: Any, name: str) -> bool:
+    """严格校验参数为布尔值，否则抛出 `LuaRpcError(code='INVALID_PARAMS')`。"""
+    if not isinstance(value, bool):
+        raise LuaRpcError(
+            f"参数 {name} 必须为布尔值，收到 {type(value).__name__}: {value!r}",
+            code="INVALID_PARAMS",
+            details={"param": name, "value": repr(value)},
+        )
+    return value
 
 
 class Civ5BridgeRuntime:
@@ -327,12 +461,65 @@ class Civ5BridgeRuntime:
         raw = await ipc.send_request(live_method, live_params)
         return normalizer_fn(raw)
 
-    async def _get_empire_economy(self) -> EconomyDTO:
-        """内部只读查询帝国宏观经济与资源储量。"""
+    async def _guard_write_action(
+        self,
+        *,
+        tool_name: str,
+        risk_category: RiskCategoryLiteral | None,
+        canonical_params: dict[str, Any],
+        confirm_token: str | None,
+        action_summary: str,
+        preview_details: dict[str, Any] | None = None,
+    ) -> ReadOnlyBlockedDTO | ConfirmRequiredDTO | None:
+        """通用写安全双层护栏辅助方法（供本门面与 V2 各业务域子模块零重复调用）。
+
+        为什么要这样做：
+            将一级 `--read-only` 拦截、当前 `runtime_mode` 绑定（防止跨模式重放令牌）与
+            二级高危 `confirm_token` 签发/单次核销收敛为统一流程，天然兼容人在环人工审批干涉
+            与无人值守 AI 自主核对预览后复调执行两种模式。
+
+        参数：
+            tool_name: 触发守卫的 MCP 工具名。
+            risk_category: 风险分类；为 `None` 时表示非高危写操作，仅执行 `--read-only` 检查。
+            canonical_params: 参与 SHA-256 指纹绑定的规范化参数字典（自动补齐 `runtime_mode`）。
+            confirm_token: 调用方提供的二次确认令牌（首次调用为 `None`）。
+            action_summary: 供人类或 AI 复核的高危动作中文摘要。
+            preview_details: 可选预检详情字典（自动补齐 `runtime_mode`）。
+
+        返回：
+            被只读拦截时返回 `ReadOnlyBlockedDTO`；需二次确认时返回 `ConfirmRequiredDTO`；
+            全部通过放行时返回 `None`。
+        """
+        blocked = self._safety_guard.assert_writable(tool_name)
+        if blocked is not None:
+            return blocked
+
+        if risk_category is None:
+            return None
+
+        mode, _, _, _, _ = await self._snapshot_backend()
+        bound_params = dict(canonical_params)
+        bound_params.setdefault("runtime_mode", mode)
+
+        details = dict(preview_details) if preview_details is not None else {}
+        details.setdefault("runtime_mode", mode)
+
+        return await self._safety_guard.verify_or_issue_confirmation(
+            tool_name=tool_name,
+            risk_category=risk_category,
+            canonical_params=bound_params,
+            confirm_token=confirm_token,
+            action_summary=action_summary,
+            preview_details=details,
+        )
+
+    async def _get_empire_economy(self, *, include_details: bool = False) -> EconomyDTO:
+        """内部只读查询帝国宏观经济与资源储量（支持按需透传 `include_details` 明细）。"""
+        inc = bool(include_details)
         return await self._dispatch_call(
-            mock_fn=lambda sb: sb.get_empire_economy(),
+            mock_fn=lambda sb: sb.get_empire_economy(include_details=inc),
             live_method="get_empire_economy",
-            live_params=None,
+            live_params={"include_details": True} if inc else None,
             normalizer_fn=self._normalizer.normalize_economy,
         )
 
@@ -766,9 +953,24 @@ class Civ5BridgeRuntime:
         self,
         timeout_sec: float = 60.0,
         after_turn_seq: int | None = None,
+        interrupt_on_diplo_prompt: bool = True,
     ) -> NextTurnSyncResultDTO:
-        """等待 AI 回合结算完成并返回最新回合态势（`LIVE` 下不占 `_mode_lock` 与 `_req_lock`）。"""
+        """等待 AI 回合结算完成并返回最新回合态势，支持遇 AI 主动外交弹窗即时唤醒。
+
+        为什么要这样做：
+            在单人模式 AI 回合推进期间，若 AI 弹出主动外交领袖界面，回合推进会暂停等待应答。
+            当 `interrupt_on_diplo_prompt=True` 时，本协程在不持有 `_mode_lock` 的前提下以
+            `config.diplo_prompt_poll_interval_sec` 节流探测 `get_pending_diplo_prompt`，
+            一旦检测到挂起弹窗即刻唤醒返回（`synced=False, interrupted_by_diplo_prompt=True`），
+            供上层人类或智能体调用 `respond_to_diplo_prompt` 应答后继续等待，实现无人值守闭环。
+        """
         effective_timeout = _require_positive_finite_float(timeout_sec, "timeout_sec")
+        if not isinstance(interrupt_on_diplo_prompt, bool):
+            raise LuaRpcError(
+                f"参数 interrupt_on_diplo_prompt 必须为布尔值，收到 {type(interrupt_on_diplo_prompt).__name__}",
+                code="INVALID_PARAMS",
+                details={"param": "interrupt_on_diplo_prompt"},
+            )
         if after_turn_seq is not None:
             seq_val = _require_strict_int(after_turn_seq, "after_turn_seq")
             if seq_val < 0:
@@ -784,39 +986,116 @@ class Civ5BridgeRuntime:
         if mode == "MOCK":
             async with self._mode_lock:
                 sb = self._require_sandbox(self._sandbox)
-                return sb.wait_for_next_turn(after_turn_seq=seq_val)
+                return sb.wait_for_next_turn(
+                    after_turn_seq=seq_val,
+                    interrupt_on_diplo_prompt=interrupt_on_diplo_prompt,
+                )
 
         ipc = self._require_ipc(ipc_client)
         baseline = (
             seq_val if seq_val is not None else await ipc.get_turn_overview_auto_seq()
         )
         started = time.monotonic()
-        new_seq, raw_overview = await ipc.wait_for_turn_seq_advance(
-            baseline,
-            timeout_sec=effective_timeout,
-        )
-        waited_ms = max(0, int((time.monotonic() - started) * 1000))
-        overview = self._normalizer.normalize_turn_overview(raw_overview)
-        return NextTurnSyncResultDTO(
-            synced=True,
-            runtime_mode="LIVE",
-            turn_seq=new_seq,
-            waited_ms=waited_ms,
-            overview=overview,
-        )
+
+        if not interrupt_on_diplo_prompt:
+            new_seq, raw_overview = await ipc.wait_for_turn_seq_advance(
+                baseline,
+                timeout_sec=effective_timeout,
+            )
+            waited_ms = max(0, int((time.monotonic() - started) * 1000))
+            overview = self._normalizer.normalize_turn_overview(raw_overview)
+            return NextTurnSyncResultDTO(
+                synced=True,
+                runtime_mode="LIVE",
+                turn_seq=new_seq,
+                waited_ms=waited_ms,
+                overview=overview,
+            )
+
+        deadline = started + effective_timeout
+        poll_interval = 0.15
+        diplo_interval = float(self._config.diplo_prompt_poll_interval_sec)
+        last_diplo_check = float("-inf")
+
+        while True:
+            current_seq = await ipc.get_turn_overview_auto_seq()
+            if current_seq > baseline:
+                raw_overview = await ipc.read_turn_overview_auto()
+                if raw_overview is None:
+                    raise BridgeConnectionError(
+                        f"turn_overview_auto_seq 已推进至 {current_seq}，但 turn_overview_auto 载荷缺失",
+                        details={
+                            "after_seq": baseline,
+                            "current_seq": current_seq,
+                            "db_path": str(ipc.db_path),
+                        },
+                    )
+                waited_ms = max(0, int((time.monotonic() - started) * 1000))
+                overview = self._normalizer.normalize_turn_overview(raw_overview)
+                return NextTurnSyncResultDTO(
+                    synced=True,
+                    runtime_mode="LIVE",
+                    turn_seq=current_seq,
+                    waited_ms=waited_ms,
+                    overview=overview,
+                    interrupted_by_diplo_prompt=False,
+                    pending_diplo_prompt=None,
+                )
+
+            now = time.monotonic()
+            if now - last_diplo_check >= diplo_interval:
+                last_diplo_check = now
+                remaining_for_probe = deadline - now
+                if remaining_for_probe > 0.05:
+                    probe_timeout = min(2.0, max(0.15, remaining_for_probe))
+                    try:
+                        raw_prompt = await ipc.send_request(
+                            "get_pending_diplo_prompt",
+                            {},
+                            timeout_sec=probe_timeout,
+                        )
+                        prompt_dto = self._normalizer.normalize_pending_diplo_prompt(raw_prompt)
+                        if prompt_dto.has_pending_prompt:
+                            waited_ms = max(0, int((time.monotonic() - started) * 1000))
+                            return NextTurnSyncResultDTO(
+                                synced=False,
+                                runtime_mode="LIVE",
+                                turn_seq=current_seq,
+                                waited_ms=waited_ms,
+                                overview=None,
+                                interrupted_by_diplo_prompt=True,
+                                pending_diplo_prompt=prompt_dto,
+                            )
+                    except Civ5McpError as exc:
+                        logger.debug("wait_for_next_turn 探测 AI 外交弹窗发生瞬态异常（降级继续等待）: %s", exc)
+
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise BridgeTimeoutError(
+                    f"等待跨回合自动推送超时（after_seq={baseline}, current_seq={current_seq}, timeout={effective_timeout:.2f}s）",
+                    details={
+                        "after_seq": baseline,
+                        "current_seq": current_seq,
+                        "timeout_sec": effective_timeout,
+                        "db_path": str(ipc.db_path),
+                    },
+                )
+            await asyncio.sleep(min(poll_interval, remaining))
 
     # 9. 信息查询扩展：get_empire_intel
     async def get_empire_intel(
         self,
         scope: EmpireIntelScopeLiteral = "ALL",
+        include_details: bool = False,
     ) -> EmpireIntelDTO:
-        """按范围查询帝国宏观经济、战略/奢侈资源与全图可见敌情摘要。"""
+        """按范围查询帝国宏观经济、战略/奢侈资源与全图可见敌情摘要（支持可选财政/资源明细）。"""
         checked_scope = _require_enum(scope, "scope", _VALID_EMPIRE_INTEL_SCOPES)
+        inc_details = bool(include_details)
         economy: EconomyDTO | None = None
         visibility: VisibilitySummaryDTO | None = None
 
         if checked_scope in ("ALL", "ECONOMY"):
-            economy = await self._get_empire_economy()
+            economy = await self._get_empire_economy(include_details=inc_details)
         if checked_scope in ("ALL", "VISIBILITY"):
             visibility = await self._get_visibility_summary()
 
@@ -1246,6 +1525,531 @@ class Civ5BridgeRuntime:
             return second.model_copy(update={"auto_skipped_unit_ids": merged_ids})
 
         return first
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPA：全图探索、元数据、通知/科技树与全量单位任务（门面薄委托）
+    # -----------------------------------------------------------------------
+
+    async def get_game_metadata(self) -> GameMetadataDTO:
+        """双模查询对局静态与半静态元数据快照（委托 `_runtime_v2_world_unit`）。"""
+        return await rt_get_game_metadata(self)
+
+    async def get_explored_map(
+        self,
+        *,
+        page: int = 1,
+        page_size: int = 200,
+        x1: int | None = None,
+        y1: int | None = None,
+        x2: int | None = None,
+        y2: int | None = None,
+        only_visible: bool = False,
+    ) -> ExploredMapDTO:
+        """双模分页/矩形窗查询已探索地图快照（委托 `_runtime_v2_world_unit`）。"""
+        return await rt_get_explored_map(
+            self,
+            page=page,
+            page_size=page_size,
+            x1=x1,
+            y1=y1,
+            x2=x2,
+            y2=y2,
+            only_visible=only_visible,
+        )
+
+    async def get_notifications(self) -> NotificationsDTO:
+        """双模查询本回合右侧事件通知流（委托 `_runtime_v2_world_unit`）。"""
+        return await rt_get_notifications(self)
+
+    async def get_tech_tree(self) -> TechTreeDTO:
+        """双模查询完整科技树 DAG 快照（委托 `_runtime_v2_world_unit`）。"""
+        return await rt_get_tech_tree(self)
+
+    async def execute_unit_mission(
+        self,
+        *,
+        unit_id: int,
+        mission_category: UnitMissionCategoryLiteral,
+        target_x: int | None = None,
+        target_y: int | None = None,
+        build_type: str | None = None,
+        allow_declare_war: bool = False,
+        settle_delay_sec: float | None = None,
+        confirm_token: str | None = None,
+    ) -> UnitMissionResultDTO | ConfirmRequiredDTO | ReadOnlyBlockedDTO:
+        """双模执行全量 31 类单位扩展任务（委托 `_runtime_v2_world_unit`）。"""
+        return await rt_execute_unit_mission(
+            self,
+            unit_id=unit_id,
+            mission_category=mission_category,
+            target_x=target_x,
+            target_y=target_y,
+            build_type=build_type,
+            allow_declare_war=allow_declare_war,
+            settle_delay_sec=settle_delay_sec,
+            confirm_token=confirm_token,
+        )
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPB：完整城市治理、攻城占领弹窗与市民/专家微操（门面薄委托）
+    # -----------------------------------------------------------------------
+
+    async def get_city_production_options(
+        self,
+        *,
+        city_id: int,
+        include_unavailable: bool = True,
+    ) -> CityProductionOptionsDTO:
+        """双模查询单座己方城市全量可生产清单与完整队列（委托 `_runtime_v2_city`）。"""
+        return await rt_get_city_production_options(
+            self,
+            city_id=city_id,
+            include_unavailable=include_unavailable,
+        )
+
+    async def get_city_citizens(self, *, city_id: int) -> CityCitizensDTO:
+        """双模查询单座己方城市 3 环地块、专家槽位与伟人进度（委托 `_runtime_v2_city`）。"""
+        return await rt_get_city_citizens(self, city_id=city_id)
+
+    async def get_pending_city_capture(self) -> PendingCityCaptureDTO:
+        """双模查询当前挂起攻城占领弹窗上下文与处置预测（委托 `_runtime_v2_city`）。"""
+        return await rt_get_pending_city_capture(self)
+
+    async def resolve_city_capture(
+        self,
+        *,
+        decision: CityCaptureDecisionLiteral,
+        city_id: int | None = None,
+        confirm_token: str | None = None,
+    ) -> ResolveCityCaptureResultDTO | ConfirmRequiredDTO | ReadOnlyBlockedDTO:
+        """双模处置攻城占领弹窗（委托 `_runtime_v2_city`）。"""
+        return await rt_resolve_city_capture(
+            self,
+            decision=decision,
+            city_id=city_id,
+            confirm_token=confirm_token,
+        )
+
+    async def manage_city_status(
+        self,
+        *,
+        city_id: int,
+        action: CityStatusActionLiteral,
+        confirm_token: str | None = None,
+    ) -> ManageCityStatusResultDTO | ConfirmRequiredDTO | ReadOnlyBlockedDTO:
+        """双模变更既有己方城市状态（委托 `_runtime_v2_city`）。"""
+        return await rt_manage_city_status(
+            self,
+            city_id=city_id,
+            action=action,
+            confirm_token=confirm_token,
+        )
+
+    async def manage_city_citizens(
+        self,
+        *,
+        city_id: int,
+        operation: CityCitizenOperationLiteral,
+        plot_index: int | None = None,
+        x: int | None = None,
+        y: int | None = None,
+        building: str | int | None = None,
+        focus_type: str | int | None = None,
+        avoid_growth: bool | None = None,
+        enabled: bool | None = None,
+    ) -> ManageCityCitizensResultDTO | ReadOnlyBlockedDTO:
+        """双模执行 8 类城市市民与专家微操（委托 `_runtime_v2_city`）。"""
+        return await rt_manage_city_citizens(
+            self,
+            city_id=city_id,
+            operation=operation,
+            plot_index=plot_index,
+            x=x,
+            y=y,
+            building=building,
+            focus_type=focus_type,
+            avoid_growth=avoid_growth,
+            enabled=enabled,
+        )
+
+    async def manage_city_queue_and_buildings(
+        self,
+        *,
+        city_id: int,
+        operation: CityQueueBuildingOperationLiteral,
+        queue_index: int | None = None,
+        building: str | int | None = None,
+        confirm_token: str | None = None,
+    ) -> ManageCityQueueBuildingResultDTO | ConfirmRequiredDTO | ReadOnlyBlockedDTO:
+        """双模编辑城市生产队列或出售建筑（委托 `_runtime_v2_city`）。"""
+        return await rt_manage_city_queue_and_buildings(
+            self,
+            city_id=city_id,
+            operation=operation,
+            queue_index=queue_index,
+            building=building,
+            confirm_token=confirm_token,
+        )
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPC：宗教全系统、意识形态与非议会类硬阻塞闭环（委托 `_runtime_v2_domestic`）
+    # -----------------------------------------------------------------------
+
+    async def get_religion_overview(self) -> ReligionOverviewDTO:
+        """双模查询完整宗教态势、信仰分项、自动购买偏好、全球宗教与 5 类信条池（委托 `_runtime_v2_domestic`）。"""
+        return await rt_get_religion_overview(self)
+
+    async def get_ideology_and_special_choices(self) -> IdeologyAndSpecialChoicesDTO:
+        """双模查询意识形态首立/革命预测、三类伟人候选项与考古发掘抉择（委托 `_runtime_v2_domestic`）。"""
+        return await rt_get_ideology_and_special_choices(self)
+
+    async def found_pantheon(
+        self,
+        *,
+        belief: str | int,
+    ) -> FoundPantheonResultDTO | ReadOnlyBlockedDTO:
+        """双模创立万神殿（委托 `_runtime_v2_domestic`）。"""
+        return await rt_found_pantheon(self, belief=belief)
+
+    async def found_or_enhance_religion(
+        self,
+        *,
+        mode: ReligionActionModeLiteral,
+        religion: str | int | None = None,
+        custom_name: str | None = None,
+        pantheon_belief: str | int | None = None,
+        founder_belief: str | int | None = None,
+        follower_belief: str | int | None = None,
+        bonus_belief: str | int | None = None,
+        enhancer_belief: str | int | None = None,
+        reformation_belief: str | int | None = None,
+        city_x: int | None = None,
+        city_y: int | None = None,
+    ) -> FoundOrEnhanceReligionResultDTO | ReadOnlyBlockedDTO:
+        """双模执行创立宗教 / 强化宗教 / 添加改革信条（委托 `_runtime_v2_domestic`）。"""
+        return await rt_found_or_enhance_religion(
+            self,
+            mode=mode,
+            religion=religion,
+            custom_name=custom_name,
+            pantheon_belief=pantheon_belief,
+            founder_belief=founder_belief,
+            follower_belief=follower_belief,
+            bonus_belief=bonus_belief,
+            enhancer_belief=enhancer_belief,
+            reformation_belief=reformation_belief,
+            city_x=city_x,
+            city_y=city_y,
+        )
+
+    async def set_faith_purchase_preference(
+        self,
+        *,
+        purchase_type: str,
+        item: str | int | None = None,
+    ) -> SetFaithPurchasePrefResultDTO | ReadOnlyBlockedDTO:
+        """双模设置自动信仰购买偏好（委托 `_runtime_v2_domestic`）。"""
+        return await rt_set_faith_purchase_preference(
+            self,
+            purchase_type=purchase_type,
+            item=item,
+        )
+
+    async def choose_ideology(
+        self,
+        *,
+        ideology: str | int | None = None,
+        is_revolution: bool = False,
+        confirm_token: str | None = None,
+    ) -> ChooseIdeologyResultDTO | ConfirmRequiredDTO | ReadOnlyBlockedDTO:
+        """双模首次选择或革命切换意识形态（委托 `_runtime_v2_domestic`）。"""
+        return await rt_choose_ideology(
+            self,
+            ideology=ideology,
+            is_revolution=is_revolution,
+            confirm_token=confirm_token,
+        )
+
+    async def choose_free_great_person(
+        self,
+        *,
+        unit_type: str | int,
+        source_kind: GreatPersonSourceLiteral | None = None,
+    ) -> ChooseGreatPersonResultDTO | ReadOnlyBlockedDTO:
+        """双模选择自由 / 信仰 / 玛雅伟人（委托 `_runtime_v2_domestic`）。"""
+        return await rt_choose_free_great_person(
+            self,
+            unit_type=unit_type,
+            source_kind=source_kind,
+        )
+
+    async def choose_archaeology_action(
+        self,
+        *,
+        choice: int | str,
+        plot_x: int | None = None,
+        plot_y: int | None = None,
+        unit_id: int | None = None,
+    ) -> ChooseArchaeologyResultDTO | ReadOnlyBlockedDTO:
+        """双模提交考古发掘抉择（委托 `_runtime_v2_domestic`）。"""
+        return await rt_choose_archaeology_action(
+            self,
+            choice=choice,
+            plot_x=plot_x,
+            plot_y=plot_y,
+            unit_id=unit_id,
+        )
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPD：主外交、双边交易、AI 外交弹窗与城邦外交（委托 `_runtime_v2_diplo`）
+    # -----------------------------------------------------------------------
+
+    async def get_diplomacy_overview(
+        self,
+        *,
+        include_tradeable: bool = True,
+        include_current_deals: bool = True,
+    ) -> DiplomacyOverviewDTO:
+        """双模查询已遇主要文明完整外交态势、生效交易与可交易池（委托 `_runtime_v2_diplo`）。"""
+        return await runtime_get_diplomacy_overview(
+            self,
+            include_tradeable=include_tradeable,
+            include_current_deals=include_current_deals,
+        )
+
+    async def get_pending_diplo_prompt(self) -> PendingDiploPromptDTO:
+        """双模查询当前挂起 AI 主动外交弹窗与合法回应枚举（委托 `_runtime_v2_diplo`）。"""
+        return await runtime_get_pending_diplo_prompt(self)
+
+    async def get_city_states_overview(self) -> CityStatesOverviewDTO:
+        """双模查询已遇城邦完整外交态势、任务与可执行操作费用（委托 `_runtime_v2_diplo`）。"""
+        return await runtime_get_city_states_overview(self)
+
+    async def propose_or_execute_deal(
+        self,
+        *,
+        target_player_id: int,
+        deal_spec: dict[str, Any],
+        evaluate_only: bool = False,
+        evaluate_mode: DealEvaluateModeLiteral | None = None,
+        is_peace_negotiation: bool = False,
+        close_after: bool = True,
+        confirm_token: str | None = None,
+    ) -> ProposeDealResultDTO | ConfirmRequiredDTO | ReadOnlyBlockedDTO:
+        """双模执行双边交易询价评估或正式提交成交（委托 `_runtime_v2_diplo`）。"""
+        return await runtime_propose_or_execute_deal(
+            self,
+            target_player_id=target_player_id,
+            deal_spec=deal_spec,
+            evaluate_only=evaluate_only,
+            evaluate_mode=evaluate_mode,
+            is_peace_negotiation=is_peace_negotiation,
+            close_after=close_after,
+            confirm_token=confirm_token,
+        )
+
+    async def execute_diplomacy_action(
+        self,
+        *,
+        target_player_id: int,
+        action_type: DiplomacyActionTypeLiteral,
+        extra_params: dict[str, Any] | None = None,
+        confirm_token: str | None = None,
+    ) -> DiplomacyActionResultDTO | ConfirmRequiredDTO | ReadOnlyBlockedDTO:
+        """双模执行面向已遇主要文明的 10 类主动外交动作（委托 `_runtime_v2_diplo`）。"""
+        return await runtime_execute_diplomacy_action(
+            self,
+            target_player_id=target_player_id,
+            action_type=action_type,
+            extra_params=extra_params,
+            confirm_token=confirm_token,
+        )
+
+    async def respond_to_diplo_prompt(
+        self,
+        *,
+        response_action: DiploPromptResponseActionLiteral,
+        counter_deal_spec: dict[str, Any] | None = None,
+        response_index: int | None = None,
+        target_player_id: int | None = None,
+        event_name: str | None = None,
+        data2: int | None = None,
+        leave_after: bool | None = None,
+        confirm_token: str | None = None,
+    ) -> RespondDiploPromptResultDTO | ConfirmRequiredDTO | ReadOnlyBlockedDTO:
+        """双模响应 AI 主动外交弹窗（AI 弹窗挂起态特批放行，委托 `_runtime_v2_diplo`）。"""
+        return await runtime_respond_to_diplo_prompt(
+            self,
+            response_action=response_action,
+            counter_deal_spec=counter_deal_spec,
+            response_index=response_index,
+            target_player_id=target_player_id,
+            event_name=event_name,
+            data2=data2,
+            leave_after=leave_after,
+            confirm_token=confirm_token,
+        )
+
+    async def execute_city_state_action(
+        self,
+        *,
+        minor_player_id: int,
+        action_type: CityStateActionTypeLiteral,
+        gold_amount: int | None = None,
+        unit_id: int | None = None,
+        plot_x: int | None = None,
+        plot_y: int | None = None,
+        disable: bool | None = None,
+        confirm_token: str | None = None,
+    ) -> CityStateActionResultDTO | ConfirmRequiredDTO | ReadOnlyBlockedDTO:
+        """双模执行面向已遇城邦的全部 10 类外交操作（委托 `_runtime_v2_diplo`）。"""
+        return await runtime_execute_city_state_action(
+            self,
+            minor_player_id=minor_player_id,
+            action_type=action_type,
+            gold_amount=gold_amount,
+            unit_id=unit_id,
+            plot_x=plot_x,
+            plot_y=plot_y,
+            disable=disable,
+            confirm_token=confirm_token,
+        )
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPE：BNW 世界系统（商路 / 间谍 / 世界议会 / 文化巨作 / 统计胜利，委托 `_runtime_v2_world_sys`）
+    # -----------------------------------------------------------------------
+
+    async def get_trade_routes_overview(
+        self,
+        *,
+        unit_id: int | None = None,
+    ) -> TradeRoutesOverviewDTO:
+        """双模查询商路系统总览与可选商路单位目标报价单（委托 `_runtime_v2_world_sys`）。"""
+        return await rt_get_trade_routes_overview(self, unit_id=unit_id)
+
+    async def get_espionage_overview(self) -> EspionageOverviewDTO:
+        """双模查询间谍/外交官态势、可派驻城市池、密谋与待偷科技池（委托 `_runtime_v2_world_sys`）。"""
+        return await rt_get_espionage_overview(self)
+
+    async def get_world_congress_overview(self) -> WorldCongressOverviewDTO:
+        """双模查询世界议会态势、生效决议、待表决提案、可提决议与世界工程（委托 `_runtime_v2_world_sys`）。"""
+        return await rt_get_world_congress_overview(self)
+
+    async def get_culture_and_tourism_overview(self) -> CultureTourismOverviewDTO:
+        """双模查询文化旅游、公众舆论压力、文化影响力矩阵与巨作槽位（委托 `_runtime_v2_world_sys`）。"""
+        return await rt_get_culture_and_tourism_overview(self)
+
+    async def get_victory_and_demographics(self) -> VictoryDemographicsDTO:
+        """双模查询 F9 人口统计、各国得分榜与五大胜利条件进度（委托 `_runtime_v2_world_sys`）。"""
+        return await rt_get_victory_and_demographics(self)
+
+    async def manage_trade_unit(
+        self,
+        *,
+        unit_id: int,
+        operation: TradeUnitOperationLiteral,
+        target_city_id: int | None = None,
+        target_x: int | None = None,
+        target_y: int | None = None,
+        trade_connection_type: str | int | None = None,
+    ) -> ManageTradeUnitResultDTO | ReadOnlyBlockedDTO:
+        """双模执行商队/货船建立商路或更换母城（委托 `_runtime_v2_world_sys`）。"""
+        return await rt_manage_trade_unit(
+            self,
+            unit_id=unit_id,
+            operation=operation,
+            target_city_id=target_city_id,
+            target_x=target_x,
+            target_y=target_y,
+            trade_connection_type=trade_connection_type,
+        )
+
+    async def manage_espionage(
+        self,
+        *,
+        operation: EspionageOperationLiteral,
+        agent_index: int | None = None,
+        target_player_id: int | None = None,
+        target_city_id: int | None = None,
+        as_diplomat: bool = False,
+        tech: str | int | None = None,
+        plotter_player_id: int | None = None,
+        intrigue_type: int | None = None,
+        confirm_token: str | None = None,
+    ) -> ManageEspionageResultDTO | ConfirmRequiredDTO | ReadOnlyBlockedDTO:
+        """双模执行间谍 4 类写操作；`STAGE_COUP` 强制两步确认（委托 `_runtime_v2_world_sys`）。"""
+        return await rt_manage_espionage(
+            self,
+            operation=operation,
+            agent_index=agent_index,
+            target_player_id=target_player_id,
+            target_city_id=target_city_id,
+            as_diplomat=as_diplomat,
+            tech=tech,
+            plotter_player_id=plotter_player_id,
+            intrigue_type=intrigue_type,
+            confirm_token=confirm_token,
+        )
+
+    async def execute_world_congress_action(
+        self,
+        *,
+        operation: WorldCongressOperationLiteral,
+        resolution_type: str | int | None = None,
+        resolution_id: int | None = None,
+        choice: int | None = None,
+        allocations: list[dict[str, Any]] | None = None,
+        votes: int | None = None,
+        direction: WorldCongressDirectionLiteral | None = None,
+        abstain: bool = False,
+        target_player_id: int | None = None,
+    ) -> WorldCongressActionResultDTO | ReadOnlyBlockedDTO:
+        """双模执行世界议会提案、投票（弃权/批量/单条）与外交胜利投票（委托 `_runtime_v2_world_sys`）。"""
+        return await rt_execute_world_congress_action(
+            self,
+            operation=operation,
+            resolution_type=resolution_type,
+            resolution_id=resolution_id,
+            choice=choice,
+            allocations=allocations,
+            votes=votes,
+            direction=direction,
+            abstain=abstain,
+            target_player_id=target_player_id,
+        )
+
+    async def manage_great_works(
+        self,
+        *,
+        operation: GreatWorkOperationLiteral,
+        from_city_id: int | None = None,
+        from_building: str | int | None = None,
+        from_slot: int | None = None,
+        to_city_id: int | None = None,
+        to_building: str | int | None = None,
+        to_slot: int | None = None,
+        work_class: str | int | None = None,
+        work_index: int | None = None,
+        your_work_index: int | None = None,
+        partner_player_id: int | None = None,
+        their_work_index: int | None = None,
+    ) -> ManageGreatWorksResultDTO | ReadOnlyBlockedDTO:
+        """双模执行巨作槽位移动、挂牌可交换与跨国交换（委托 `_runtime_v2_world_sys`）。"""
+        return await rt_manage_great_works(
+            self,
+            operation=operation,
+            from_city_id=from_city_id,
+            from_building=from_building,
+            from_slot=from_slot,
+            to_city_id=to_city_id,
+            to_building=to_building,
+            to_slot=to_slot,
+            work_class=work_class,
+            work_index=work_index,
+            your_work_index=your_work_index,
+            partner_player_id=partner_player_id,
+            their_work_index=their_work_index,
+        )
 
 
 __all__: list[str] = ["Civ5BridgeRuntime"]

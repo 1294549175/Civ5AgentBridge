@@ -46,6 +46,7 @@ MCP_SERVER_DIR = PROJECT_ROOT / "src" / "civ5_agent_console" / "mcp_server"
 
 SERVER_FILE = MCP_SERVER_DIR / "server.py"
 CLI_FILE = MCP_SERVER_DIR / "cli.py"
+ORACLE_CLI_FILE = MCP_SERVER_DIR / "_oracle_cli.py"
 MAIN_FILE = MCP_SERVER_DIR / "__main__.py"
 MCP_INIT_FILE = MCP_SERVER_DIR / "__init__.py"
 
@@ -57,8 +58,9 @@ PRIOR_RUNNER_SCRIPTS: tuple[str, ...] = (
     "run_m2s4_tests.py",
 )
 
-EXPECTED_18_TOOL_NAMES: frozenset[str] = frozenset(
+EXPECTED_TOOL_NAMES: frozenset[str] = frozenset(
     {
+        # V1 基线（18 项）
         "get_turn_overview",
         "get_unit_context_and_candidates",
         "execute_unit_step",
@@ -77,13 +79,56 @@ EXPECTED_18_TOOL_NAMES: frozenset[str] = frozenset(
         "adopt_policy",
         "promote_unit",
         "end_turn",
+        # M2V2-WPA（+5 项，累计 23 项）
+        "get_game_metadata",
+        "get_explored_map",
+        "get_notifications",
+        "get_tech_tree",
+        "execute_unit_mission",
+        # M2V2-WPB（+7 项，累计 30 项）
+        "get_city_production_options",
+        "get_city_citizens",
+        "get_pending_city_capture",
+        "resolve_city_capture",
+        "manage_city_status",
+        "manage_city_citizens",
+        "manage_city_queue_and_buildings",
+        # M2V2-WPC（+8 项，累计 38 项）
+        "get_religion_overview",
+        "get_ideology_and_special_choices",
+        "found_pantheon",
+        "found_or_enhance_religion",
+        "set_faith_purchase_preference",
+        "choose_ideology",
+        "choose_free_great_person",
+        "choose_archaeology_action",
+        # M2V2-WPD（+7 项，累计 45 项）
+        "get_diplomacy_overview",
+        "get_pending_diplo_prompt",
+        "get_city_states_overview",
+        "propose_or_execute_deal",
+        "execute_diplomacy_action",
+        "respond_to_diplo_prompt",
+        "execute_city_state_action",
+        # M2V2-WPE（+9 项，累计永久固定 54 项）
+        "get_trade_routes_overview",
+        "get_espionage_overview",
+        "get_world_congress_overview",
+        "get_culture_and_tourism_overview",
+        "get_victory_and_demographics",
+        "manage_trade_unit",
+        "manage_espionage",
+        "execute_world_congress_action",
+        "manage_great_works",
     }
 )
 
 _SERVER_ALLOWED_LOCAL: frozenset[str] = frozenset({"config", "errors", "runtime"})
-_CLI_ALLOWED_LOCAL: frozenset[str] = frozenset({"config", "errors", "sqlite_ipc", "runtime", "server"})
+_CLI_ALLOWED_LOCAL: frozenset[str] = frozenset({"config", "errors", "sqlite_ipc", "runtime", "server", "_oracle_cli"})
+_ORACLE_CLI_ALLOWED_LOCAL: frozenset[str] = frozenset({"config", "errors", "normalizer", "sqlite_ipc"})
 _COMMON_FORBIDDEN_ROOTS: frozenset[str] = frozenset({"sqlite3", "httpx", "anyio"})
-_INIT_FORBIDDEN_NAMES: frozenset[str] = frozenset({"server", "cli", "__main__"})
+_INIT_FORBIDDEN_NAMES: frozenset[str] = frozenset({"server", "cli", "__main__", "_oracle_cli"})
+_ORACLE_FORBIDDEN_TOKENS: tuple[str, ...] = ("get_oracle_eval_snapshot", "_oracle_cli")
 
 
 def _configure_stdio() -> None:
@@ -124,9 +169,9 @@ def _is_schemas_module(module_name: str) -> bool:
 
 
 def _is_allowed_server_import(module_name: str, *, is_relative: bool = False) -> bool:
-    """校验 `server.py` 导入白名单（仅 stdlib、`mcp`、`pydantic`、`schemas` 与 `.config/.errors/.runtime`）。"""
+    """校验 `server.py` 与 `_tools_v2_*.py` 导入白名单（严禁导入 `_oracle_cli` 等越界模块）。"""
     if is_relative:
-        return module_name in _SERVER_ALLOWED_LOCAL
+        return module_name in _SERVER_ALLOWED_LOCAL or module_name.startswith("_tools_v2_")
     root = module_name.split(".")[0]
     if root in _COMMON_FORBIDDEN_ROOTS:
         return False
@@ -134,11 +179,49 @@ def _is_allowed_server_import(module_name: str, *, is_relative: bool = False) ->
         return True
     if _is_schemas_module(module_name):
         return True
+    if module_name.startswith("civ5_agent_console.mcp_server._tools_v2_"):
+        return True
     return module_name in {f"civ5_agent_console.mcp_server.{sub}" for sub in _SERVER_ALLOWED_LOCAL}
 
 
+def _is_allowed_runtime_domain_import(module_name: str, *, is_relative: bool = False) -> bool:
+    """校验 `_runtime_v2_*.py` 导入白名单（禁止 `mcp`/`sqlite3`/`server`/`cli`/`_oracle_cli`）。"""
+    if is_relative:
+        return module_name in {"config", "errors", "normalizer", "safety_guard"}
+    root = module_name.split(".")[0]
+    if root in _COMMON_FORBIDDEN_ROOTS or root == "mcp":
+        return False
+    if root in sys.stdlib_module_names:
+        return True
+    if _is_schemas_module(module_name):
+        return True
+    return module_name in {
+        "civ5_agent_console.mcp_server.config",
+        "civ5_agent_console.mcp_server.errors",
+        "civ5_agent_console.mcp_server.normalizer",
+        "civ5_agent_console.mcp_server.safety_guard",
+    }
+
+
+def _is_allowed_mock_domain_import(module_name: str, *, is_relative: bool = False) -> bool:
+    """校验 `_mock_v2_*.py` 导入白名单（禁止 `mcp`/`sqlite3`/`asyncio`/`pydantic`/`runtime`/`server`/`cli`）。"""
+    if is_relative:
+        return module_name in {"errors", "snapshot_store"}
+    root = module_name.split(".")[0]
+    if root in _COMMON_FORBIDDEN_ROOTS or root in {"mcp", "asyncio", "pydantic"}:
+        return False
+    if root in sys.stdlib_module_names:
+        return True
+    if _is_schemas_module(module_name):
+        return True
+    return module_name in {
+        "civ5_agent_console.mcp_server.errors",
+        "civ5_agent_console.mcp_server.snapshot_store",
+    }
+
+
 def _is_allowed_cli_import(module_name: str, *, is_relative: bool = False) -> bool:
-    """校验 `cli.py` 导入白名单（仅 stdlib、`schemas` 与 `.config/.errors/.sqlite_ipc/.runtime/.server`）。"""
+    """校验 `cli.py` 导入白名单（仅 stdlib、`schemas` 与 `.config/.errors/.sqlite_ipc/.runtime/.server/._oracle_cli`）。"""
     if is_relative:
         return module_name in _CLI_ALLOWED_LOCAL
     root = module_name.split(".")[0]
@@ -149,6 +232,20 @@ def _is_allowed_cli_import(module_name: str, *, is_relative: bool = False) -> bo
     if _is_schemas_module(module_name):
         return True
     return module_name in {f"civ5_agent_console.mcp_server.{sub}" for sub in _CLI_ALLOWED_LOCAL}
+
+
+def _is_allowed_oracle_cli_import(module_name: str, *, is_relative: bool = False) -> bool:
+    """校验 `_oracle_cli.py` 导入白名单（仅 stdlib、`schemas` 与 `.config/.errors/.normalizer/.sqlite_ipc`）。"""
+    if is_relative:
+        return module_name in _ORACLE_CLI_ALLOWED_LOCAL
+    root = module_name.split(".")[0]
+    if root in _COMMON_FORBIDDEN_ROOTS or root == "mcp":
+        return False
+    if root in sys.stdlib_module_names:
+        return True
+    if _is_schemas_module(module_name):
+        return True
+    return module_name in {f"civ5_agent_console.mcp_server.{sub}" for sub in _ORACLE_CLI_ALLOWED_LOCAL}
 
 
 def _is_allowed_main_import(module_name: str, *, is_relative: bool = False) -> bool:
@@ -205,11 +302,19 @@ def _audit_m2s6_ast() -> list[str]:
     """静态审计 `server.py`、`cli.py`、`__main__.py` 与 `mcp_server/__init__.py`。"""
     violations: list[str] = []
 
-    targets: tuple[tuple[Path, str, Callable[..., bool], bool], ...] = (
+    targets: list[tuple[Path, str, Callable[..., bool], bool]] = [
         (SERVER_FILE, "server.py", _is_allowed_server_import, True),
         (CLI_FILE, "cli.py", _is_allowed_cli_import, False),
+        (ORACLE_CLI_FILE, "_oracle_cli.py", _is_allowed_oracle_cli_import, True),
         (MAIN_FILE, "__main__.py", _is_allowed_main_import, True),
-    )
+    ]
+    for p in sorted(MCP_SERVER_DIR.glob("_tools_v2_*.py")):
+        targets.append((p, p.name, _is_allowed_server_import, True))
+    for p in sorted(MCP_SERVER_DIR.glob("_runtime_v2_*.py")):
+        targets.append((p, p.name, _is_allowed_runtime_domain_import, True))
+    for p in sorted(MCP_SERVER_DIR.glob("_mock_v2_*.py")):
+        targets.append((p, p.name, _is_allowed_mock_domain_import, True))
+
     for file_path, label, checker, forbid_stdout in targets:
         if not file_path.is_file():
             violations.append(f"缺少目标源文件: {file_path}")
@@ -222,6 +327,27 @@ def _audit_m2s6_ast() -> list[str]:
                     forbid_stdout=forbid_stdout,
                 )
             )
+            # 防作弊红线：server.py 与 _tools_v2_*.py 永久禁止引用 Oracle 通道
+            if label == "server.py" or label.startswith("_tools_v2_"):
+                src_text = file_path.read_text(encoding="utf-8")
+                for forbidden_tok in _ORACLE_FORBIDDEN_TOKENS:
+                    if forbidden_tok in src_text:
+                        violations.append(f"{label} 违反防作弊红线：禁止出现 {forbidden_tok!r}")
+
+    # 防作弊红线补强：runtime.py 与 _runtime_v2_*.py AST 级禁止引用 Oracle RPC 或 _oracle_cli
+    for rt_path in [MCP_SERVER_DIR / "runtime.py", *sorted(MCP_SERVER_DIR.glob("_runtime_v2_*.py"))]:
+        if rt_path.is_file():
+            rt_tree = ast.parse(rt_path.read_text(encoding="utf-8"), filename=str(rt_path))
+            for node in ast.walk(rt_tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    if node.value in _ORACLE_FORBIDDEN_TOKENS:
+                        violations.append(
+                            f"{rt_path.name}:{node.lineno} 违反防作弊红线：禁止硬编码 {node.value!r}"
+                        )
+                elif isinstance(node, ast.Name) and node.id in _ORACLE_FORBIDDEN_TOKENS:
+                    violations.append(
+                        f"{rt_path.name}:{node.lineno} 违反防作弊红线：禁止引用 {node.id!r}"
+                    )
 
     if MCP_INIT_FILE.is_file():
         init_tree = ast.parse(MCP_INIT_FILE.read_text(encoding="utf-8"), filename=str(MCP_INIT_FILE))
@@ -342,15 +468,20 @@ def _run_stage2_m2s6_audit() -> tuple[int, int]:
         mcp_server = create_civ5_mcp_server(runtime)
         tools = asyncio.run(mcp_server.list_tools())
         actual_names = {tool.name for tool in tools}
-        contract_ok = len(tools) == 18 and actual_names == EXPECTED_18_TOOL_NAMES
-        detail = (
-            "18/18 精确匹配"
-            if contract_ok
-            else f"count={len(tools)}, missing={sorted(EXPECTED_18_TOOL_NAMES - actual_names)}, extra={sorted(actual_names - EXPECTED_18_TOOL_NAMES)}"
+        expected_count = len(EXPECTED_TOOL_NAMES)
+        contract_ok = (
+            len(tools) == expected_count
+            and actual_names == EXPECTED_TOOL_NAMES
+            and "get_oracle_eval_snapshot" not in actual_names
         )
-        _record("S6-02 18 个标准 MCP Tools 契约核验", contract_ok, detail)
+        detail = (
+            f"{expected_count}/{expected_count} 精确匹配且零 Oracle 暴露"
+            if contract_ok
+            else f"count={len(tools)}, missing={sorted(EXPECTED_TOOL_NAMES - actual_names)}, extra={sorted(actual_names - EXPECTED_TOOL_NAMES)}"
+        )
+        _record(f"S6-02 {expected_count} 个标准 MCP Tools 契约核验", contract_ok, detail)
     except Exception as exc:
-        _record("S6-02 18 个标准 MCP Tools 契约核验", False, str(exc))
+        _record("S6-02 标准 MCP Tools 契约核验", False, str(exc))
 
     return passed, failed
 

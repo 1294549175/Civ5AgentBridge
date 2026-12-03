@@ -30,6 +30,7 @@ from .errors import ConfigValidationError
 
 DEFAULT_LIVE_DB_FILENAME = "Civ5AgentBridge-1.db"
 DEFAULT_MOCK_SNAPSHOT_FILENAME = "default_turn45_ambush.json"
+DEFAULT_ORACLE_AUDIT_LOG_FILENAME = "oracle_audit.jsonl"
 CIV5_USER_DIR_NAME = "Sid Meier's Civilization 5"
 
 _BOOL_TRUE_LITERALS = frozenset({"1", "true", "yes", "on"})
@@ -61,6 +62,10 @@ _CLI_ALIAS_TO_CANONICAL: dict[str, str] = {
     "host": "host",
     "port": "port",
     "log_level": "log_level",
+    "oracle_audit_log_path": "oracle_audit_log_path",
+    "oracle_audit_log": "oracle_audit_log_path",
+    "diplo_prompt_poll_interval_sec": "diplo_prompt_poll_interval_sec",
+    "explored_map_max_page_size": "explored_map_max_page_size",
 }
 
 _CANONICAL_TO_ALIASES: dict[str, tuple[str, ...]] = {
@@ -69,6 +74,7 @@ _CANONICAL_TO_ALIASES: dict[str, tuple[str, ...]] = {
     "confirm_token_ttl_sec": ("confirm_ttl", "confirm_token_ttl_sec"),
     "rpc_timeout_sec": ("rpc_timeout", "rpc_timeout_sec"),
     "rpc_poll_interval_sec": ("rpc_poll_interval", "rpc_poll_interval_sec"),
+    "oracle_audit_log_path": ("oracle_audit_log", "oracle_audit_log_path"),
 }
 
 
@@ -129,6 +135,16 @@ def resolve_default_mock_snapshot_path(snapshots_dir: Path | None = None) -> Pat
     """
     base_dir = snapshots_dir if snapshots_dir is not None else resolve_default_snapshots_dir()
     return base_dir / DEFAULT_MOCK_SNAPSHOT_FILENAME
+
+
+def resolve_default_oracle_audit_log_path() -> Path:
+    """返回 Oracle 独立 CLI 强制持久化审计日志的默认路径（`<repo_root>/data/runtime/oracle_audit.jsonl`）。
+
+    为什么要这样做：
+        将 Oracle 后台评判通道的审计日志默认落盘到 `.gitignore` 已覆盖的运行时目录，
+        杜绝硬编码用户名路径，供后续 `civ5-mcp oracle-snapshot` CLI 强制审计留痕使用。
+    """
+    return resolve_repo_root() / "data" / "runtime" / DEFAULT_ORACLE_AUDIT_LOG_FILENAME
 
 
 def _parse_bool(raw: Any, *, field_name: str, source: str) -> bool:
@@ -294,6 +310,9 @@ class McpServerConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 8765
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "WARNING"
+    oracle_audit_log_path: Path = Field(default_factory=resolve_default_oracle_audit_log_path)
+    diplo_prompt_poll_interval_sec: float = 0.5
+    explored_map_max_page_size: int = 400
 
     @model_validator(mode="before")
     @classmethod
@@ -312,7 +331,13 @@ class McpServerConfig(BaseModel):
                 updated["mock_snapshot_path"] = resolve_default_mock_snapshot_path(Path(raw_dir.strip()))
         return updated
 
-    @field_validator("live_db_path", "mock_snapshot_path", "snapshots_dir", mode="before")
+    @field_validator(
+        "live_db_path",
+        "mock_snapshot_path",
+        "snapshots_dir",
+        "oracle_audit_log_path",
+        mode="before",
+    )
     @classmethod
     def _validate_path_fields(cls, v: Any) -> Path:
         if isinstance(v, Path):
@@ -412,6 +437,22 @@ class McpServerConfig(BaseModel):
         val = cls._coerce_strict_int(v, "port")
         if not (1 <= val <= 65535):
             raise ValueError("port 必须位于 [1, 65535] 区间内")
+        return val
+
+    @field_validator("diplo_prompt_poll_interval_sec", mode="before")
+    @classmethod
+    def _clamp_diplo_prompt_poll_interval(cls, v: Any) -> float:
+        """校验并静默钳制 AI 外交弹窗轮询节流周期至 `[0.1, 5.0]` 秒。"""
+        val = cls._coerce_finite_float(v, "diplo_prompt_poll_interval_sec")
+        return min(5.0, max(0.1, val))
+
+    @field_validator("explored_map_max_page_size", mode="before")
+    @classmethod
+    def _validate_explored_map_max_page_size(cls, v: Any) -> int:
+        """校验全图分页单页上限位于 `[1, 800]` 区间内（对齐 M1 `MAX_MAP_PAGE_SIZE = 800`）。"""
+        val = cls._coerce_strict_int(v, "explored_map_max_page_size")
+        if not (1 <= val <= 800):
+            raise ValueError("explored_map_max_page_size 必须位于 [1, 800] 区间内")
         return val
 
     @staticmethod
@@ -640,6 +681,29 @@ class McpServerConfig(BaseModel):
             allowed=_LOG_LEVELS,
             upper=True,
         )
+        resolved["oracle_audit_log_path"] = cls._resolve_path_field(
+            cli_canonical,
+            env_map,
+            field_name="oracle_audit_log_path",
+            env_name="CIV5_MCP_ORACLE_AUDIT_LOG_PATH",
+            default_factory=resolve_default_oracle_audit_log_path,
+        )
+        resolved["diplo_prompt_poll_interval_sec"] = cls._resolve_typed_field(
+            cli_canonical,
+            env_map,
+            field_name="diplo_prompt_poll_interval_sec",
+            env_name="CIV5_MCP_DIPLO_PROMPT_POLL_INTERVAL_SEC",
+            default=0.5,
+            parser=_parse_float,
+        )
+        resolved["explored_map_max_page_size"] = cls._resolve_typed_field(
+            cli_canonical,
+            env_map,
+            field_name="explored_map_max_page_size",
+            env_name="CIV5_MCP_EXPLORED_MAP_MAX_PAGE_SIZE",
+            default=400,
+            parser=_parse_int,
+        )
 
         try:
             return cls(**resolved)
@@ -765,6 +829,7 @@ __all__: list[str] = [
     "McpServerConfig",
     "resolve_default_live_db_path",
     "resolve_default_mock_snapshot_path",
+    "resolve_default_oracle_audit_log_path",
     "resolve_default_snapshots_dir",
     "resolve_repo_root",
 ]

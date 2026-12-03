@@ -1,11 +1,14 @@
 """Civ5 MCP Server 写安全守卫（`civ5_agent_console.mcp_server.safety_guard`）。
 
 模块职责：
-    实现 M2S4B 写安全双层护栏 `WriteSafetyGuard`：
-    1. 一级只读守卫（`--read-only`）：同步拦截全部 8 类写工具并返回 `ReadOnlyBlockedDTO`；
-    2. 二级高危二次确认守卫（`DECLARE_WAR`、`CITY_PURCHASE`、`END_TURN`）：
+    实现写安全双层护栏 `WriteSafetyGuard`（覆盖 V1 3 类与 M2-V2 5 类共 8 类高危风险分类）：
+    1. 一级只读守卫（`--read-only`）：同步拦截全部写工具并返回 `ReadOnlyBlockedDTO`；
+    2. 二级高危二次确认守卫（`DECLARE_WAR`、`CITY_PURCHASE`、`END_TURN`、
+       `UNIT_MISSION_HIGH_RISK`、`CITY_DESTRUCTIVE`、`IDEOLOGY_REVOLUTION`、
+       `DIPLOMACY_HIGH_RISK`、`ESPIONAGE_COUP`）：
        基于 `asyncio.Lock` 提供 `confirm_token` 签发、参数 SHA-256 指纹绑定
-       （含 `runtime_mode` 防跨模式重放）、TTL 过期淘汰、池上限淘汰与单次原子核销。
+       （含 `runtime_mode` 防跨模式重放）、TTL 过期淘汰、池上限淘汰与单次原子核销，
+       天然兼容人在环（Human-in-the-Loop）审批干涉与无人值守（Unattended）AI 自主两步确认。
 
 依赖边界与关联红线（M2-R01 / M2-R05 / M2-R06）：
     - 仅允许依赖 Python 标准库、`civ5_agent_console.schemas` 及同包 `.config`、`.errors`；

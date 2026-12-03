@@ -134,7 +134,7 @@ def _is_allowed_runtime_import(module_name: str, *, is_relative: bool = False) -
         "safety_guard",
     }
     if is_relative:
-        return module_name in allowed_submodules
+        return module_name in allowed_submodules or module_name.startswith("_runtime_v2_")
 
     root = module_name.split(".")[0]
     if root in COMMON_FORBIDDEN_ROOTS:
@@ -142,6 +142,8 @@ def _is_allowed_runtime_import(module_name: str, *, is_relative: bool = False) -
     if root in sys.stdlib_module_names:
         return True
     if _is_schemas_module(module_name):
+        return True
+    if module_name.startswith("civ5_agent_console.mcp_server._runtime_v2_"):
         return True
     return module_name in {f"civ5_agent_console.mcp_server.{name}" for name in allowed_submodules}
 

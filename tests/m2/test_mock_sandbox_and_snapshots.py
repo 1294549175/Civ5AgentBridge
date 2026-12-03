@@ -465,7 +465,9 @@ def test_mock_sandbox_ast_compliance_and_package_isolation() -> None:
             mod = node.module or ""
             if node.level > 0:
                 assert node.level == 1
-                assert mod in {"errors", "snapshot_store"}, f"禁止相对导入 {mod!r}"
+                assert mod in {"errors", "snapshot_store"} or mod.startswith("_mock_v2_"), (
+                    f"禁止相对导入 {mod!r}"
+                )
             else:
                 root = mod.split(".")[0]
                 assert root not in _FORBIDDEN_IMPORTS, f"禁止从 {mod} 导入"

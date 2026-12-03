@@ -19,6 +19,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from .common import Civ5BaseDTO, RuntimeMode
+from .diplomacy import PendingDiploPromptDTO
 from .game_state import (
     CityDetailDTO,
     EconomyDTO,
@@ -93,24 +94,32 @@ class SwitchModeResultDTO(Civ5BaseDTO):
 
 
 class NextTurnSyncResultDTO(Civ5BaseDTO):
-    """MCP 工具 `wait_for_next_turn` 跨回合同步完成后的返回载荷。"""
+    """MCP 工具 `wait_for_next_turn` 跨回合同步或 AI 外交弹窗唤醒后的返回载荷。
+
+    说明：
+        - 正常跨回合同步完成时：`synced=True`、`interrupted_by_diplo_prompt=False`、`overview` 非空；
+        - AI 回合主动弹出领袖外交界面唤醒时：`synced=False`、`interrupted_by_diplo_prompt=True`、
+          `pending_diplo_prompt` 携带挂起弹窗详情、`overview` 允许为 `None`。
+    """
 
     synced: bool = True
     runtime_mode: RuntimeMode
     turn_seq: int = Field(default=0, ge=0)
     waited_ms: int = Field(default=0, ge=0)
-    overview: TurnOverviewDTO
+    overview: TurnOverviewDTO | None = None
+    interrupted_by_diplo_prompt: bool = False
+    pending_diplo_prompt: PendingDiploPromptDTO | dict[str, Any] | None = None
 
 
 class SnapshotV2Document(Civ5BaseDTO):
-    """`civ5_snapshot_v2` 离线全量深度快照文档契约。
+    """`civ5_snapshot_v2` / `civ5_snapshot_v3` 离线全量深度快照文档契约。
 
-    契约来源：《模块2设计说明.md》§5.2 & 《模块2内部接口设计.md》§2.3：
-        兼容 EXP-05 战场真值字段（`initial_overview`、`map_tiles`、`hidden_fog_enemies`）
-        与模块 2 扩展内政/科研/政策/晋升/单兵上下文深度段。
+    契约来源：《模块2设计说明.md》§5.2、《模块2内部接口设计.md》§2.3 与 M2-V2 总纲 §3.2：
+        兼容 EXP-05 战场真值字段（`initial_overview`、`map_tiles`、`hidden_fog_enemies`）、
+        模块 2 V1 扩展内政/科研/政策/晋升/单兵上下文深度段，以及 V2 可选领域断点 `v2_extensions`。
     """
 
-    schema_version: Literal["civ5_snapshot_v2"] = "civ5_snapshot_v2"
+    schema_version: Literal["civ5_snapshot_v2", "civ5_snapshot_v3"] = "civ5_snapshot_v2"
     scenario_id: str = ""
     description: str = ""
     recorded_from_mode: RuntimeMode = "MOCK"
@@ -128,6 +137,7 @@ class SnapshotV2Document(Civ5BaseDTO):
     end_turn_status: EndTurnStatusDTO | None = None
     unit_contexts: dict[int, UnitTacticalContextDTO] = Field(default_factory=dict)
     war_teams: list[int] = Field(default_factory=list)
+    v2_extensions: dict[str, Any] = Field(default_factory=dict)
 
 
 __all__ = [

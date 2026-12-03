@@ -10,11 +10,13 @@
     3. `snapshot`：强制以 `LIVE` 模式直连运行中的游戏，采集并原子保存
        `civ5_snapshot_v2` 离线快照并输出落盘绝对路径；
     4. `diag-chunk`：构造含简体中文、繁体中文与 4 字节 UTF-8 表情的目标字节规模载荷，
-       调用 `test_large_payload` 与双通道 `audit_payload` 验证分片完整性及 RTT。
+       调用 `test_large_payload` 与双通道 `audit_payload` 验证分片完整性及 RTT；
+    5. `oracle-snapshot`：仅限独立评判/训练 CLI 调用的超人类后台评判通道（永久禁止注册
+       于 MCP Server），强制执行 Fail-Closed 审计日志落盘（`oracle_audit.jsonl`）。
 
 依赖边界与关联红线（M2-R01 / M2-R06）：
     - 仅允许依赖 Python 标准库、`civ5_agent_console.schemas` 及同包 `.config`、
-      `.errors`、`.sqlite_ipc`、`.runtime`、`.server`；
+      `.errors`、`.sqlite_ipc`、`.runtime`、`.server`、`._oracle_cli`；
     - 严禁导入 `.mock_sandbox`、`.normalizer`、`.snapshot_store`、`.safety_guard`、
       `sqlite3`、`mcp`、`httpx`、`anyio`；
     - 全文件严禁调用 `print()`；`serve` 路径下严禁向 `sys.stdout` 写入任何字节或
@@ -29,12 +31,14 @@ import asyncio
 from collections.abc import Sequence
 import json
 import logging
+from pathlib import Path
 import sys
 import time
 from typing import Any
 
-from civ5_agent_console.schemas import BridgeStatusDTO
+from civ5_agent_console.schemas import BridgeStatusDTO, OracleAuditRecordDTO, OracleEvalSnapshotDTO
 
+from ._oracle_cli import fetch_oracle_eval_snapshot_audited
 from .config import McpServerConfig
 from .errors import Civ5McpError, ConfigValidationError
 from .runtime import Civ5BridgeRuntime
@@ -45,7 +49,7 @@ EXIT_OK: int = 0
 EXIT_RUNTIME_ERROR: int = 1
 EXIT_USAGE_ERROR: int = 2
 
-SUBCOMMANDS: frozenset[str] = frozenset({"serve", "status", "snapshot", "diag-chunk"})
+SUBCOMMANDS: frozenset[str] = frozenset({"serve", "status", "snapshot", "diag-chunk", "oracle-snapshot"})
 MAX_DIAG_CHUNK_BYTES: int = 524288
 
 _DIAG_SEED_TEXT: str = "Civ5分片壓測🛡️🏹⚔️简体繁體|"
@@ -227,6 +231,63 @@ def _build_parser() -> argparse.ArgumentParser:
     diag_parser.add_argument("--rpc-timeout", type=float, default=None, help="单次 RPC 超时秒数")
     diag_parser.add_argument("--json", action="store_true", dest="as_json", help="以纯 JSON 格式输出结果")
     diag_parser.add_argument(
+        "--log-level",
+        choices=("DEBUG", "INFO", "WARNING", "ERROR"),
+        default=None,
+        help="日志级别（输出至 stderr）",
+    )
+
+    # 5. oracle-snapshot 子命令（独立隔离超人类后台评判通道，永久禁止注册为 MCP Tool）
+    oracle_parser = subparsers.add_parser(
+        "oracle-snapshot",
+        help="直连实机 LIVE 数据库采集超人类后台评判快照（仅限 CLI，强制持久化审计留痕）",
+    )
+    oracle_parser.add_argument("--live-db", default=None, help="实机 SQLite 数据库路径")
+    oracle_parser.add_argument("--output", default=None, help="可选快照 JSON 原子落盘输出路径")
+    oracle_parser.add_argument(
+        "--audit-log",
+        default=None,
+        help="强制持久化审计日志路径（默认 data/runtime/oracle_audit.jsonl）",
+    )
+    oracle_parser.add_argument(
+        "--include-map-summary",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="是否包含全图无迷雾宏观摘要（默认启用，可用 --no-include-map-summary 关闭）",
+    )
+    oracle_parser.add_argument(
+        "--include-cities",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="是否包含各主要文明无迷雾城市明细（默认启用，可用 --no-include-cities 关闭）",
+    )
+    oracle_parser.add_argument(
+        "--include-units",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="是否包含各主要文明无迷雾单位明细（默认启用，可用 --no-include-units 关闭）",
+    )
+    oracle_parser.add_argument(
+        "--include-minor-civs",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="是否包含全部存活城邦真值（默认启用，可用 --no-include-minor-civs 关闭）",
+    )
+    oracle_parser.add_argument(
+        "--include-diplomacy-matrix",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="是否包含各非参考文明对参考玩家的真实外交态度（默认启用，可用 --no-include-diplomacy-matrix 关闭）",
+    )
+    oracle_parser.add_argument(
+        "--max-units-per-player",
+        type=int,
+        default=None,
+        help="单文明最多导出的单位数量（正整数 >= 1；M1 侧默认 100、硬上限 300）",
+    )
+    oracle_parser.add_argument("--rpc-timeout", type=float, default=None, help="单次 RPC 超时秒数")
+    oracle_parser.add_argument("--json", action="store_true", dest="as_json", help="以纯 JSON 格式输出结果")
+    oracle_parser.add_argument(
         "--log-level",
         choices=("DEBUG", "INFO", "WARNING", "ERROR"),
         default=None,
@@ -570,6 +631,100 @@ def _cmd_diag_chunk(args: argparse.Namespace) -> int:
     return EXIT_OK if not failures else EXIT_RUNTIME_ERROR
 
 
+def _format_oracle_summary(
+    snapshot: OracleEvalSnapshotDTO,
+    audit: OracleAuditRecordDTO,
+    audit_log_path: Path,
+) -> str:
+    """将 Oracle 评判快照与审计记录格式化为面向运维/评测人员的中文可读摘要。"""
+    gs = snapshot.game_state
+    ef = snapshot.eval_features
+    lines = [
+        f"Oracle 评判快照采集成功 (turn={snapshot.turn}/{snapshot.max_turns}, active_player={snapshot.active_player_id})",
+        f"对局终态: state={gs.state_name}, is_game_over={gs.is_game_over}, winner_team_id={gs.winner_team_id}, victory={gs.victory_type_name or '-'}",
+        f"存活主要文明: {ef.alive_major_count}（参考文明得分={ef.active_score}, 排名=#{ef.active_score_rank}, 军力排名=#{ef.military_rank}, 科研排名=#{ef.science_rank}）",
+        f"耗时: {audit.latency_ms:.2f} ms",
+        f"审计日志: {audit_log_path}",
+    ]
+    if audit.output_path:
+        lines.append(f"快照输出: {audit.output_path}")
+    return "\n".join(lines)
+
+
+def _cmd_oracle_snapshot(args: argparse.Namespace) -> int:
+    """执行 `oracle-snapshot` 子命令：直连实机采集超人类评判快照并强制审计留痕。"""
+    _configure_utf8_stream(sys.stdout)
+    overrides = _collect_overrides(
+        (
+            ("runtime_mode", "LIVE"),
+            ("live_db_path", args.live_db),
+            ("oracle_audit_log_path", args.audit_log),
+            ("rpc_timeout_sec", args.rpc_timeout),
+            ("log_level", args.log_level),
+        )
+    )
+    try:
+        config = McpServerConfig.from_env_and_args(cli_overrides=overrides)
+        _configure_logging(config.log_level)
+        client = AsyncSqliteIpcClient.from_config(config)
+        output_path = Path(args.output) if args.output is not None else None
+        snapshot, audit_record = asyncio.run(
+            fetch_oracle_eval_snapshot_audited(
+                client,
+                audit_log_path=config.oracle_audit_log_path,
+                output_path=output_path,
+                include_map_summary=bool(args.include_map_summary),
+                include_cities=bool(args.include_cities),
+                include_units=bool(args.include_units),
+                include_minor_civs=bool(args.include_minor_civs),
+                include_diplomacy_matrix=bool(args.include_diplomacy_matrix),
+                max_units_per_player=args.max_units_per_player,
+                timeout_sec=config.rpc_timeout_sec,
+            )
+        )
+    except ConfigValidationError as exc:
+        if args.as_json:
+            _write_stdout_line(
+                json.dumps(
+                    {"ok": False, "error": exc.to_tool_error_dto("oracle-snapshot").model_dump(mode="json")},
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        else:
+            _write_stderr_line(f"[CONFIG_INVALID] {exc.message}")
+        return EXIT_USAGE_ERROR
+    except Civ5McpError as exc:
+        if args.as_json:
+            _write_stdout_line(
+                json.dumps(
+                    {"ok": False, "error": exc.to_tool_error_dto("oracle-snapshot").model_dump(mode="json")},
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        else:
+            _write_stderr_line(f"[{exc.code}] {exc.message}")
+        return EXIT_RUNTIME_ERROR
+
+    if args.as_json:
+        _write_stdout_line(
+            json.dumps(
+                {
+                    "ok": True,
+                    "snapshot": snapshot.model_dump(mode="json"),
+                    "audit": audit_record.model_dump(mode="json"),
+                    "audit_log_path": str(config.oracle_audit_log_path.resolve()),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        _write_stdout_line(_format_oracle_summary(snapshot, audit_record, config.oracle_audit_log_path.resolve()))
+    return EXIT_OK
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Civ5 MCP Server CLI 主入口函数（返回标准退出码 0 / 1 / 2）。"""
     _configure_utf8_stream(sys.stderr)
@@ -593,6 +748,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_snapshot(args)
     if command == "diag-chunk":
         return _cmd_diag_chunk(args)
+    if command == "oracle-snapshot":
+        return _cmd_oracle_snapshot(args)
 
     _write_stderr_line(f"未知子命令: {command!r}")
     return EXIT_USAGE_ERROR

@@ -36,47 +36,138 @@ from civ5_agent_console.schemas import (
     AdoptPolicyResultDTO,
     BuiltBuildingDTO,
     CandidateActionDTO,
+    ChooseArchaeologyResultDTO,
+    ChooseGreatPersonResultDTO,
+    ChooseIdeologyResultDTO,
     CityAttackResultDTO,
     CityBasicInfoDTO,
+    CityCaptureDecisionLiteral,
+    CityCitizenOperationLiteral,
+    CityCitizensDTO,
     CityDetailDTO,
     CityDetailYieldsDTO,
+    CityProductionOptionsDTO,
+    CityQueueBuildingOperationLiteral,
     CityRangedTargetDTO,
+    CityStateActionResultDTO,
+    CityStatesOverviewDTO,
+    CityStatusActionLiteral,
     CitySummaryDTO,
+    CultureTourismOverviewDTO,
     DeltaObservationDTO,
+    DiplomacyActionResultDTO,
+    DiplomacyOverviewDTO,
     EarnedPromotionDTO,
     EconomyDTO,
     EndTurnResultDTO,
     EndTurnStatusDTO,
     EnemyCityDTO,
     EnemyUnitDTO,
+    EspionageOverviewDTO,
+    ExploredMapDTO,
+    FoundOrEnhanceReligionResultDTO,
+    FoundPantheonResultDTO,
+    GameMetadataDTO,
+    GreatPersonSourceLiteral,
     HeartbeatDTO,
+    IdeologyAndSpecialChoicesDTO,
     ItemCategoryLiteral,
+    ManageCityCitizensResultDTO,
+    ManageCityQueueBuildingResultDTO,
+    ManageCityStatusResultDTO,
+    ManageEspionageResultDTO,
+    ManageGreatWorksResultDTO,
+    ManageTradeUnitResultDTO,
     NextTurnSyncResultDTO,
+    NotificationsDTO,
     OrderCategoryLiteral,
+    PendingCityCaptureDTO,
+    PendingDiploPromptDTO,
     PolicyOptionsDTO,
     PolicyTargetCategoryLiteral,
     ProductionStateDTO,
     PromoteUnitResultDTO,
+    ProposeDealResultDTO,
     PurchasableBuildingDTO,
     PurchasablePlotDTO,
     PurchasableUnitDTO,
     PurchaseItemResultDTO,
     PurchasePlotResultDTO,
+    ReligionActionModeLiteral,
+    ReligionOverviewDTO,
     ResearchOptionsDTO,
+    ResolveCityCaptureResultDTO,
+    RespondDiploPromptResultDTO,
+    SetFaithPurchasePrefResultDTO,
     SetProductionResultDTO,
     SetResearchResultDTO,
     SnapshotV2Document,
     TargetCityAfterDTO,
+    TechTreeDTO,
     TileDTO,
+    TradeRoutesOverviewDTO,
     TurnOverviewDTO,
     UnitDomainLiteral,
+    UnitMissionCategoryLiteral,
+    UnitMissionResultDTO,
     UnitPromotionsDTO,
     UnitSummaryDTO,
     UnitTacticalContextDTO,
+    VictoryDemographicsDTO,
     VisibilitySummaryDTO,
+    WorldCongressActionResultDTO,
+    WorldCongressOverviewDTO,
     YieldTypeLiteral,
 )
 
+from ._mock_v2_city import (
+    mock_get_city_citizens,
+    mock_get_city_production_options,
+    mock_get_pending_city_capture,
+    mock_manage_city_citizens,
+    mock_manage_city_queue_and_buildings,
+    mock_manage_city_status,
+    mock_resolve_city_capture,
+)
+from ._mock_v2_diplo import (
+    execute_city_state_action as mock_execute_city_state_action,
+    execute_diplomacy_action as mock_execute_diplomacy_action,
+    get_city_states_overview as mock_get_city_states_overview,
+    get_diplomacy_overview as mock_get_diplomacy_overview,
+    get_pending_diplo_prompt as mock_get_pending_diplo_prompt,
+    propose_or_execute_deal as mock_propose_or_execute_deal,
+    respond_to_diplo_prompt as mock_respond_to_diplo_prompt,
+)
+from ._mock_v2_domestic import (
+    get_pending_domestic_blocking,
+    mock_choose_archaeology_action,
+    mock_choose_free_great_person,
+    mock_choose_ideology,
+    mock_found_or_enhance_religion,
+    mock_found_pantheon,
+    mock_get_ideology_and_special_choices,
+    mock_get_religion_overview,
+    mock_set_faith_purchase_preference,
+)
+from ._mock_v2_world_sys import (
+    get_pending_world_systems_blocking,
+    mock_execute_world_congress_action,
+    mock_get_culture_and_tourism_overview,
+    mock_get_espionage_overview,
+    mock_get_trade_routes_overview,
+    mock_get_victory_and_demographics,
+    mock_get_world_congress_overview,
+    mock_manage_espionage,
+    mock_manage_great_works,
+    mock_manage_trade_unit,
+)
+from ._mock_v2_world_unit import (
+    mock_execute_unit_mission,
+    mock_get_explored_map,
+    mock_get_game_metadata,
+    mock_get_notifications,
+    mock_get_tech_tree,
+)
 from .errors import LuaRpcError
 from .snapshot_store import SnapshotStore
 
@@ -202,6 +293,7 @@ class OfflineCiv5Sandbox:
         self._description: str = doc.description
         self._sight_radius: int = doc.sight_radius
         self._prev_handoff: dict[str, Any] | None = copy.deepcopy(doc.prev_handoff)
+        self._v2_extensions: dict[str, Any] = copy.deepcopy(doc.v2_extensions)
         self._snapshot_path: Path | None = Path(snapshot_path) if snapshot_path is not None else None
 
         self._turn_number: int = overview.turn_number
@@ -573,9 +665,76 @@ class OfflineCiv5Sandbox:
             end_turn_status=self.get_end_turn_status(),
         )
 
-    def get_empire_economy(self) -> EconomyDTO:
-        """返回当前帝国宏观经济与资源储量深拷贝（对齐 `get_empire_intel(ECONOMY)`）。"""
-        return self._economy.model_copy(deep=True)
+    def get_empire_economy(self, *, include_details: bool = False) -> EconomyDTO:
+        """返回当前帝国宏观经济与资源储量深拷贝（对齐 `get_empire_intel(ECONOMY)`）。
+
+        为什么要这样做：
+            默认 `include_details=False` 保持 V1 行为零变化；当 `include_details=True` 时，
+            若快照未预置明细则基于当前沙盘城市/单位/资源状态动态合成 `gold_breakdown` 与
+            `resource_details`（键名 100% 对齐 `CAB_Collector_Core.lua`），确保 `MOCK` 与 `LIVE` 同构。
+
+        参数：
+            include_details: 是否附带财政收支明细与完整资源账本（默认 `False`）。
+
+        返回：
+            深拷贝后的 `EconomyDTO`。
+        """
+        dto = self._economy.model_copy(deep=True)
+        if not include_details:
+            return dto
+
+        if dto.gold_breakdown is None:
+            city_gold = sum(
+                int(city.yields.get("gold", 0))
+                for city in self._our_cities.values()
+                if city.yields
+            )
+            unit_maintenance = sum(1 for unit in self._our_units.values() if unit.hp > 0)
+            building_maintenance = sum(
+                len(detail.built_buildings) for detail in self._city_details.values()
+            )
+            total_expense = unit_maintenance + building_maintenance
+            gross_gold = max(city_gold, dto.gold_per_turn + total_expense)
+            dto.gold_breakdown = {
+                "gross_gold": gross_gold,
+                "city_gold": city_gold,
+                "trade_route_gold": 0,
+                "deal_gold_per_turn": 0,
+                "city_state_gold": 0,
+                "unit_maintenance": unit_maintenance,
+                "unit_supply_cost": 0,
+                "building_maintenance": building_maintenance,
+                "improvement_maintenance": 0,
+                "total_expense": total_expense,
+            }
+
+        if dto.resource_details is None:
+            strategic_ledger = {
+                res_name: {
+                    "total": amount,
+                    "available": amount,
+                    "used": 0,
+                    "imported": 0,
+                    "exported": 0,
+                }
+                for res_name, amount in dto.strategic_resources.items()
+            }
+            luxury_ledger = {
+                res_name: {
+                    "total": amount,
+                    "available": amount,
+                    "used": 0,
+                    "imported": 0,
+                    "exported": 0,
+                }
+                for res_name, amount in dto.luxury_resources.items()
+            }
+            dto.resource_details = {
+                "strategic": strategic_ledger,
+                "luxury": luxury_ledger,
+            }
+
+        return dto
 
     def get_visibility_summary(self) -> VisibilitySummaryDTO:
         """返回当前实时可见敌军与已探索非己方城市汇总（对齐 `get_empire_intel(VISIBILITY)`）。"""
@@ -772,6 +931,32 @@ class OfflineCiv5Sandbox:
                     blocking_city_id=None,
                     notification_summary=f"{unit.name}等待指令",
                 )
+
+        domestic_blocking = get_pending_domestic_blocking(self)
+        if domestic_blocking is not None:
+            b_id, b_name, b_summary = domestic_blocking
+            return EndTurnStatusDTO(
+                is_turn_active=True,
+                can_end_turn_now=False,
+                blocking_type_id=b_id,
+                blocking_type_name=b_name,
+                blocking_unit_id=None,
+                blocking_city_id=None,
+                notification_summary=b_summary,
+            )
+
+        world_sys_blocking = get_pending_world_systems_blocking(self)
+        if world_sys_blocking is not None:
+            b_id, b_name, b_summary = world_sys_blocking
+            return EndTurnStatusDTO(
+                is_turn_active=True,
+                can_end_turn_now=False,
+                blocking_type_id=b_id,
+                blocking_type_name=b_name,
+                blocking_unit_id=None,
+                blocking_city_id=None,
+                notification_summary=b_summary,
+            )
 
         return EndTurnStatusDTO(
             is_turn_active=True,
@@ -2636,8 +2821,25 @@ class OfflineCiv5Sandbox:
             blocking_info=None,
         )
 
-    def wait_for_next_turn(self, after_turn_seq: int | None = None) -> NextTurnSyncResultDTO:
-        """同步检查回合序列号是否已推进，并立即返回最新 `TurnOverviewDTO`。"""
+    def wait_for_next_turn(
+        self,
+        after_turn_seq: int | None = None,
+        *,
+        interrupt_on_diplo_prompt: bool = True,
+    ) -> NextTurnSyncResultDTO:
+        """同步检查回合序列号是否已推进；若开启弹窗唤醒且存在挂起 AI 弹窗则立即中断返回。"""
+        if interrupt_on_diplo_prompt:
+            prompt_dto = mock_get_pending_diplo_prompt(self)
+            if prompt_dto.has_pending_prompt:
+                return NextTurnSyncResultDTO(
+                    synced=False,
+                    runtime_mode="MOCK",
+                    turn_seq=self._turn_seq,
+                    waited_ms=0,
+                    overview=None,
+                    interrupted_by_diplo_prompt=True,
+                    pending_diplo_prompt=prompt_dto,
+                )
         synced = True if after_turn_seq is None else (self._turn_seq > after_turn_seq)
         return NextTurnSyncResultDTO(
             synced=synced,
@@ -2710,7 +2912,417 @@ class OfflineCiv5Sandbox:
             else None,
             unit_contexts={},
             war_teams=sorted(self._war_teams),
+            v2_extensions=copy.deepcopy(self._v2_extensions),
         )
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPA：全图探索、元数据、通知/科技树与全量单位任务（门面薄委托）
+    # -----------------------------------------------------------------------
+
+    def get_game_metadata(self) -> GameMetadataDTO:
+        """查询对局静态与半静态元数据快照（委托 `_mock_v2_world_unit`）。"""
+        return mock_get_game_metadata(self)
+
+    def get_explored_map(
+        self,
+        *,
+        page: int = 1,
+        page_size: int = 200,
+        x1: int | None = None,
+        y1: int | None = None,
+        x2: int | None = None,
+        y2: int | None = None,
+        only_visible: bool = False,
+    ) -> ExploredMapDTO:
+        """分页/矩形窗查询已探索地图快照（委托 `_mock_v2_world_unit`，严守迷雾红线）。"""
+        return mock_get_explored_map(
+            self,
+            page=page,
+            page_size=page_size,
+            x1=x1,
+            y1=y1,
+            x2=x2,
+            y2=y2,
+            only_visible=only_visible,
+        )
+
+    def get_notifications(self) -> NotificationsDTO:
+        """查询本回合右侧事件通知流（委托 `_mock_v2_world_unit`）。"""
+        return mock_get_notifications(self)
+
+    def get_tech_tree(self) -> TechTreeDTO:
+        """查询完整科技树 DAG 快照（委托 `_mock_v2_world_unit`）。"""
+        return mock_get_tech_tree(self)
+
+    def execute_unit_mission(
+        self,
+        *,
+        unit_id: int,
+        mission_category: UnitMissionCategoryLiteral,
+        target_x: int | None = None,
+        target_y: int | None = None,
+        build_type: str | None = None,
+        allow_declare_war: bool = False,
+    ) -> UnitMissionResultDTO:
+        """执行全量 31 类单位扩展任务（委托 `_mock_v2_world_unit`）。"""
+        return mock_execute_unit_mission(
+            self,
+            unit_id=unit_id,
+            mission_category=mission_category,
+            target_x=target_x,
+            target_y=target_y,
+            build_type=build_type,
+            allow_declare_war=allow_declare_war,
+        )
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPB：完整城市治理、攻城占领弹窗与市民/专家微操（门面薄委托）
+    # -----------------------------------------------------------------------
+
+    def get_city_production_options(
+        self,
+        *,
+        city_id: int,
+        include_unavailable: bool = True,
+    ) -> CityProductionOptionsDTO:
+        """查询单座己方城市全量可生产清单与完整队列（委托 `_mock_v2_city`）。"""
+        return mock_get_city_production_options(
+            self,
+            city_id=city_id,
+            include_unavailable=include_unavailable,
+        )
+
+    def get_city_citizens(self, *, city_id: int) -> CityCitizensDTO:
+        """查询单座己方城市 3 环地块、专家槽位与伟人进度（委托 `_mock_v2_city`）。"""
+        return mock_get_city_citizens(self, city_id=city_id)
+
+    def get_pending_city_capture(self) -> PendingCityCaptureDTO:
+        """查询当前挂起攻城占领弹窗上下文与处置预测（委托 `_mock_v2_city`）。"""
+        return mock_get_pending_city_capture(self)
+
+    def resolve_city_capture(
+        self,
+        *,
+        decision: CityCaptureDecisionLiteral,
+        city_id: int | None = None,
+    ) -> ResolveCityCaptureResultDTO:
+        """处置攻城占领弹窗（委托 `_mock_v2_city`）。"""
+        return mock_resolve_city_capture(self, decision=decision, city_id=city_id)
+
+    def manage_city_status(
+        self,
+        *,
+        city_id: int,
+        action: CityStatusActionLiteral,
+    ) -> ManageCityStatusResultDTO:
+        """变更既有己方城市状态（委托 `_mock_v2_city`）。"""
+        return mock_manage_city_status(self, city_id=city_id, action=action)
+
+    def manage_city_citizens(
+        self,
+        *,
+        city_id: int,
+        operation: CityCitizenOperationLiteral,
+        plot_index: int | None = None,
+        x: int | None = None,
+        y: int | None = None,
+        building: str | int | None = None,
+        focus_type: str | int | None = None,
+        avoid_growth: bool | None = None,
+        enabled: bool | None = None,
+    ) -> ManageCityCitizensResultDTO:
+        """执行 8 类市民与专家微操（委托 `_mock_v2_city`）。"""
+        return mock_manage_city_citizens(
+            self,
+            city_id=city_id,
+            operation=operation,
+            plot_index=plot_index,
+            x=x,
+            y=y,
+            building=building,
+            focus_type=focus_type,
+            avoid_growth=avoid_growth,
+            enabled=enabled,
+        )
+
+    def manage_city_queue_and_buildings(
+        self,
+        *,
+        city_id: int,
+        operation: CityQueueBuildingOperationLiteral,
+        queue_index: int | None = None,
+        building: str | int | None = None,
+    ) -> ManageCityQueueBuildingResultDTO:
+        """编辑城市生产队列或出售建筑（委托 `_mock_v2_city`）。"""
+        return mock_manage_city_queue_and_buildings(
+            self,
+            city_id=city_id,
+            operation=operation,
+            queue_index=queue_index,
+            building=building,
+        )
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPC：宗教全系统、意识形态与非议会类硬阻塞闭环（委托 `_mock_v2_domestic`）
+    # -----------------------------------------------------------------------
+
+    def get_religion_overview(self) -> ReligionOverviewDTO:
+        """查询完整宗教态势、信仰分项、自动购买偏好、全球宗教与 5 类信条池（委托 `_mock_v2_domestic`）。"""
+        return mock_get_religion_overview(self)
+
+    def get_ideology_and_special_choices(self) -> IdeologyAndSpecialChoicesDTO:
+        """查询意识形态首立/革命预测、三类伟人候选项与挂起考古抉择（委托 `_mock_v2_domestic`）。"""
+        return mock_get_ideology_and_special_choices(self)
+
+    def found_pantheon(self, *, belief: str | int) -> FoundPantheonResultDTO:
+        """创立万神殿并自动解除对应阻塞（委托 `_mock_v2_domestic`）。"""
+        return mock_found_pantheon(self, belief=belief)
+
+    def found_or_enhance_religion(
+        self,
+        *,
+        mode: ReligionActionModeLiteral,
+        religion: str | int | None = None,
+        custom_name: str | None = None,
+        pantheon_belief: str | int | None = None,
+        founder_belief: str | int | None = None,
+        follower_belief: str | int | None = None,
+        bonus_belief: str | int | None = None,
+        enhancer_belief: str | int | None = None,
+        reformation_belief: str | int | None = None,
+        city_x: int | None = None,
+        city_y: int | None = None,
+    ) -> FoundOrEnhanceReligionResultDTO:
+        """执行创立宗教 / 强化宗教 / 添加改革信条（委托 `_mock_v2_domestic`）。"""
+        return mock_found_or_enhance_religion(
+            self,
+            mode=mode,
+            religion=religion,
+            custom_name=custom_name,
+            pantheon_belief=pantheon_belief,
+            founder_belief=founder_belief,
+            follower_belief=follower_belief,
+            bonus_belief=bonus_belief,
+            enhancer_belief=enhancer_belief,
+            reformation_belief=reformation_belief,
+            city_x=city_x,
+            city_y=city_y,
+        )
+
+    def set_faith_purchase_preference(
+        self,
+        *,
+        purchase_type: str,
+        item: str | int | None = None,
+    ) -> SetFaithPurchasePrefResultDTO:
+        """设置自动信仰购买偏好（委托 `_mock_v2_domestic`）。"""
+        return mock_set_faith_purchase_preference(
+            self,
+            purchase_type=purchase_type,
+            item=item,
+        )
+
+    def choose_ideology(
+        self,
+        *,
+        ideology: str | int | None = None,
+        is_revolution: bool = False,
+    ) -> ChooseIdeologyResultDTO:
+        """首次选择意识形态或在高不满度下革命切换意识形态（委托 `_mock_v2_domestic`）。"""
+        return mock_choose_ideology(
+            self,
+            ideology=ideology,
+            is_revolution=is_revolution,
+        )
+
+    def choose_free_great_person(
+        self,
+        *,
+        unit_type: str | int,
+        source_kind: GreatPersonSourceLiteral | None = None,
+    ) -> ChooseGreatPersonResultDTO:
+        """选择自由 / 信仰 / 玛雅伟人并在首都生成单位（委托 `_mock_v2_domestic`）。"""
+        return mock_choose_free_great_person(
+            self,
+            unit_type=unit_type,
+            source_kind=source_kind,
+        )
+
+    def choose_archaeology_action(
+        self,
+        *,
+        choice: int | str,
+        plot_x: int | None = None,
+        plot_y: int | None = None,
+        unit_id: int | None = None,
+    ) -> ChooseArchaeologyResultDTO:
+        """提交考古发掘抉择（1..5 或语义名）并解除阻塞（委托 `_mock_v2_domestic`）。"""
+        return mock_choose_archaeology_action(
+            self,
+            choice=choice,
+            plot_x=plot_x,
+            plot_y=plot_y,
+            unit_id=unit_id,
+        )
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPD：主外交、双边交易、AI 外交弹窗与城邦外交（委托 `_mock_v2_diplo`）
+    # -----------------------------------------------------------------------
+
+    def get_diplomacy_overview(
+        self,
+        *,
+        include_tradeable: bool = True,
+        include_current_deals: bool = True,
+    ) -> DiplomacyOverviewDTO:
+        """查询已遇主要文明完整外交态势、生效交易与可交易池（委托 `_mock_v2_diplo`）。"""
+        return mock_get_diplomacy_overview(
+            self,
+            include_tradeable=include_tradeable,
+            include_current_deals=include_current_deals,
+        )
+
+    def get_pending_diplo_prompt(self) -> PendingDiploPromptDTO:
+        """查询当前挂起 AI 主动外交弹窗、实时报价单与合法回应枚举（委托 `_mock_v2_diplo`）。"""
+        return mock_get_pending_diplo_prompt(self)
+
+    def get_city_states_overview(self) -> CityStatesOverviewDTO:
+        """查询已遇城邦完整外交态势、任务与可执行操作费用（委托 `_mock_v2_diplo`）。"""
+        return mock_get_city_states_overview(self)
+
+    def propose_or_execute_deal(
+        self,
+        *,
+        target_player_id: int,
+        deal_spec: dict[str, Any],
+        evaluate_only: bool = False,
+        evaluate_mode: str = "EQUALIZE",
+        is_peace_negotiation: bool = False,
+        close_after: bool = True,
+    ) -> ProposeDealResultDTO:
+        """离线同构执行双边交易询价或成交（委托 `_mock_v2_diplo`）。"""
+        return mock_propose_or_execute_deal(
+            self,
+            target_player_id=target_player_id,
+            deal_spec=deal_spec,
+            evaluate_only=evaluate_only,
+            evaluate_mode=evaluate_mode,
+            is_peace_negotiation=is_peace_negotiation,
+            close_after=close_after,
+        )
+
+    def execute_diplomacy_action(
+        self,
+        *,
+        target_player_id: int,
+        action_type: str,
+        params: dict[str, Any] | None = None,
+    ) -> DiplomacyActionResultDTO:
+        """离线同构执行面向已遇主要文明的 10 类主动外交动作（委托 `_mock_v2_diplo`）。"""
+        return mock_execute_diplomacy_action(
+            self,
+            target_player_id=target_player_id,
+            action_type=action_type,
+            params=params,
+        )
+
+    def respond_to_diplo_prompt(
+        self,
+        *,
+        response_action: str,
+        params: dict[str, Any] | None = None,
+    ) -> RespondDiploPromptResultDTO:
+        """离线同构响应 AI 主动外交弹窗并清理领袖界面态（委托 `_mock_v2_diplo`）。"""
+        return mock_respond_to_diplo_prompt(
+            self,
+            response_action=response_action,
+            params=params,
+        )
+
+    def execute_city_state_action(
+        self,
+        *,
+        minor_player_id: int,
+        action_type: str,
+        params: dict[str, Any] | None = None,
+    ) -> CityStateActionResultDTO:
+        """离线同构执行城邦 10 类外交操作（委托 `_mock_v2_diplo`）。"""
+        return mock_execute_city_state_action(
+            self,
+            minor_player_id=minor_player_id,
+            action_type=action_type,
+            params=params,
+        )
+
+    # -----------------------------------------------------------------------
+    # M2V2-WPE：BNW 世界系统（商路 / 间谍 / 议会 / 文化巨作 / 统计胜利，委托 `_mock_v2_world_sys`）
+    # -----------------------------------------------------------------------
+
+    def get_trade_routes_overview(
+        self,
+        *,
+        unit_id: int | None = None,
+    ) -> TradeRoutesOverviewDTO:
+        """离线同构查询商路总览与可选商路单位目标报价单（委托 `_mock_v2_world_sys`）。"""
+        return mock_get_trade_routes_overview(self, unit_id=unit_id)
+
+    def get_espionage_overview(self) -> EspionageOverviewDTO:
+        """离线同构查询间谍/外交官态势、密谋与待偷科技池（委托 `_mock_v2_world_sys`）。"""
+        return mock_get_espionage_overview(self)
+
+    def get_world_congress_overview(self) -> WorldCongressOverviewDTO:
+        """离线同构查询世界议会态势、生效决议、待表决提案与世界工程（委托 `_mock_v2_world_sys`）。"""
+        return mock_get_world_congress_overview(self)
+
+    def get_culture_and_tourism_overview(self) -> CultureTourismOverviewDTO:
+        """离线同构查询文化旅游影响力矩阵、巨作槽位与全球可交换巨作（委托 `_mock_v2_world_sys`）。"""
+        return mock_get_culture_and_tourism_overview(self)
+
+    def get_victory_and_demographics(self) -> VictoryDemographicsDTO:
+        """离线同构查询 F9 人口统计、各国得分榜与五大胜利进度（委托 `_mock_v2_world_sys`）。"""
+        return mock_get_victory_and_demographics(self)
+
+    def manage_trade_unit(
+        self,
+        *,
+        unit_id: int,
+        operation: str,
+        params: dict[str, Any] | None = None,
+    ) -> ManageTradeUnitResultDTO:
+        """离线同构执行商路单位建立商路或更换母城（委托 `_mock_v2_world_sys`）。"""
+        return mock_manage_trade_unit(
+            self,
+            unit_id=unit_id,
+            operation=operation,
+            params=params,
+        )
+
+    def manage_espionage(
+        self,
+        *,
+        operation: str,
+        params: dict[str, Any] | None = None,
+    ) -> ManageEspionageResultDTO:
+        """离线同构执行间谍调动、城邦政变、偷取科技或分享密谋（委托 `_mock_v2_world_sys`）。"""
+        return mock_manage_espionage(self, operation=operation, params=params)
+
+    def execute_world_congress_action(
+        self,
+        *,
+        operation: str,
+        params: dict[str, Any] | None = None,
+    ) -> WorldCongressActionResultDTO:
+        """离线同构执行世界议会提案、投票或外交胜利投票（委托 `_mock_v2_world_sys`）。"""
+        return mock_execute_world_congress_action(self, operation=operation, params=params)
+
+    def manage_great_works(
+        self,
+        *,
+        operation: str,
+        params: dict[str, Any] | None = None,
+    ) -> ManageGreatWorksResultDTO:
+        """离线同构执行巨作槽位移动、挂牌可交换或跨国交换（委托 `_mock_v2_world_sys`）。"""
+        return mock_manage_great_works(self, operation=operation, params=params)
 
 
 __all__: list[str] = [

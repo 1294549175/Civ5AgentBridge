@@ -1876,8 +1876,11 @@ def test_runtime_ast_compliance_and_package_isolation() -> None:
             if node.level == 0 and mod_name == "sys":
                 assert all(a.name != "stdout" for a in node.names), "禁止从 sys 导入 stdout"
             if node.level > 0:
-                assert node.level == 1 and mod_name in _RUNTIME_ALLOWED_MCP_SUBMODULES, (
-                    f"runtime.py 仅允许相对导入白名单子模块，实际 level={node.level} module={mod_name!r}"
+                assert node.level == 1 and (
+                    mod_name in _RUNTIME_ALLOWED_MCP_SUBMODULES
+                    or mod_name.startswith("_runtime_v2_")
+                ), (
+                    f"runtime.py 仅允许相对导入白名单子模块或 _runtime_v2_*，实际 level={node.level} module={mod_name!r}"
                 )
             else:
                 root = mod_name.split(".")[0]

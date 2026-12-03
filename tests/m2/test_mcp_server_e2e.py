@@ -109,11 +109,15 @@ EXPECTED_18_TOOL_CONTRACTS: dict[str, tuple[list[str], list[str], dict[str, Any]
     "get_bridge_status": (["include_end_turn_status"], [], {"include_end_turn_status": True}),
     "switch_to_live": (["live_db_path"], [], {"live_db_path": None}),
     "wait_for_next_turn": (
-        ["timeout_sec", "after_turn_seq"],
+        ["timeout_sec", "after_turn_seq", "interrupt_on_diplo_prompt"],
         [],
-        {"timeout_sec": 60.0, "after_turn_seq": None},
+        {"timeout_sec": 60.0, "after_turn_seq": None, "interrupt_on_diplo_prompt": True},
     ),
-    "get_empire_intel": (["scope"], [], {"scope": "ALL"}),
+    "get_empire_intel": (
+        ["scope", "include_details"],
+        [],
+        {"scope": "ALL", "include_details": False},
+    ),
     "get_city_detail": (["city_id", "include_purchasable"], ["city_id"], {"include_purchasable": True}),
     "get_progression_options": (
         ["scope", "unit_id"],
@@ -156,6 +160,322 @@ EXPECTED_18_TOOL_CONTRACTS: dict[str, tuple[list[str], list[str], dict[str, Any]
         ["auto_skip_ready_units", "confirm_token"],
         [],
         {"auto_skip_ready_units": False, "confirm_token": None},
+    ),
+    # M2V2-WPA（+5 项，累计 23 项）
+    "get_game_metadata": ([], [], {}),
+    "get_explored_map": (
+        ["page", "page_size", "x1", "y1", "x2", "y2", "only_visible"],
+        [],
+        {
+            "page": 1,
+            "page_size": 200,
+            "x1": None,
+            "y1": None,
+            "x2": None,
+            "y2": None,
+            "only_visible": False,
+        },
+    ),
+    "get_notifications": ([], [], {}),
+    "get_tech_tree": ([], [], {}),
+    "execute_unit_mission": (
+        [
+            "unit_id",
+            "mission_category",
+            "target_x",
+            "target_y",
+            "build_type",
+            "allow_declare_war",
+            "settle_delay_sec",
+            "confirm_token",
+        ],
+        ["unit_id", "mission_category"],
+        {
+            "target_x": None,
+            "target_y": None,
+            "build_type": None,
+            "allow_declare_war": False,
+            "settle_delay_sec": None,
+            "confirm_token": None,
+        },
+    ),
+    # M2V2-WPB（+7 项，累计 30 项）
+    "get_city_production_options": (
+        ["city_id", "include_unavailable"],
+        ["city_id"],
+        {"include_unavailable": True},
+    ),
+    "get_city_citizens": (["city_id"], ["city_id"], {}),
+    "get_pending_city_capture": ([], [], {}),
+    "resolve_city_capture": (
+        ["decision", "city_id", "confirm_token"],
+        ["decision"],
+        {"city_id": None, "confirm_token": None},
+    ),
+    "manage_city_status": (
+        ["city_id", "action", "confirm_token"],
+        ["city_id", "action"],
+        {"confirm_token": None},
+    ),
+    "manage_city_citizens": (
+        [
+            "city_id",
+            "operation",
+            "plot_index",
+            "x",
+            "y",
+            "building",
+            "focus_type",
+            "avoid_growth",
+            "enabled",
+        ],
+        ["city_id", "operation"],
+        {
+            "plot_index": None,
+            "x": None,
+            "y": None,
+            "building": None,
+            "focus_type": None,
+            "avoid_growth": None,
+            "enabled": None,
+        },
+    ),
+    "manage_city_queue_and_buildings": (
+        ["city_id", "operation", "queue_index", "building", "confirm_token"],
+        ["city_id", "operation"],
+        {"queue_index": None, "building": None, "confirm_token": None},
+    ),
+    # M2V2-WPC（+8 项，累计 38 项）
+    "get_religion_overview": ([], [], {}),
+    "get_ideology_and_special_choices": ([], [], {}),
+    "found_pantheon": (["belief"], ["belief"], {}),
+    "found_or_enhance_religion": (
+        [
+            "mode",
+            "religion",
+            "custom_name",
+            "pantheon_belief",
+            "founder_belief",
+            "follower_belief",
+            "bonus_belief",
+            "enhancer_belief",
+            "reformation_belief",
+            "city_x",
+            "city_y",
+        ],
+        ["mode"],
+        {
+            "religion": None,
+            "custom_name": None,
+            "pantheon_belief": None,
+            "founder_belief": None,
+            "follower_belief": None,
+            "bonus_belief": None,
+            "enhancer_belief": None,
+            "reformation_belief": None,
+            "city_x": None,
+            "city_y": None,
+        },
+    ),
+    "set_faith_purchase_preference": (
+        ["purchase_type", "item"],
+        ["purchase_type"],
+        {"item": None},
+    ),
+    "choose_ideology": (
+        ["ideology", "is_revolution", "confirm_token"],
+        [],
+        {"ideology": None, "is_revolution": False, "confirm_token": None},
+    ),
+    "choose_free_great_person": (
+        ["unit_type", "source_kind"],
+        ["unit_type"],
+        {"source_kind": None},
+    ),
+    "choose_archaeology_action": (
+        ["choice", "plot_x", "plot_y", "unit_id"],
+        ["choice"],
+        {"plot_x": None, "plot_y": None, "unit_id": None},
+    ),
+    # M2V2-WPD（+7 项，累计 45 项）
+    "get_diplomacy_overview": (
+        ["include_tradeable", "include_current_deals"],
+        [],
+        {"include_tradeable": True, "include_current_deals": True},
+    ),
+    "get_pending_diplo_prompt": ([], [], {}),
+    "get_city_states_overview": ([], [], {}),
+    "propose_or_execute_deal": (
+        [
+            "target_player_id",
+            "deal_spec",
+            "evaluate_only",
+            "evaluate_mode",
+            "is_peace_negotiation",
+            "close_after",
+            "confirm_token",
+        ],
+        ["target_player_id", "deal_spec"],
+        {
+            "evaluate_only": False,
+            "evaluate_mode": None,
+            "is_peace_negotiation": False,
+            "close_after": True,
+            "confirm_token": None,
+        },
+    ),
+    "execute_diplomacy_action": (
+        ["target_player_id", "action_type", "extra_params", "confirm_token"],
+        ["target_player_id", "action_type"],
+        {"extra_params": None, "confirm_token": None},
+    ),
+    "respond_to_diplo_prompt": (
+        [
+            "response_action",
+            "counter_deal_spec",
+            "response_index",
+            "target_player_id",
+            "event_name",
+            "data2",
+            "leave_after",
+            "confirm_token",
+        ],
+        ["response_action"],
+        {
+            "counter_deal_spec": None,
+            "response_index": None,
+            "target_player_id": None,
+            "event_name": None,
+            "data2": None,
+            "leave_after": None,
+            "confirm_token": None,
+        },
+    ),
+    "execute_city_state_action": (
+        [
+            "minor_player_id",
+            "action_type",
+            "gold_amount",
+            "unit_id",
+            "plot_x",
+            "plot_y",
+            "disable",
+            "confirm_token",
+        ],
+        ["minor_player_id", "action_type"],
+        {
+            "gold_amount": None,
+            "unit_id": None,
+            "plot_x": None,
+            "plot_y": None,
+            "disable": None,
+            "confirm_token": None,
+        },
+    ),
+    # M2V2-WPE（+9 项，累计永久固定 54 项）
+    "get_trade_routes_overview": (
+        ["unit_id"],
+        [],
+        {"unit_id": None},
+    ),
+    "get_espionage_overview": ([], [], {}),
+    "get_world_congress_overview": ([], [], {}),
+    "get_culture_and_tourism_overview": ([], [], {}),
+    "get_victory_and_demographics": ([], [], {}),
+    "manage_trade_unit": (
+        [
+            "unit_id",
+            "operation",
+            "target_city_id",
+            "target_x",
+            "target_y",
+            "trade_connection_type",
+        ],
+        ["unit_id", "operation"],
+        {
+            "target_city_id": None,
+            "target_x": None,
+            "target_y": None,
+            "trade_connection_type": None,
+        },
+    ),
+    "manage_espionage": (
+        [
+            "operation",
+            "agent_index",
+            "target_player_id",
+            "target_city_id",
+            "as_diplomat",
+            "tech",
+            "plotter_player_id",
+            "intrigue_type",
+            "confirm_token",
+        ],
+        ["operation"],
+        {
+            "agent_index": None,
+            "target_player_id": None,
+            "target_city_id": None,
+            "as_diplomat": False,
+            "tech": None,
+            "plotter_player_id": None,
+            "intrigue_type": None,
+            "confirm_token": None,
+        },
+    ),
+    "execute_world_congress_action": (
+        [
+            "operation",
+            "resolution_type",
+            "resolution_id",
+            "choice",
+            "allocations",
+            "votes",
+            "direction",
+            "abstain",
+            "target_player_id",
+        ],
+        ["operation"],
+        {
+            "resolution_type": None,
+            "resolution_id": None,
+            "choice": None,
+            "allocations": None,
+            "votes": None,
+            "direction": None,
+            "abstain": False,
+            "target_player_id": None,
+        },
+    ),
+    "manage_great_works": (
+        [
+            "operation",
+            "from_city_id",
+            "from_building",
+            "from_slot",
+            "to_city_id",
+            "to_building",
+            "to_slot",
+            "work_class",
+            "work_index",
+            "your_work_index",
+            "partner_player_id",
+            "their_work_index",
+        ],
+        ["operation"],
+        {
+            "from_city_id": None,
+            "from_building": None,
+            "from_slot": None,
+            "to_city_id": None,
+            "to_building": None,
+            "to_slot": None,
+            "work_class": None,
+            "work_index": None,
+            "your_work_index": None,
+            "partner_player_id": None,
+            "their_work_index": None,
+        },
     ),
 }
 
@@ -766,8 +1086,11 @@ def test_server_ast_compliance_and_package_isolation() -> None:
             if node.level == 0 and mod_name == "sys":
                 assert all(a.name != "stdout" for a in node.names), "禁止从 sys 导入 stdout"
             if node.level > 0:
-                assert node.level == 1 and mod_name in _SERVER_ALLOWED_LOCAL_SUBMODULES, (
-                    f"server.py 仅允许相对导入 {sorted(_SERVER_ALLOWED_LOCAL_SUBMODULES)}，实际 {mod_name!r}"
+                assert node.level == 1 and (
+                    mod_name in _SERVER_ALLOWED_LOCAL_SUBMODULES
+                    or mod_name.startswith("_tools_v2_")
+                ), (
+                    f"server.py 仅允许相对导入 {sorted(_SERVER_ALLOWED_LOCAL_SUBMODULES)} 或 _tools_v2_*，实际 {mod_name!r}"
                 )
             else:
                 root = mod_name.split(".")[0]
@@ -822,7 +1145,7 @@ async def test_stdio_mock_all_18_tools_schemas_and_confirm_flow(tmp_path: Path) 
             tools_res = await session.list_tools()
             tools_by_name = {t.name: t for t in tools_res.tools}
             assert set(tools_by_name.keys()) == set(EXPECTED_18_TOOL_CONTRACTS.keys())
-            assert len(tools_by_name) == 18
+            assert len(tools_by_name) == len(EXPECTED_18_TOOL_CONTRACTS)
 
             for name, (exp_params, exp_required, exp_defaults) in EXPECTED_18_TOOL_CONTRACTS.items():
                 schema = tools_by_name[name].input_schema
@@ -1297,7 +1620,7 @@ def test_stdio_stdout_zero_dirty_bytes(tmp_path: Path) -> None:
         if "id" in obj:
             parsed_by_id[int(obj["id"])] = obj
     assert set(parsed_by_id.keys()) == {1, 2, 3, 4}
-    assert "result" in parsed_by_id[2] and len(parsed_by_id[2]["result"]["tools"]) == 18
+    assert "result" in parsed_by_id[2] and len(parsed_by_id[2]["result"]["tools"]) == len(EXPECTED_18_TOOL_CONTRACTS)
     assert "result" in parsed_by_id[3] and parsed_by_id[3]["result"].get("isError") is False
     # 实证线协议 JSON 正确输出 camelCase "isError": true 与 ToolErrorDTO JSON 载荷
     err_result = parsed_by_id[4]["result"]
@@ -1507,7 +1830,7 @@ async def test_streamable_http_dual_clients_concurrent_mock_and_live(tmp_path: P
 CLI_FILE = SRC_ROOT / "civ5_agent_console" / "mcp_server" / "cli.py"
 MAIN_FILE = SRC_ROOT / "civ5_agent_console" / "mcp_server" / "__main__.py"
 _CLI_ALLOWED_LOCAL_SUBMODULES: frozenset[str] = frozenset(
-    {"config", "errors", "sqlite_ipc", "runtime", "server"}
+    {"config", "errors", "sqlite_ipc", "runtime", "server", "_oracle_cli"}
 )
 _CLI_FORBIDDEN_IMPORTS: frozenset[str] = frozenset(
     {

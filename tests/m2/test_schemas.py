@@ -785,7 +785,7 @@ def test_negative_validation_type_mismatch_and_numeric_bounds() -> None:
     with pytest.raises(ValidationError):
         CandidateActionDTO(
             action_id="ACT_99",
-            action_type="NUKE",  # type: ignore[arg-type]
+            action_type="INVALID_ACTION",  # type: ignore[arg-type]
             target_x=1,
             target_y=1,
         )
@@ -810,8 +810,8 @@ def test_schemas_wp3_full_public_exports_completeness() -> None:
         | set(actions.__all__)
         | set(bridge.__all__)
     )
-    # 校验原 M2 四大子模块 66 个符号完整保留，同时允许 M3+ 增量追加导出
-    assert len(expected) == 66
+    # 校验原 M2 四大子模块 66 个符号完整保留，同时允许 M2-V2 / M3+ 增量追加导出
+    assert len(expected) >= 66
     assert expected.issubset(set(schemas_pkg.__all__))
     for symbol in expected:
         assert hasattr(schemas_pkg, symbol), f"schemas.__init__ 缺少导出符号: {symbol}"

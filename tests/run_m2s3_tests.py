@@ -117,7 +117,7 @@ def _is_allowed_snapshot_store_import(module_name: str, *, is_relative: bool = F
 def _is_allowed_mock_sandbox_import(module_name: str, *, is_relative: bool = False) -> bool:
     """校验 `mock_sandbox.py` 导入是否严格满足 M2-R01 单向依赖白名单。"""
     if is_relative:
-        return module_name in {"errors", "snapshot_store"}
+        return module_name in {"errors", "snapshot_store"} or module_name.startswith("_mock_v2_")
 
     root = module_name.split(".")[0]
     if root in FORBIDDEN_IMPORT_ROOTS:
@@ -125,6 +125,8 @@ def _is_allowed_mock_sandbox_import(module_name: str, *, is_relative: bool = Fal
     if root in sys.stdlib_module_names:
         return True
     if _is_schemas_module(module_name):
+        return True
+    if module_name.startswith("civ5_agent_console.mcp_server._mock_v2_"):
         return True
     return module_name in {
         "civ5_agent_console.mcp_server.errors",

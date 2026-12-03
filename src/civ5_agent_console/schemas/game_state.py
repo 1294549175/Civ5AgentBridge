@@ -15,14 +15,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 
 from .common import (
-    ActionTypeLiteral,
     Civ5BaseDTO,
     EmpireIntelScopeLiteral,
     ProgressionScopeLiteral,
     TileVisibilityLiteral,
+    UnitCandidateActionTypeLiteral,
     UnitDomainLiteral,
 )
 
@@ -152,15 +152,31 @@ class TileDTO(Civ5BaseDTO):
 
 
 class CandidateActionDTO(Civ5BaseDTO):
-    """由底层引擎校验合法的单步原子候选动作（对齐 [F6] 与《03》§2.2）。"""
+    """由底层引擎校验合法的单步原子与扩展候选动作（对齐 [F6] `CAB_Collector_Tactical.lua` 与《03》§2.2）。
+
+    说明：
+        - `action_type` 覆盖 V1 8 类战术动作与 M1-V2 31 类扩展单位任务（建城/改良/升级/核武/伟人技能等）；
+        - `combat_preview` 在 M1-V2 中除目标摘要外，可附带精确战损预测字段：
+          `predicted_attacker_damage`、`predicted_defender_damage`、
+          `attacker_strength`、`defender_strength`、`modifiers`。
+    """
 
     action_id: str
-    action_type: ActionTypeLiteral
+    action_type: UnitCandidateActionTypeLiteral
     target_x: int
     target_y: int
     estimated_cost_moves: float = Field(default=0.0, ge=0.0)
     combat_preview: dict[str, Any] | None = None
     note: str = ""
+    mission_category: str | None = None
+    build_type: str | None = None
+    build_turns: int | None = None
+    upgrade_unit_type: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("upgrade_unit_type", "upgrade_to_unit_type"),
+    )
+    upgrade_cost: int | None = None
+    target_city_id: int | None = None
 
 
 class UnitTacticalContextDTO(Civ5BaseDTO):
@@ -172,7 +188,12 @@ class UnitTacticalContextDTO(Civ5BaseDTO):
 
 
 class EconomyDTO(Civ5BaseDTO):
-    """帝国宏观经济与战略/奢侈资源储量数据结构（对齐 `CAB_Collector.GetEmpireEconomy` [F1]）。"""
+    """帝国宏观经济与战略/奢侈资源储量数据结构（对齐 `CAB_Collector.GetEmpireEconomy` [F1]）。
+
+    说明：
+        当调用 `get_empire_intel(..., include_details=True)` 时，额外填充
+        `gold_breakdown`（财政收支分项明细）与 `resource_details`（战略/奢侈资源完整账本）。
+    """
 
     gold: int = 0
     gold_per_turn: int = 0
@@ -184,6 +205,8 @@ class EconomyDTO(Civ5BaseDTO):
     is_golden_age: bool = False
     strategic_resources: dict[str, int] = Field(default_factory=dict)
     luxury_resources: dict[str, int] = Field(default_factory=dict)
+    gold_breakdown: dict[str, Any] | None = None
+    resource_details: dict[str, Any] | None = None
 
 
 class VisibilitySummaryDTO(Civ5BaseDTO):

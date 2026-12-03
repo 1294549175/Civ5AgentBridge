@@ -48,10 +48,60 @@ ActionTypeLiteral = Literal[
     "HEAL",
     "SKIP_TURN",
 ]
-"""单步单位原子候选动作类型字面量，覆盖《03》§2.2 与模块 1 全部 8 类动作。"""
+"""单步单位原子候选动作类型字面量，覆盖《03》§2.2 与模块 1 全部 8 类基础战术动作。"""
 
-RiskCategoryLiteral = Literal["DECLARE_WAR", "CITY_PURCHASE", "END_TURN"]
-"""高危写操作二次确认风险分类字面量（《模块2内部接口设计.md》§5.2）。"""
+UnitMissionCategoryLiteral = Literal[
+    # A 类：无目标格即时任务（21 项，严格对齐 CAB_Executor_Unit.lua INSTANT_MISSION_ACTION_MAP）
+    "FOUND_CITY",
+    "PILLAGE",
+    "UPGRADE",
+    "DELETE",
+    "SLEEP",
+    "ALERT",
+    "AIR_PATROL",
+    "GIFT_UNIT",
+    "GREAT_SCIENTIST_DISCOVER",
+    "GREAT_ENGINEER_HURRY",
+    "GREAT_MERCHANT_TRADE",
+    "GREAT_ARTIST_GOLDEN_AGE",
+    "GREAT_WRITER_TREATISE",
+    "GREAT_MUSICIAN_TOUR",
+    "CREATE_GREAT_WORK",
+    "SPREAD_RELIGION",
+    "REMOVE_HERESY",
+    "FOUND_RELIGION_UNIT",
+    "ENHANCE_RELIGION_UNIT",
+    "BUY_CITY_STATE",
+    "SELL_EXOTIC_GOODS",
+    # 建造与唤醒/取消（3 项）
+    "BUILD_IMPROVEMENT",
+    "WAKE",
+    "CANCEL_ORDER",
+    # B 类：指定目标坐标格任务（7 项，严格对齐 TARGETED_MISSION_ENUM_MAP）
+    "SWAP_UNITS",
+    "REBASE",
+    "AIR_SWEEP",
+    "NUKE",
+    "PARADROP",
+    "AIRLIFT",
+    "EMBARK",
+]
+"""模块 1 M1-V2 `execute_unit_mission` 支持的全量 31 项扩展单位任务类别字面量。"""
+
+UnitCandidateActionTypeLiteral = ActionTypeLiteral | UnitMissionCategoryLiteral
+"""`get_unit_context` 返回的单位候选动作联合字面量（8 类基础战术 + 31 类 V2 扩展任务）。"""
+
+RiskCategoryLiteral = Literal[
+    "DECLARE_WAR",
+    "CITY_PURCHASE",
+    "END_TURN",
+    "UNIT_MISSION_HIGH_RISK",
+    "CITY_DESTRUCTIVE",
+    "IDEOLOGY_REVOLUTION",
+    "DIPLOMACY_HIGH_RISK",
+    "ESPIONAGE_COUP",
+]
+"""高危写操作二次确认风险分类字面量（覆盖 V1 3 类基线与 M2-V2 5 类扩展高危分类）。"""
 
 ItemCategoryLiteral = Literal["BUILDING", "UNIT"]
 """城市购买实体分类字面量（`PURCHASE_ITEM` 底层 IPC 入参）。"""
@@ -132,6 +182,8 @@ __all__ = [
     "RuntimeMode",
     "TileVisibilityLiteral",
     "ToolErrorDTO",
+    "UnitCandidateActionTypeLiteral",
     "UnitDomainLiteral",
+    "UnitMissionCategoryLiteral",
     "YieldTypeLiteral",
 ]

@@ -42,6 +42,11 @@ from civ5_agent_console.schemas import (
     YieldTypeLiteral,
 )
 
+from ._tools_v2_city import register_city_gov_tools
+from ._tools_v2_diplo import register_diplo_tools
+from ._tools_v2_domestic import register_domestic_tools
+from ._tools_v2_world_sys import register_world_sys_tools
+from ._tools_v2_world_unit import register_world_unit_tools
 from .errors import Civ5McpError
 from .runtime import Civ5BridgeRuntime
 
@@ -51,11 +56,12 @@ SERVER_NAME: str = "civ5-agent-bridge"
 STREAMABLE_HTTP_PATH: str = "/mcp"
 SERVER_INSTRUCTIONS: str = (
     "Civ5 Agent Bridge MCP 服务契约与操作指南：\n"
-    "1. 战争迷雾零泄露：所有态势查询仅返回当前玩家已探索或可见范围信息，绝不包含未探索迷雾真值。\n"
-    "2. 写安全双层护栏：在 --read-only 模式下，写工具将直接返回 ReadOnlyBlockedDTO；"
-    "在可写模式下，4 类高危动作（execute_unit_step/execute_city_attack 当 allow_declare_war=True、"
-    "purchase_city_asset、end_turn）首次未带 confirm_token 时返回 ConfirmRequiredDTO 预览与令牌，"
-    "核对无误后以相同参数附带 confirm_token 复调即可单次核销执行。\n"
+    "1. 人类等价与战争迷雾零泄露：所有态势查询严格限定于当前玩家已探索或可见范围，绝不泄露未探索迷雾真值，"
+    "且 MCP 协议层永久不暴露任何超人类 Oracle 评判工具。\n"
+    "2. 写安全双层护栏（双模兼容人在环审批与无人值守自执行）：在 --read-only 模式下，写工具将直接返回 "
+    "ReadOnlyBlockedDTO；在可写模式下，高危/不可逆动作（如宣战攻击、城市购买、结束回合及 V2 扩展高危操作）"
+    "首次未带 confirm_token 时返回 ConfirmRequiredDTO 预览与令牌——人在环模式可交由人类审阅决策，"
+    "无人值守模式由智能体核对预览无误后以相同参数附带 confirm_token 复调单次核销执行。\n"
     "3. 跨回合异步同步：调用 end_turn 成功后（LIVE 模式返回 WAITING_NEXT_TURN）应接着调用 "
     "wait_for_next_turn 等待 AI 回合结算完成并获取下一回合初始态势。\n"
     "4. 双模热切换：可通过 load_turn_snapshot 加载离线快照切入 MOCK 推演，"
@@ -233,31 +239,38 @@ def _register_all_tools(server: MCPServer, runtime: Civ5BridgeRuntime) -> None:
     async def wait_for_next_turn(
         timeout_sec: float = 60.0,
         after_turn_seq: int | None = None,
+        interrupt_on_diplo_prompt: bool = True,
     ) -> Any:
-        """等待 AI 回合结算完成并获取下一回合最新全局态势（LIVE 模式下非阻塞轮询，不阻塞诊断工具）。
+        """等待 AI 回合结算完成并获取下一回合最新全局态势，支持遇 AI 主动外交弹窗即时唤醒。
 
         参数：
             timeout_sec: 最大等待超时秒数（默认 60.0）。
             after_turn_seq: 可选基线回合序号；为 None 时自动读取当前序号。
+            interrupt_on_diplo_prompt: 是否在等待期间检测 AI 主动外交弹窗并即时唤醒返回（默认 True）。
         """
         return await _invoke_dto_tool(
             "wait_for_next_turn",
             runtime.wait_for_next_turn(
                 timeout_sec=timeout_sec,
                 after_turn_seq=after_turn_seq,
+                interrupt_on_diplo_prompt=interrupt_on_diplo_prompt,
             ),
         )
 
     @server.tool(name="get_empire_intel")
-    async def get_empire_intel(scope: EmpireIntelScopeLiteral = "ALL") -> Any:
+    async def get_empire_intel(
+        scope: EmpireIntelScopeLiteral = "ALL",
+        include_details: bool = False,
+    ) -> Any:
         """按范围查询帝国宏观经济、战略/奢侈资源储量与全图可见敌情摘要。
 
         参数：
             scope: 查询范围（ALL / ECONOMY / VISIBILITY，默认 ALL）。
+            include_details: 是否在经济段附带财政收支明细（gold_breakdown）与完整资源账本（resource_details），默认 False。
         """
         return await _invoke_dto_tool(
             "get_empire_intel",
-            runtime.get_empire_intel(scope=scope),
+            runtime.get_empire_intel(scope=scope, include_details=include_details),
         )
 
     @server.tool(name="get_city_detail")
@@ -435,6 +448,23 @@ def _register_all_tools(server: MCPServer, runtime: Civ5BridgeRuntime) -> None:
                 confirm_token=confirm_token,
             ),
         )
+
+    _register_v2_domain_tools(server, runtime)
+
+
+def _register_v2_domain_tools(server: MCPServer, runtime: Civ5BridgeRuntime) -> None:
+    """横向装配 M2-V2 常规对局业务域工具的唯一预留入口（严禁注册或引用 Oracle 通道）。
+
+    为什么要这样做：
+        将后续 `M2V2-WPA` ~ `M2V2-WPE` 的 5 个常规对局域（全图与单位任务、城市治理、
+        宗教与意识形态、外交与城邦、BNW 世界系统）统一收口于本装配钩子，避免 `server.py`
+        膨胀为巨石文件，同时以结构化边界永久隔离后台评判通道。
+    """
+    register_world_unit_tools(server, runtime, _invoke_dto_tool)
+    register_city_gov_tools(server, runtime, _invoke_dto_tool)
+    register_domestic_tools(server, runtime, _invoke_dto_tool)
+    register_diplo_tools(server, runtime, _invoke_dto_tool)
+    register_world_sys_tools(server, runtime, _invoke_dto_tool)
 
 
 def create_civ5_mcp_server(
