@@ -452,10 +452,16 @@ class OfflineCiv5Sandbox:
         return visible
 
     def _refresh_visibility(self) -> tuple[set[tuple[int, int]], int]:
-        """刷新实时可见集并将新看见地块并入已探索记忆，返回 `(visible_now, newly_revealed)`。"""
+        """刷新实时可见集并将新看见地块并入已探索记忆，同时同步当前可见格的已揭盲快照状态。"""
         visible_now = self._compute_visible_coords()
         before_count = len(self._revealed_coords)
         self._revealed_coords.update(visible_now)
+        for vcoord in visible_now:
+            tmeta = self._map_tiles.get(vcoord)
+            if isinstance(tmeta, dict):
+                tmeta.pop("revealed_improvement", None)
+                tmeta.pop("revealed_route_type", None)
+                tmeta.pop("revealed_owner_id", None)
         newly_revealed = len(self._revealed_coords) - before_count
         return visible_now, newly_revealed
 
@@ -1077,6 +1083,28 @@ class OfflineCiv5Sandbox:
                     "in_fog": not is_vis,
                 }
 
+            raw_edges = meta.get("river_edges")
+            river_edges = (
+                [
+                    edge
+                    for edge in ("E", "SE", "SW")
+                    if edge in {str(e).upper() for e in raw_edges if isinstance(e, str)}
+                ]
+                if isinstance(raw_edges, (list, tuple, set))
+                else []
+            )
+            has_river = bool(meta.get("has_river", False)) or bool(river_edges)
+            imp_raw = (
+                meta.get("revealed_improvement", meta.get("improvement"))
+                if not is_vis
+                else meta.get("improvement")
+            )
+            route_raw = (
+                meta.get("revealed_route_type", meta.get("route_type"))
+                if not is_vis
+                else meta.get("route_type")
+            )
+
             tiles.append(
                 TileDTO(
                     x=px,
@@ -1086,8 +1114,10 @@ class OfflineCiv5Sandbox:
                     terrain=str(meta.get("terrain", "TERRAIN_PLAINS")),
                     feature=meta.get("feature"),
                     is_hills=bool(meta.get("is_hills", False)),
-                    has_river=bool(meta.get("has_river", False)),
-                    improvement=meta.get("improvement"),
+                    has_river=has_river,
+                    river_edges=river_edges,  # type: ignore[arg-type]
+                    improvement=imp_raw if isinstance(imp_raw, str) else None,
+                    route_type=route_raw if isinstance(route_raw, str) else None,
                     friendly_unit_id=friendly_id,
                     enemy_unit=enemy_on_tile,
                     city=city_info,

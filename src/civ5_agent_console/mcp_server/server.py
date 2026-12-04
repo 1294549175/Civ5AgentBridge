@@ -145,7 +145,7 @@ def _register_all_tools(server: MCPServer, runtime: Civ5BridgeRuntime) -> None:
 
     @server.tool(name="get_unit_context_and_candidates")
     async def get_unit_context_and_candidates(unit_id: int, radius: int = 3) -> Any:
-        """获取指定己方单位周围局部地块（含迷雾状态）与合法单步候选动作。
+        """获取指定己方单位周围局部地块（无状态含河流规范边位、已揭盲改良/道路与城市，仅实时视野含单位）及合法候选动作。
 
         参数：
             unit_id: 己方单位 ID。

@@ -1,7 +1,7 @@
 """全图探索、游戏元数据、通知流、完整科技树与全量单位任务共享 DTO 契约层（`M2V2-WPA`）。
 
 模块职责：
-    严格对齐模块 1 M1-V2 `WP-A`（`CAB_Collector_Tactical.lua` L860-L1403 与
+    严格对齐模块 1 M1-V2 `WP-A`（`CAB_Collector_Tactical.lua` L978-L1640 与
     `CAB_Executor_Unit.lua` L1390-L1459）全部 5 项 IPC 接口（`get_game_metadata`、
     `get_explored_map`、`get_notifications`、`get_tech_tree`、`execute_unit_mission`）
     的数据契约模型，为 M2~M6 提供强类型 Pydantic v2 DTO。
@@ -11,7 +11,8 @@
     - 严禁导入 `mcp`、`sqlite3`、`asyncio`、`httpx`、`anyio` 或 `civ5_agent_console.mcp_server.*`；
     - 严禁包含任何磁盘/网络 I/O、环境变量读取、全局可变运行态或业务逻辑；
     - 遵循 `DEV-05`：全部 Lua `nil` 可空键提供 `None` 或安全默认值，不做 `{}`/`[]` 隐式转换；
-    - 严守战争迷雾红线（`M2-R02`）：`ExploredTileDTO` 仅允许 `VISIBLE` 格携带动态单位与改良。
+    - 严守战争迷雾红线（`M2-R02`）：未探索黑雾格绝不导出；已探索格（`VISIBLE` 与 `REVEALED_FOG`）
+      无状态直出地形、河流边位、城市、已揭盲归属/改良/道路与科技过滤资源；仅 `VISIBLE` 格携带实时兵力与平民单位。
 """
 
 from __future__ import annotations
@@ -23,7 +24,9 @@ from pydantic import Field
 from .actions import DeltaObservationDTO
 from .common import (
     Civ5BaseDTO,
+    RiverEdgeLiteral,
     TileVisibilityLiteral,
+    UnitDomainLiteral,
     UnitMissionCategoryLiteral,
 )
 from .game_state import (
@@ -48,7 +51,7 @@ class CivTraitDTO(Civ5BaseDTO):
 class GameMetadataDTO(Civ5BaseDTO):
     """对局静态与半静态元数据快照 DTO（`get_game_metadata` 返回载荷）。
 
-    契约来源：`CAB_Collector_Tactical.lua` `GetGameMetadata`（L860-L958）。
+    契约来源：`CAB_Collector_Tactical.lua` `GetGameMetadata`（L978-L1076）。
     """
 
     game_speed: str
@@ -93,13 +96,48 @@ class ExploredMapRectDTO(Civ5BaseDTO):
     y2: int
 
 
-class ExploredTileDTO(Civ5BaseDTO):
-    """单个已探索地块快照 DTO（对齐 `serializeExploredPlot`，严格区分迷雾与实时可见）。
+class ExploredTileCityDTO(Civ5BaseDTO):
+    """已探索地块上的城市无状态快照 DTO（`VISIBLE` 与 `REVEALED_FOG` 均可见）。
 
-    迷雾分层语义（M2-R02）：
-        - `VISIBLE` 与 `REVEALED_FOG` 共有静态地形、科技过滤后资源、归属与产出；
-        - 仅 `VISIBLE` 格填充 `improvement`、`is_pillaged`、`route_type`、`is_route_pillaged`、
-          `has_goody_hut`、`friendly_unit_id` 与 `enemy_unit`；`REVEALED_FOG` 格上述动态键恒为 `None`。
+    为什么要提供该模型：
+        人类玩家在已探索迷雾中依然可以直接看见城市名称、归属、人口与首都标记。
+        将城市摘要内嵌至地块快照后，上层模型无需跨接口拼接或自行维护缓存即可还原地图态势。
+    """
+
+    city_id: int | str
+    owner_id: int
+    name: str = ""
+    pop: int = Field(default=0, ge=0)
+    hp: int = Field(default=0, ge=0)
+    max_hp: int = Field(default=200, ge=1)
+    is_capital: bool = False
+    is_puppet: bool = False
+    is_hostile: bool = False
+    in_fog: bool = False
+
+
+class ExploredTileUnitBriefDTO(Civ5BaseDTO):
+    """实时可见地块上的友军单位简表项 DTO（区分战斗兵力与工人/移民等平民单位）。"""
+
+    unit_id: int
+    unit_type: str
+    name: str = ""
+    domain: UnitDomainLiteral = "LAND"
+    is_combat: bool = False
+    hp: int = Field(default=100, ge=0)
+
+
+class ExploredTileDTO(Civ5BaseDTO):
+    """单个已探索地块快照 DTO（对齐 `serializeExploredPlot`，实现等价于人类玩家的无状态感知）。
+
+    三层无状态视野语义（M2-R02）：
+        1. 视野状态：未探索黑雾格绝不进入返回列表；已探索格明确标记 `VISIBLE`（有视野）或 `REVEALED_FOG`（迷雾无视野）；
+        2. 地形/改良/城市（`VISIBLE` 与 `REVEALED_FOG` 均无状态直出）：包含地形、地貌、自然奇观、
+           湖泊、河流规范边位 `river_edges`（`["E", "SE", "SW"]`）、已揭盲归属 `owner_id`、
+           科技过滤后资源、已揭盲改良 `improvement` 与道路 `route_type`、掠夺态、古代遗迹及地块城市 `city`；
+        3. 实时单位（仅 `VISIBLE` 有效，`REVEALED_FOG` 恒为 `None`）：包含主单位兼容字段
+           `friendly_unit_id` / `enemy_unit`，以及完整叠栈列表 `friendly_units`（含 `is_combat` 区分兵力与工人）
+           与 `enemy_units`（已过滤隐形敌军）。
     """
 
     x: int
@@ -111,27 +149,34 @@ class ExploredTileDTO(Civ5BaseDTO):
     is_hills: bool = False
     is_mountain: bool = False
     is_water: bool = False
+    is_lake: bool = False
     is_fresh_water: bool = False
     has_river: bool = False
+    river_edges: list[RiverEdgeLiteral] = Field(default_factory=list)
     owner_id: int = -1
     resource_type: str | None = None
     resource_count: int | None = None
     yields: ExploredTileYieldsDTO = Field(default_factory=ExploredTileYieldsDTO)
 
-    # 仅实时可见格（VISIBLE）有效，迷雾格（REVEALED_FOG）恒为 None
+    # 已揭盲可见层（VISIBLE 与 REVEALED_FOG 均无状态返回，迷雾格取引擎已揭盲快照态）
     improvement: str | None = None
-    is_pillaged: bool | None = None
+    is_pillaged: bool | None = False
     route_type: str | None = None
-    is_route_pillaged: bool | None = None
-    has_goody_hut: bool | None = None
+    is_route_pillaged: bool | None = False
+    has_goody_hut: bool | None = False
+    city: ExploredTileCityDTO | None = None
+
+    # 仅实时可见格（VISIBLE）有效，迷雾格（REVEALED_FOG）恒为 None
     friendly_unit_id: int | None = None
     enemy_unit: EnemyUnitDTO | None = None
+    friendly_units: list[ExploredTileUnitBriefDTO] | None = None
+    enemy_units: list[EnemyUnitDTO] | None = None
 
 
 class ExploredMapDTO(Civ5BaseDTO):
     """全图探索分页/矩形窗口快照 DTO（`get_explored_map` 返回载荷）。
 
-    契约来源：`CAB_Collector_Tactical.lua` `GetExploredMapSnapshot`（L1067-L1188）。
+    契约来源：`CAB_Collector_Tactical.lua` `GetExploredMapSnapshot`（L1304-L1426）。
     """
 
     map_width: int = Field(default=0, ge=0)
@@ -165,7 +210,7 @@ class NotificationItemDTO(Civ5BaseDTO):
 class NotificationsDTO(Civ5BaseDTO):
     """本回合右侧事件通知流汇总 DTO（`get_notifications` 返回载荷）。
 
-    契约来源：`CAB_Collector_Tactical.lua` `GetNotifications`（L1198-L1243）。
+    契约来源：`CAB_Collector_Tactical.lua` `GetNotifications`（L1436-L1481）。
     """
 
     turn_number: int = 0
@@ -202,7 +247,7 @@ class TechTreeNodeDTO(Civ5BaseDTO):
 class TechTreeDTO(Civ5BaseDTO):
     """完整科技树 DAG 快照 DTO（`get_tech_tree` 返回载荷）。
 
-    契约来源：`CAB_Collector_Tactical.lua` `GetTechTree`（L1253-L1402）。
+    契约来源：`CAB_Collector_Tactical.lua` `GetTechTree`（L1491-L1640）。
     """
 
     current_research_id: int = -1
@@ -277,7 +322,9 @@ __all__ = [
     "CivTraitDTO",
     "ExploredMapDTO",
     "ExploredMapRectDTO",
+    "ExploredTileCityDTO",
     "ExploredTileDTO",
+    "ExploredTileUnitBriefDTO",
     "ExploredTileYieldsDTO",
     "GameMetadataDTO",
     "NotificationItemDTO",

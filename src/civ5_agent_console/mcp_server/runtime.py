@@ -776,7 +776,9 @@ class Civ5BridgeRuntime:
                                 "feature": tile.feature,
                                 "is_hills": tile.is_hills,
                                 "has_river": tile.has_river,
+                                "river_edges": list(tile.river_edges),
                                 "improvement": tile.improvement,
+                                "route_type": tile.route_type,
                                 "initially_revealed": True,
                             }
                 except Civ5McpError as exc:
@@ -798,6 +800,52 @@ class Civ5BridgeRuntime:
                     unit.unit_id,
                     exc,
                 )
+
+        # 尝试分页采集全图已探索地块（含远端迷雾区河流边位、已揭盲改良/道路、资源与城市），
+        # 遇到未实现 get_explored_map 的精简测试桩时优雅降级为仅依赖 unit_contexts 局部网格。
+        try:
+            exp_page = 1
+            exp_page_size = max(1, min(int(self._config.explored_map_max_page_size), 400))
+            while exp_page <= 64:
+                raw_emap = await ipc.send_request(
+                    "get_explored_map",
+                    {"page": exp_page, "page_size": exp_page_size, "only_visible": False},
+                )
+                emap = self._normalizer.normalize_explored_map(raw_emap)
+                for etile in emap.tiles:
+                    coord = (etile.x, etile.y)
+                    tile_entry: dict[str, Any] = {
+                        "x": etile.x,
+                        "y": etile.y,
+                        "terrain": etile.terrain,
+                        "feature": etile.feature,
+                        "natural_wonder": etile.natural_wonder,
+                        "is_hills": etile.is_hills,
+                        "is_mountain": etile.is_mountain,
+                        "is_water": etile.is_water,
+                        "is_lake": etile.is_lake,
+                        "is_fresh_water": etile.is_fresh_water,
+                        "has_river": etile.has_river,
+                        "river_edges": list(etile.river_edges),
+                        "owner_id": etile.owner_id,
+                        "resource_type": etile.resource_type,
+                        "resource_count": etile.resource_count,
+                        "yields": etile.yields.model_dump(),
+                        "improvement": etile.improvement,
+                        "is_pillaged": bool(etile.is_pillaged),
+                        "route_type": etile.route_type,
+                        "is_route_pillaged": bool(etile.is_route_pillaged),
+                        "has_goody_hut": bool(etile.has_goody_hut),
+                        "initially_revealed": True,
+                    }
+                    if etile.city is not None:
+                        tile_entry["city"] = etile.city.model_dump()
+                    tile_map[coord] = tile_entry
+                if not emap.has_more or not emap.tiles:
+                    break
+                exp_page += 1
+        except Civ5McpError as exc:
+            logger.debug("LIVE 录制快照采集 get_explored_map 不可用，回退局部网格: %s", exc)
 
         if overview.end_turn_status is None and end_turn_status is not None:
             overview = overview.model_copy(update={"end_turn_status": end_turn_status})

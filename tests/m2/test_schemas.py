@@ -626,7 +626,9 @@ def test_dev05_omitted_nullable_keys_and_extra_ignore() -> None:
         }
     )
     assert tile.feature is None
+    assert tile.river_edges == []
     assert tile.improvement is None
+    assert tile.route_type is None
     assert tile.friendly_unit_id is None
     assert tile.enemy_unit is None
     assert tile.city is None

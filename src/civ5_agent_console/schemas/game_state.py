@@ -21,6 +21,7 @@ from .common import (
     Civ5BaseDTO,
     EmpireIntelScopeLiteral,
     ProgressionScopeLiteral,
+    RiverEdgeLiteral,
     TileVisibilityLiteral,
     UnitCandidateActionTypeLiteral,
     UnitDomainLiteral,
@@ -135,7 +136,13 @@ class TurnOverviewDTO(Civ5BaseDTO):
 
 
 class TileDTO(Civ5BaseDTO):
-    """单位周边局部六边形地块信息（仅含 `VISIBLE` 与 `REVEALED_FOG`，对齐 [F6] 与《03》§2.2）。"""
+    """单位周边局部六边形地块信息（仅含 `VISIBLE` 与 `REVEALED_FOG`，对齐 [F6] 与《03》§2.2）。
+
+    说明：
+        - `VISIBLE` 与 `REVEALED_FOG` 均无状态返回地形、河流规范边位 `river_edges`、
+          已揭盲改良 `improvement`、道路 `route_type` 与城市 `city`；
+        - 仅 `VISIBLE` 格填充实时单位 `friendly_unit_id` 与 `enemy_unit`。
+    """
 
     x: int
     y: int
@@ -145,7 +152,9 @@ class TileDTO(Civ5BaseDTO):
     feature: str | None = None
     is_hills: bool = False
     has_river: bool = False
+    river_edges: list[RiverEdgeLiteral] = Field(default_factory=list)
     improvement: str | None = None
+    route_type: str | None = None
     friendly_unit_id: int | None = None
     enemy_unit: EnemyUnitDTO | None = None
     city: dict[str, Any] | None = None

@@ -4,7 +4,7 @@
     作为 `OfflineCiv5Sandbox` 的私有业务域协作模块，承接 `M2V2-WPA` 新增 5 项接口的
     同步内存沙盘模拟，确保 `MOCK` 与 `LIVE` 返回 100% 同构 DTO 且具备核心状态联动：
     1. `mock_get_game_metadata`：对局静态/半静态元数据与黄金时代进度；
-    2. `mock_get_explored_map`：分页/矩形窗已探索地图（严格执行迷雾分层 `M2-R02`）；
+    2. `mock_get_explored_map`：分页/矩形窗无状态已探索地图（含规范河流边位、已揭盲改良/道路/城市，严守 `M2-R02`）；
     3. `mock_get_notifications`：本回合右侧事件通知流；
     4. `mock_get_tech_tree`：基于当前科研状态合成一致的完整科技树 DAG；
     5. `mock_execute_unit_mission`：全量 31 类单位扩展任务轻量状态机（建城、改良、掠夺、
@@ -30,12 +30,15 @@ from civ5_agent_console.schemas import (
     EnemyUnitDTO,
     ExploredMapDTO,
     ExploredMapRectDTO,
+    ExploredTileCityDTO,
     ExploredTileDTO,
+    ExploredTileUnitBriefDTO,
     ExploredTileYieldsDTO,
     GameMetadataDTO,
     NotificationItemDTO,
     NotificationsDTO,
     PlotImprovementStateDTO,
+    RiverEdgeLiteral,
     TechTreeDTO,
     TechTreeNodeDTO,
     TechUnlocksDTO,
@@ -188,6 +191,118 @@ def mock_get_game_metadata(sandbox: Any) -> GameMetadataDTO:
     )
 
 
+_CANONICAL_RIVER_EDGES: tuple[RiverEdgeLiteral, ...] = ("E", "SE", "SW")
+
+
+def _normalize_mock_river_edges(meta: dict[str, Any]) -> list[RiverEdgeLiteral]:
+    """提取并规范化沙盘地块元数据中的六边形河流边列表。
+
+    为什么要这样做：
+        保证返回的 `river_edges` 严格按 `("E", "SE", "SW")` 规范顺序去重输出，
+        与 `CAB_Collector_Tactical.lua` `collectRiverEdges` 行为完全同构。
+    """
+    raw_edges = meta.get("river_edges")
+    if not isinstance(raw_edges, (list, tuple, set)):
+        return []
+    raw_set = {str(e).upper() for e in raw_edges if isinstance(e, str)}
+    return [edge for edge in _CANONICAL_RIVER_EDGES if edge in raw_set]
+
+
+def _build_mock_explored_tile_city(
+    sandbox: Any,
+    x: int,
+    y: int,
+    *,
+    meta: dict[str, Any],
+    is_vis: bool,
+) -> ExploredTileCityDTO | None:
+    """构造已探索地块上的城市摘要 DTO（支持己方城市、非己方城市及显式元数据覆盖）。
+
+    为什么要这样做：
+        人类玩家在迷雾（`REVEALED_FOG`）与可见格（`VISIBLE`）均可直接观察已探索城市，
+        自动关联沙盘城市池可让单次 `get_explored_map` 无状态返回城市全貌。
+    """
+    raw_city = meta.get("city")
+    if isinstance(raw_city, dict):
+        payload = dict(raw_city)
+        payload.setdefault("in_fog", not is_vis)
+        return ExploredTileCityDTO.model_validate(payload)
+
+    active_pid = int(getattr(sandbox, "_active_player_id", 0))
+    for our_city in getattr(sandbox, "_our_cities", {}).values():
+        if (our_city.x, our_city.y) == (x, y):
+            detail = getattr(sandbox, "_city_details", {}).get(our_city.city_id)
+            is_cap = bool(detail.city.is_capital) if detail is not None else False
+            is_pup = bool(detail.city.is_puppet) if detail is not None else False
+            return ExploredTileCityDTO(
+                city_id=our_city.city_id,
+                owner_id=active_pid,
+                name=our_city.name,
+                pop=our_city.pop,
+                hp=our_city.hp,
+                max_hp=our_city.max_hp,
+                is_capital=is_cap,
+                is_puppet=is_pup,
+                is_hostile=False,
+                in_fog=not is_vis,
+            )
+
+    war_teams: set[int] = getattr(sandbox, "_war_teams", set())
+    for enemy_city in getattr(sandbox, "_enemy_cities", {}).values():
+        if (enemy_city.x, enemy_city.y) == (x, y):
+            owner_id = enemy_city.owner_id if enemy_city.owner_id is not None else -1
+            is_hostile = bool(enemy_city.is_at_war) or (owner_id in war_teams)
+            return ExploredTileCityDTO(
+                city_id=enemy_city.city_id,
+                owner_id=owner_id,
+                name=enemy_city.name,
+                pop=enemy_city.pop or 0,
+                hp=enemy_city.hp,
+                max_hp=200,
+                is_capital=False,
+                is_puppet=False,
+                is_hostile=is_hostile,
+                in_fog=not is_vis,
+            )
+
+    return None
+
+
+def _collect_mock_visible_unit_stacks(
+    sandbox: Any,
+    x: int,
+    y: int,
+) -> tuple[list[ExploredTileUnitBriefDTO], list[EnemyUnitDTO]]:
+    """收集实时可见地块上的全部存活友军简表与全部可见敌军列表。
+
+    为什么要这样做：
+        区分战斗兵力（`is_combat=True`）与工人/移民等平民单位（`is_combat=False`），
+        完整保留同格军民叠栈信息，避免单值 `friendly_unit_id` 掩盖叠栈工人。
+    """
+    friendly_stack: list[ExploredTileUnitBriefDTO] = []
+    for unit_id in sorted(getattr(sandbox, "_our_units", {})):
+        u = sandbox._our_units[unit_id]
+        if u.hp > 0 and (u.x, u.y) == (x, y):
+            friendly_stack.append(
+                ExploredTileUnitBriefDTO(
+                    unit_id=u.unit_id,
+                    unit_type=u.unit_type,
+                    name=u.name,
+                    domain=u.domain,
+                    is_combat=(u.combat_str > 0 or u.ranged_str > 0),
+                    hp=u.hp,
+                )
+            )
+
+    enemy_stack: list[EnemyUnitDTO] = []
+    for enemy_id in sorted(getattr(sandbox, "_all_truth_enemies", {})):
+        e = sandbox._all_truth_enemies[enemy_id]
+        if e.hp > 0 and not e.enemy_killed and (e.x, e.y) == (x, y):
+            enemy_stack.append(e.model_copy(deep=True))
+
+    return friendly_stack, enemy_stack
+
+
 def mock_get_explored_map(
     sandbox: Any,
     *,
@@ -203,8 +318,10 @@ def mock_get_explored_map(
 
     为什么要这样做：
         1. 绝不导出未探索黑雾格（仅遍历 `sandbox._revealed_coords`）；
-        2. 迷雾格（`REVEALED_FOG`）绝不填充动态改良、道路、掠夺态、古代遗迹或单位信息；
-        3. 与 `CAB_Collector.GetExploredMapSnapshot` 保持完全一致的分页与矩形归一化语义。
+        2. 已探索格（`VISIBLE` 与 `REVEALED_FOG`）无状态直出地形、河流边位 `river_edges`、
+           湖泊、已揭盲归属/改良/道路、掠夺态、古代遗迹及城市摘要；
+        3. 迷雾格（`REVEALED_FOG`）绝不填充任何实时兵力或工人等单位信息；
+        4. 与 `CAB_Collector.GetExploredMapSnapshot` 保持完全一致的分页与矩形归一化语义。
     """
     if page < 1:
         raise LuaRpcError("Invalid 'page': expected integer >= 1", code="INVALID_PARAMS")
@@ -260,6 +377,9 @@ def mock_get_explored_map(
         feature = meta.get("feature")
         is_hills = bool(meta.get("is_hills", False))
         is_water = bool(meta.get("is_water", terrain in ("TERRAIN_COAST", "TERRAIN_OCEAN")))
+        is_lake = bool(meta.get("is_lake", False))
+        river_edges = _normalize_mock_river_edges(meta)
+        has_river = bool(meta.get("has_river", False)) or bool(river_edges)
         raw_yields = meta.get("yields")
         yields_dto = (
             ExploredTileYieldsDTO.model_validate(raw_yields)
@@ -267,8 +387,33 @@ def mock_get_explored_map(
             else ExploredTileYieldsDTO(
                 food=1 if not is_hills and not is_water else (1 if is_water else 0),
                 production=2 if is_hills else 1,
-                gold=1 if meta.get("has_river") else 0,
+                gold=1 if has_river else 0,
             )
+        )
+
+        owner_raw = (
+            meta.get("revealed_owner_id", meta.get("owner_id", -1))
+            if not is_vis
+            else meta.get("owner_id", -1)
+        )
+        imp_raw = (
+            meta.get("revealed_improvement", meta.get("improvement"))
+            if not is_vis
+            else meta.get("improvement")
+        )
+        imp_val = imp_raw if isinstance(imp_raw, str) else None
+        route_raw = (
+            meta.get("revealed_route_type", meta.get("route_type"))
+            if not is_vis
+            else meta.get("route_type")
+        )
+        route_val = route_raw if isinstance(route_raw, str) else None
+        city_dto = _build_mock_explored_tile_city(
+            sandbox,
+            cx,
+            cy,
+            meta=meta,
+            is_vis=is_vis,
         )
 
         tile_kwargs: dict[str, Any] = {
@@ -283,9 +428,11 @@ def mock_get_explored_map(
             "is_hills": is_hills,
             "is_mountain": bool(meta.get("is_mountain", terrain == "TERRAIN_MOUNTAIN")),
             "is_water": is_water,
-            "is_fresh_water": bool(meta.get("is_fresh_water", meta.get("has_river", False))),
-            "has_river": bool(meta.get("has_river", False)),
-            "owner_id": int(meta.get("owner_id", -1)),
+            "is_lake": is_lake,
+            "is_fresh_water": bool(meta.get("is_fresh_water", has_river or is_lake)),
+            "has_river": has_river,
+            "river_edges": river_edges,
+            "owner_id": int(owner_raw),
             "resource_type": meta.get("resource_type")
             if isinstance(meta.get("resource_type"), str)
             else None,
@@ -293,25 +440,27 @@ def mock_get_explored_map(
             if isinstance(meta.get("resource_count"), int)
             else None,
             "yields": yields_dto,
+            "improvement": imp_val,
+            "is_pillaged": bool(meta.get("is_pillaged", False)) if imp_val is not None else False,
+            "route_type": route_val,
+            "is_route_pillaged": bool(meta.get("is_route_pillaged", False))
+            if route_val is not None
+            else False,
+            "has_goody_hut": bool(meta.get("has_goody_hut", False)),
+            "city": city_dto,
         }
 
-        # 仅实时可见格导出动态状态，迷雾格严格保持 None（M2-R02）
+        # 仅实时可见格导出兵力与工人等实时单位状态，迷雾格严格保持 None（M2-R02）
         if is_vis:
             friendly = sandbox._is_coord_occupied_by_friendly(cx, cy)
             enemy = sandbox._find_visible_enemy_at(cx, cy)
+            friendly_stack, enemy_stack = _collect_mock_visible_unit_stacks(sandbox, cx, cy)
             tile_kwargs.update(
                 {
-                    "improvement": meta.get("improvement")
-                    if isinstance(meta.get("improvement"), str)
-                    else None,
-                    "is_pillaged": bool(meta.get("is_pillaged", False)),
-                    "route_type": meta.get("route_type")
-                    if isinstance(meta.get("route_type"), str)
-                    else None,
-                    "is_route_pillaged": bool(meta.get("is_route_pillaged", False)),
-                    "has_goody_hut": bool(meta.get("has_goody_hut", False)),
                     "friendly_unit_id": friendly.unit_id if friendly is not None else None,
                     "enemy_unit": enemy.model_copy(deep=True) if enemy is not None else None,
+                    "friendly_units": friendly_stack,
+                    "enemy_units": enemy_stack,
                 }
             )
 
@@ -606,9 +755,11 @@ def mock_execute_unit_mission(
         imp_name, route_name = _BUILD_TO_IMPROVEMENT.get(clean_build, (clean_build, None))
         if imp_name is not None:
             meta["improvement"] = imp_name
+            meta.pop("revealed_improvement", None)
             meta["is_pillaged"] = False
         if route_name is not None:
             meta["route_type"] = route_name
+            meta.pop("revealed_route_type", None)
             meta["is_route_pillaged"] = False
         unit.moves_left = 0.0
         sandbox._unit_skipped_this_turn.add(unit_id)

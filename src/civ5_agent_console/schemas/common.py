@@ -38,6 +38,9 @@ UnitDomainLiteral = Literal["LAND", "AIR", "SEA"]
 TileVisibilityLiteral = Literal["VISIBLE", "REVEALED_FOG"]
 """局部六边形地块可见性字面量（严格排除未探索黑雾，落实 `M2-R02`）。"""
 
+RiverEdgeLiteral = Literal["E", "SE", "SW"]
+"""六边形地块规范河流边字面量（东 / 东南 / 西南，对应 `IsWOfRiver` / `IsNWOfRiver` / `IsNEOfRiver`）。"""
+
 ActionTypeLiteral = Literal[
     "MOVE_STEP",
     "MELEE_ATTACK",
@@ -179,6 +182,7 @@ __all__ = [
     "ProgressionScopeLiteral",
     "ReadOnlyBlockedDTO",
     "RiskCategoryLiteral",
+    "RiverEdgeLiteral",
     "RuntimeMode",
     "TileVisibilityLiteral",
     "ToolErrorDTO",

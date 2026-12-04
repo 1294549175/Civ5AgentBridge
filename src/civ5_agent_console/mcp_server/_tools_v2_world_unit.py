@@ -56,7 +56,14 @@ def register_world_unit_tools(
         y2: int | None = None,
         only_visible: bool = False,
     ) -> Any:
-        """分页或按矩形窗口查询已探索地图地块（严守战争迷雾，迷雾格不返回动态单位/改良）。
+        """分页或按矩形窗口无状态查询已探索地图地块（严守战争迷雾，实现等价于人类玩家的无状态感知）。
+
+        视野分层语义（无需调用方维护跨回合缓存）：
+            1. 未探索黑雾格绝不返回；已探索格通过 `visibility` 区分 `VISIBLE`（有视野）与 `REVEALED_FOG`（迷雾无视野）；
+            2. `VISIBLE` 与 `REVEALED_FOG` 均无状态直出地形、规范河流边位 `river_edges`（`["E","SE","SW"]`）、
+               湖泊 `is_lake`、已揭盲归属 `owner_id`、科技过滤资源、已揭盲改良 `improvement` 与道路 `route_type`、
+               掠夺态、古代遗迹及城市摘要 `city`；
+            3. 仅 `VISIBLE` 格返回实时兵力与工人单位（`friendly_unit_id`、`enemy_unit` 及完整叠栈 `friendly_units`、`enemy_units`）。
 
         参数：
             page: 页码（从 1 开始，默认 1）。

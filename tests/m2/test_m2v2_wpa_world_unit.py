@@ -102,6 +102,8 @@ def test_normalizer_wpa_dev05_empty_tables_and_immutability() -> None:
                 "y": 6,
                 "visibility": "REVEALED_FOG",
                 "terrain": "TERRAIN_GRASS",
+                "river_edges": {},  # Lua 空表清洗为空列表 []
+                "city": [],  # Lua 空数组清洗为 None
                 "yields": [],  # 空数组清洗为默认 ExploredTileYieldsDTO
             }
         ],
@@ -110,7 +112,10 @@ def test_normalizer_wpa_dev05_empty_tables_and_immutability() -> None:
     assert isinstance(map_dto, ExploredMapDTO)
     assert map_dto.rect is None
     assert len(map_dto.tiles) == 1
+    assert map_dto.tiles[0].river_edges == []
+    assert map_dto.tiles[0].city is None
     assert map_dto.tiles[0].enemy_unit is None
+    assert map_dto.tiles[0].friendly_units is None
 
     raw_notif: dict[str, Any] = {"turn_number": 45, "count": 0, "notifications": {}}
     notif_dto = norm.normalize_notifications(raw_notif)
@@ -175,7 +180,7 @@ async def test_mock_readonly_world_queries_and_fog_isolation() -> None:
     assert meta.map_width > 0 and meta.map_height > 0
     assert len(meta.enabled_victories) >= 1
 
-    # 刻意制造一个 REVEALED_FOG 格并在底层写入改良，验证 get_explored_map 绝不泄露
+    # 制造一个 REVEALED_FOG 格，验证无状态保留地形/河流边/已揭盲改良/道路/城市，且绝不泄露迷雾内兵力与未探明改良
     sb = rt._sandbox
     assert sb is not None
     fog_coord = (0, 0)
@@ -184,8 +189,18 @@ async def test_mock_readonly_world_queries_and_fog_isolation() -> None:
         "x": 0,
         "y": 0,
         "terrain": "TERRAIN_PLAINS",
+        "river_edges": ["SW", "E"],
         "improvement": "IMPROVEMENT_MINE",
+        "revealed_improvement": "IMPROVEMENT_FARM",
+        "route_type": "ROUTE_ROAD",
         "has_goody_hut": True,
+        "city": {
+            "city_id": "2:9",
+            "owner_id": 2,
+            "name": "FogCity",
+            "pop": 3,
+            "hp": 200,
+        },
     }
     # 在黑雾格放一个未探索地块，验证绝不出现在 explored_map 中
     black_fog_coord = (39, 29)
@@ -205,9 +220,18 @@ async def test_mock_readonly_world_queries_and_fog_isolation() -> None:
     assert rect_map.matched_total == 1
     fog_tile = rect_map.tiles[0]
     assert fog_tile.visibility == "REVEALED_FOG"
-    assert fog_tile.improvement is None
-    assert fog_tile.has_goody_hut is None
+    assert fog_tile.has_river is True
+    assert fog_tile.river_edges == ["E", "SW"]
+    assert fog_tile.improvement == "IMPROVEMENT_FARM"
+    assert fog_tile.route_type == "ROUTE_ROAD"
+    assert fog_tile.has_goody_hut is True
+    assert fog_tile.city is not None
+    assert fog_tile.city.name == "FogCity"
+    assert fog_tile.city.in_fog is True
+    assert fog_tile.friendly_unit_id is None
+    assert fog_tile.friendly_units is None
     assert fog_tile.enemy_unit is None
+    assert fog_tile.enemy_units is None
 
     # only_visible=True 时该迷雾格被过滤
     vis_only = await rt.get_explored_map(page=1, page_size=10, x1=0, y1=0, x2=0, y2=0, only_visible=True)
@@ -401,6 +425,7 @@ async def test_live_dual_process_wpa_ipc_chunking_and_ai_turn_whitelist(tmp_path
         cfg = McpServerConfig.from_env_and_args(
             cli_overrides={
                 "mock_snapshot_path": str(resolve_default_mock_snapshot_path()),
+                "snapshots_dir": str(tmp_path / "snapshots"),
             },
             env={},
         )
@@ -416,6 +441,22 @@ async def test_live_dual_process_wpa_ipc_chunking_and_ai_turn_whitelist(tmp_path
         assert emap.revealed_total == 3
         assert len(emap.tiles) == 2
         assert emap.has_more is True
+        assert emap.tiles[0].river_edges == ["E", "SW"]
+        assert emap.tiles[0].city is not None
+        assert emap.tiles[0].city.name == "Beijing"
+        assert emap.tiles[1].friendly_units is not None
+        assert emap.tiles[1].friendly_units[0].is_combat is True
+
+        # 验证 LIVE 录制快照切入 MOCK 后，远端迷雾格 (16, 20) 的改良与道路及可见格河流边完整保留
+        snap_path = await rt.save_turn_snapshot("wpa_full_map")
+        await rt.load_turn_snapshot(snap_path)
+        mock_fog = await rt.get_explored_map(page=1, page_size=10, x1=16, y1=20, x2=16, y2=20)
+        assert len(mock_fog.tiles) == 1
+        assert mock_fog.tiles[0].visibility == "REVEALED_FOG"
+        assert mock_fog.tiles[0].improvement == "IMPROVEMENT_TRADING_POST"
+        assert mock_fog.tiles[0].route_type == "ROUTE_ROAD"
+        assert mock_fog.tiles[0].friendly_units is None
+        await rt.switch_to_live(str(db_path))
 
         notifs = await rt.get_notifications()
         assert notifs.count == 1
