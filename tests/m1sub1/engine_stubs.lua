@@ -981,13 +981,16 @@ local CITY_FIELDS = fieldSet({
 })
 
 local PLOT_FIELDS = fieldSet({
-    "terrain", "feature", "hills", "river", "mountain", "impassable", "fighting",
-    "improvement", "resource", "resourceKnownBy", "owner",
+    "terrain", "feature", "hills", "river", "wOfRiver", "nwOfRiver", "neOfRiver", "lake", "freshWater",
+    "mountain", "impassable", "fighting",
+    "improvement", "revealedImprovement", "improvementPillaged",
+    "route", "revealedRoute", "routePillaged", "goody",
+    "resource", "resourceKnownBy", "owner", "revealedOwner",
     "revealed", "visible",
     "isVisibleEnemyUnit", "isEnemyCity",
 }, {
     feature = -1, hills = false, river = false, mountain = false, impassable = false, fighting = false,
-    improvement = -1, resource = -1, owner = -1,
+    improvement = -1, route = -1, resource = -1, owner = -1,
 })
 
 -- -----------------------------------------------------------------------------
@@ -1008,6 +1011,12 @@ PlotMethods.GetUnit = function(p, index)
 end
 
 PlotMethods.GetOwner = function(p) return p._s.owner end
+PlotMethods.GetRevealedOwner = function(p, team)
+    local ro = p._s.revealedOwner
+    if type(ro) == "table" and ro[team] ~= nil then return ro[team] end
+    if type(ro) == "number" then return ro end
+    return p._s.owner
+end
 PlotMethods.GetPlotCity = function(p) return p._s.city end
 PlotMethods.IsCity = function(p) return p._s.city ~= nil end
 
@@ -1015,6 +1024,11 @@ PlotMethods.GetTerrainType = function(p) return p._s.terrain end
 PlotMethods.GetFeatureType = function(p) return p._s.feature end
 PlotMethods.IsHills = function(p) return p._s.hills == true end
 PlotMethods.IsRiver = function(p) return p._s.river == true end
+PlotMethods.IsWOfRiver = function(p) return p._s.wOfRiver == true end
+PlotMethods.IsNWOfRiver = function(p) return p._s.nwOfRiver == true end
+PlotMethods.IsNEOfRiver = function(p) return p._s.neOfRiver == true end
+PlotMethods.IsLake = function(p) return p._s.lake == true end
+PlotMethods.IsFreshWater = function(p) return p._s.freshWater == true or p._s.river == true or p._s.lake == true end
 PlotMethods.IsMountain = function(p) return p._s.mountain == true end
 
 PlotMethods.IsWater = function(p)
@@ -1025,6 +1039,22 @@ PlotMethods.IsImpassable = function(p) return p._s.impassable == true end
 PlotMethods.IsFighting = function(p) return p._s.fighting == true end
 
 PlotMethods.GetImprovementType = function(p) return p._s.improvement end
+PlotMethods.GetRevealedImprovementType = function(p, team)
+    local ri = p._s.revealedImprovement
+    if type(ri) == "table" and ri[team] ~= nil then return ri[team] end
+    if type(ri) == "number" then return ri end
+    return p._s.improvement
+end
+PlotMethods.IsImprovementPillaged = function(p) return p._s.improvementPillaged == true end
+PlotMethods.GetRouteType = function(p) return p._s.route or -1 end
+PlotMethods.GetRevealedRouteType = function(p, team)
+    local rr = p._s.revealedRoute
+    if type(rr) == "table" and rr[team] ~= nil then return rr[team] end
+    if type(rr) == "number" then return rr end
+    return p._s.route or -1
+end
+PlotMethods.IsRoutePillaged = function(p) return p._s.routePillaged == true end
+PlotMethods.IsGoody = function(p) return p._s.goody == true end
 -- F-06：传入 activeTeam 时仅返回该队伍已解锁科技的资源；若未解锁返回 -1
 PlotMethods.GetResourceType = function(p, team)
     local known = p._s.resourceKnownBy
@@ -2179,10 +2209,22 @@ function WorldMethods:setPlot(x, y, spec)
     override(p, "resourceKnownBy", s.resourceKnownBy)
     override(p, "hills", s.hills)
     override(p, "river", s.river)
+    override(p, "wOfRiver", s.wOfRiver)
+    override(p, "nwOfRiver", s.nwOfRiver)
+    override(p, "neOfRiver", s.neOfRiver)
+    override(p, "lake", s.lake)
+    override(p, "freshWater", s.freshWater)
     override(p, "mountain", s.mountain)
     override(p, "impassable", s.impassable)
     override(p, "fighting", s.fighting)
     override(p, "owner", s.owner)
+    override(p, "revealedOwner", s.revealedOwner)
+    override(p, "revealedImprovement", s.revealedImprovement)
+    override(p, "improvementPillaged", s.improvementPillaged)
+    override(p, "route", s.route)
+    override(p, "revealedRoute", s.revealedRoute)
+    override(p, "routePillaged", s.routePillaged)
+    override(p, "goody", s.goody)
     override(p, "isVisibleEnemyUnit", s.isVisibleEnemyUnit)
     override(p, "isEnemyCity", s.isEnemyCity)
     if s.revealed ~= nil then

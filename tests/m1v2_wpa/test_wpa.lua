@@ -218,13 +218,36 @@ test("WPA-02", "GetExploredMapSnapshot：分页、矩形窗口、科技资源过
 
     -- (1,1) 实时可见：带己方可见资源、改良、隐形敌军 + 普通敌军
     w:show(0, 1, 1)
-    w:setPlot(1, 1, { terrain = 0, hills = true, improvement = 0, resource = 0, resourceKnownBy = { [0] = true } })
+    w:setPlot(1, 1, {
+        terrain = 0,
+        hills = true,
+        river = true,
+        wOfRiver = true,
+        neOfRiver = true,
+        improvement = 0,
+        resource = 0,
+        resourceKnownBy = { [0] = true },
+    })
+    w:addUnit({ owner = 0, id = 1, unitType = "UNIT_WARRIOR", x = 1, y = 1 })
+    w:addUnit({ owner = 0, id = 2, unitType = "UNIT_WORKER", x = 1, y = 1 })
     w:addUnit({ owner = 1, id = 10, unitType = "UNIT_WARRIOR", x = 1, y = 1, invisibleTo = { [0] = true } })
 
-    -- (2,1) 已探索迷雾：带敌军与改良，迷雾格严禁泄露
+    -- (2,1) 已探索迷雾：带已揭盲农田（但敌方后来在迷雾里改建成矿场，未重新探明不应泄露新矿场）、敌城与敌军
     w:reveal(0, 2, 1)
-    w:setPlot(2, 1, { terrain = 1, improvement = 1, resource = 1, resourceKnownBy = { [0] = false } })
+    w:setPlot(2, 1, {
+        terrain = 1,
+        river = true,
+        nwOfRiver = true,
+        improvement = 1,
+        revealedImprovement = { [0] = 0 },
+        owner = 1,
+        revealedOwner = { [0] = -1 },
+        resource = 1,
+        resourceKnownBy = { [0] = false },
+    })
+    w:addCity({ owner = 1, id = 20, name = "Sparta", x = 2, y = 1, pop = 4, damage = 20, maxHp = 200 })
     w:addUnit({ owner = 1, id = 11, unitType = "UNIT_WARRIOR", x = 2, y = 1 })
+    w:addUnit({ owner = 1, id = 12, unitType = "UNIT_WORKER", x = 2, y = 1 })
 
     -- (3,1) 实时可见
     w:show(0, 3, 1)
@@ -252,22 +275,35 @@ test("WPA-02", "GetExploredMapSnapshot：分页、矩形窗口、科技资源过
     end
     isNil(byCoord["4:1"], "F-05：黑雾格 (4,1) 绝不出现")
 
-    -- 校验可见格 (1,1)：隐形敌军屏蔽、资源按科技可见、改良导出
+    -- 校验可见格 (1,1)：隐形敌军屏蔽、资源按科技可见、河流边位与军民叠栈完整导出
     local t11 = byCoord["1:1"]
     notNil(t11)
     eq(t11.visibility, "VISIBLE")
     eq(t11.resource_type, "RESOURCE_HORSE", "已解锁资源应导出")
     eq(t11.improvement, "IMPROVEMENT_FARM", "可见格导出改良")
+    eq(#t11.river_edges, 2, "可见格导出 2 条规范河流边")
+    eq(t11.river_edges[1], "E")
+    eq(t11.river_edges[2], "SW")
+    eq(#t11.friendly_units, 2, "可见格完整导出战斗兵力与叠栈工人")
     isNil(t11.enemy_unit, "F-02：隐形敌军严禁导出")
+    eq(#t11.enemy_units, 0, "F-02：隐形敌军不进入 enemy_units")
 
-    -- 校验迷雾格 (2,1)：未解锁科技资源屏蔽、严禁导出改良/单位/遗迹
+    -- 校验迷雾格 (2,1)：无状态保留已揭盲改良/河流边/城市/已揭盲归属，严禁泄露新建改良与任何单位
     local t21 = byCoord["2:1"]
     notNil(t21)
     eq(t21.visibility, "REVEALED_FOG")
     isNil(t21.resource_type, "F-06：未解锁科技资源严禁导出")
-    isNil(t21.improvement, "F-04：迷雾格严禁导出改良")
+    eq(t21.improvement, "IMPROVEMENT_FARM", "迷雾格保留上次所见农田，且不泄露未探明的新矿场")
+    eq(t21.owner_id, -1, "迷雾格返回 GetRevealedOwner 而非实时扩边归属")
+    eq(#t21.river_edges, 1, "迷雾格保留河流边位")
+    eq(t21.river_edges[1], "SE")
+    notNil(t21.city, "迷雾格无状态导出已探索城市")
+    eq(t21.city.name, "Sparta")
+    truthy(t21.city.in_fog, "迷雾中城市标记 in_fog == true")
+    isNil(t21.friendly_unit_id, "F-01：迷雾格严禁导出友军")
+    isNil(t21.friendly_units, "F-01：迷雾格 friendly_units 恒为 nil")
     isNil(t21.enemy_unit, "F-01：迷雾格严禁导出敌军")
-    isNil(t21.has_goody_hut, "F-04：迷雾格严禁导出遗迹")
+    isNil(t21.enemy_units, "F-01：迷雾格 enemy_units 恒为 nil")
 
     -- 3. only_visible 过滤
     local visOnly = CAB_Collector.GetExploredMapSnapshot(0, { only_visible = true })

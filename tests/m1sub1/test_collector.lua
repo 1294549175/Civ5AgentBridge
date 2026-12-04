@@ -1647,8 +1647,8 @@ test("T-20", "F6：surrounding_tiles 三层迷雾脱敏、军民叠栈优先主�
         canMoveThrough = true,
     })
 
-    -- (10,6) 己方单位所在格：可见 + 己方民用叠栈 + 改良设施
-    w:setPlot(10, 6, { terrain = "TERRAIN_PLAINS", feature = "FEATURE_FOREST", hills = true, river = true, improvement = "IMPROVEMENT_FARM" })
+    -- (10,6) 己方单位所在格：可见 + 己方民用叠栈 + 改良设施 + 河流边位
+    w:setPlot(10, 6, { terrain = "TERRAIN_PLAINS", feature = "FEATURE_FOREST", hills = true, river = true, wOfRiver = true, neOfRiver = true, improvement = "IMPROVEMENT_FARM" })
     w:show(0, 10, 6)
     w:addUnit({ owner = 0, id = 2, unitType = "UNIT_WORKER", x = 10, y = 6 })
 
@@ -1662,8 +1662,8 @@ test("T-20", "F6：surrounding_tiles 三层迷雾脱敏、军民叠栈优先主�
     w:show(0, 9, 6)
     w:addUnit({ owner = 1, id = 12, unitType = "UNIT_TRIREME", x = 9, y = 6, invisibleTo = { [0] = true } })
 
-    -- (10,5) 已探索迷雾格（F-04）：含改良、己方单位、敌军单位与交战敌城 -> 必须省略 improvement/单位，保留静态地形与 city
-    w:setPlot(10, 5, { terrain = "TERRAIN_DESERT", hills = true, river = true, improvement = "IMPROVEMENT_PASTURE" })
+    -- (10,5) 已探索迷雾格（F-04）：含已揭盲改良、己方单位、敌军单位与交战敌城 -> 保留地形/河流边/已揭盲改良/city，严禁包含任何单位
+    w:setPlot(10, 5, { terrain = "TERRAIN_DESERT", hills = true, river = true, nwOfRiver = true, improvement = "IMPROVEMENT_PASTURE" })
     w:reveal(0, 10, 5)
     w:addUnit({ owner = 0, id = 3, unitType = "UNIT_WORKER", x = 10, y = 5 })
     w:addUnit({ owner = 1, id = 13, unitType = "UNIT_WARRIOR", x = 10, y = 5 })
@@ -1689,6 +1689,9 @@ test("T-20", "F6：surrounding_tiles 三层迷雾脱敏、军民叠栈优先主�
     eq(tCenter.feature, "FEATURE_FOREST", "地貌")
     truthy(tCenter.is_hills, "丘陵")
     truthy(tCenter.has_river, "河流")
+    eq(#tCenter.river_edges, 2, "中心格两条河流边")
+    eq(tCenter.river_edges[1], "E", "第一条规范边 E")
+    eq(tCenter.river_edges[2], "SW", "第二条规范边 SW")
     eq(tCenter.improvement, "IMPROVEMENT_FARM", "可见格导出改良")
     eq(tCenter.friendly_unit_id, 1, "军民叠栈优先导出战斗单位 ID=1")
     isNil(tCenter.enemy_unit, "无敌军")
@@ -1704,16 +1707,21 @@ test("T-20", "F6：surrounding_tiles 三层迷雾脱敏、军民叠栈优先主�
     eq(tInv.visibility, "VISIBLE", "(9,6) 实时可见")
     isNil(tInv.enemy_unit, "F-02：隐形敌军严禁导出至 surrounding_tiles")
 
-    -- F-04：迷雾格严格脱敏键集合断言
+    -- F-04：迷雾格保留已揭盲改良/河流边/城市，严禁暴露单位
     local tFog = byKey["10:5"]
     exactKeys(tFog, {
         "__is_object", "x", "y", "distance", "visibility",
-        "terrain", "is_hills", "has_river", "city",
-    }, "F-04：迷雾格严禁包含 improvement / friendly_unit_id / enemy_unit")
+        "terrain", "is_hills", "has_river", "river_edges", "improvement", "city",
+    }, "F-04：迷雾格保留已揭盲改良与河流边，严禁包含 friendly_unit_id / enemy_unit")
     eq(tFog.visibility, "REVEALED_FOG", "迷雾状态标记")
     eq(tFog.terrain, "TERRAIN_DESERT", "保留静态地形")
     truthy(tFog.is_hills, "保留丘陵")
     truthy(tFog.has_river, "保留河流")
+    eq(#tFog.river_edges, 1, "保留河流边位")
+    eq(tFog.river_edges[1], "SE", "迷雾格河流东南边 SE")
+    eq(tFog.improvement, "IMPROVEMENT_PASTURE", "迷雾格无状态保留已揭盲改良")
+    isNil(tFog.friendly_unit_id, "迷雾格绝不泄露友军工人")
+    isNil(tFog.enemy_unit, "迷雾格绝不泄露敌军兵力")
     notNil(tFog.city, "保留已探索城市基础信息")
     eq(tFog.city.name, "Carthage", "迷雾城市名")
     truthy(tFog.city.is_hostile, "交战敌城标 is_hostile = true")

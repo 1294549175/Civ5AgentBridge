@@ -68,6 +68,125 @@ local EXTENDED_INSTANT_ACTION_MAP = {
 }
 
 -- -----------------------------------------------------------------------------
+-- 函数：collectRiverEdges(pPlot)
+-- 做什么：采集六边形地块东（"E"）、东南（"SE"）、西南（"SW"）三条规范边的河流标记数组。
+-- 为什么：Civ5 尖顶六边形每条边由相邻两格共享，引擎原生以 IsWOfRiver（河在本格东侧）、
+--         IsNWOfRiver（河在本格东南侧）、IsNEOfRiver（河在本格西南侧）无冗余表示全图河流边；
+--         补齐该数组后上层可无状态精确绘制跨河边线与判定跨河移动。
+-- 输入：pPlot（Plot 对象）。
+-- 输出：有序字符串数组（元素取自 "E" / "SE" / "SW"，无河流边时为空表 {}）。
+-- -----------------------------------------------------------------------------
+local function collectRiverEdges(pPlot)
+    local edges = {}
+    if pPlot == nil then
+        return edges
+    end
+    local okW, isW = safeCallMethod(pPlot, "IsWOfRiver")
+    if okW and isW == true then
+        table.insert(edges, "E")
+    end
+    local okNW, isNW = safeCallMethod(pPlot, "IsNWOfRiver")
+    if okNW and isNW == true then
+        table.insert(edges, "SE")
+    end
+    local okNE, isNE = safeCallMethod(pPlot, "IsNEOfRiver")
+    if okNE and isNE == true then
+        table.insert(edges, "SW")
+    end
+    return edges
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：resolveRevealedOwner(pPlot, activeTeam, isVis)
+-- 做什么：按可见性解析地块归属玩家 ID（可见格取实时 GetOwner，迷雾格优先取 GetRevealedOwner）。
+-- 为什么：避免在 REVEALED_FOG 格直接调用 GetOwner 泄露他国未揭盲的文化扩边或买地，
+--         使迷雾领土边界与人类玩家所见完全一致。
+-- 输入：pPlot（Plot 对象）、activeTeam（队伍 ID）、isVis（boolean，是否实时可见）。
+-- 输出：整数玩家 ID（无主为 -1）。
+-- -----------------------------------------------------------------------------
+local function resolveRevealedOwner(pPlot, activeTeam, isVis)
+    if pPlot == nil then
+        return -1
+    end
+    if not isVis and activeTeam ~= nil then
+        local okRev, revOwner = safeCallMethod(pPlot, "GetRevealedOwner", activeTeam, false)
+        if okRev and isInteger(revOwner) then
+            return revOwner
+        end
+    end
+    return safeNumberMethod(pPlot, "GetOwner", -1)
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：resolveRevealedImprovementAndRoute(pPlot, activeTeam, isVis)
+-- 做什么：解析已探索地块的可见改良设施、道路类型及其掠夺状态。
+-- 为什么：人类玩家在已探索迷雾（REVEALED_FOG）中可直接看到上次探明的农田、矿山、
+--         蛮族营地与道路；通过 GetRevealedImprovementType / GetRevealedRouteType
+--         实现无状态直出，既防止改良/道路在迷雾中“消失”，又不泄露迷雾内新建改良。
+-- 输入：pPlot（Plot 对象）、activeTeam（队伍 ID）、isVis（boolean）。
+-- 输出：(impStr, isImpPillaged, routeStr, isRoutePillaged)。
+-- -----------------------------------------------------------------------------
+local function resolveRevealedImprovementAndRoute(pPlot, activeTeam, isVis)
+    if pPlot == nil then
+        return nil, false, nil, false
+    end
+
+    local impId = nil
+    if isVis then
+        local okImp, val = safeCallMethod(pPlot, "GetImprovementType")
+        if okImp then
+            impId = val
+        end
+    else
+        local okRevImp, revVal = safeCallMethod(pPlot, "GetRevealedImprovementType", activeTeam, false)
+        if okRevImp then
+            impId = revVal
+        else
+            local okFallback, fbVal = safeCallMethod(pPlot, "GetImprovementType")
+            if okFallback then
+                impId = fbVal
+            end
+        end
+    end
+    local impStr = (isInteger(impId) and impId >= 0)
+        and resolveRowType(GameInfo and GameInfo.Improvements, impId) or nil
+
+    local isImpPillaged = false
+    if impStr ~= nil then
+        local okImpPil, impPil = safeCallMethod(pPlot, "IsImprovementPillaged")
+        isImpPillaged = (okImpPil and impPil == true) or false
+    end
+
+    local routeId = nil
+    if isVis then
+        local okRt, rVal = safeCallMethod(pPlot, "GetRouteType")
+        if okRt then
+            routeId = rVal
+        end
+    else
+        local okRevRt, revRVal = safeCallMethod(pPlot, "GetRevealedRouteType", activeTeam, false)
+        if okRevRt then
+            routeId = revRVal
+        else
+            local okFallbackRt, fbRVal = safeCallMethod(pPlot, "GetRouteType")
+            if okFallbackRt then
+                routeId = fbRVal
+            end
+        end
+    end
+    local routeStr = (isInteger(routeId) and routeId >= 0)
+        and resolveRowType(GameInfo and GameInfo.Routes, routeId) or nil
+
+    local isRoutePillaged = false
+    if routeStr ~= nil then
+        local okRoutePil, routePil = safeCallMethod(pPlot, "IsRoutePillaged")
+        isRoutePillaged = (okRoutePil and routePil == true) or false
+    end
+
+    return impStr, isImpPillaged, routeStr, isRoutePillaged
+end
+
+-- -----------------------------------------------------------------------------
 -- 函数：findVisiblePrimaryEnemyUnit(pPlot, activePlayerID, activeTeam)
 -- 做什么：在已确认为实时可见的地块上，提取最具代表性的非隐形敌方存活 Unit 对象引用。
 -- 为什么：与 InspectPlotUnits 的主战优先及 F-02 隐形过滤口径保持 100% 一致，专门供
@@ -624,14 +743,11 @@ function CAB_Collector.BuildUnitContextAndCandidates(activePlayerID, unitID, rad
                             }
                         end
 
-                        -- 导出半径 r 内的已探索地块（F-04：非可见迷雾格省略 improvement/单位）
+                        -- 导出半径 r 内的已探索地块（VISIBLE 与 REVEALED_FOG 均保留已揭盲改良/道路/河流边/城市，仅 VISIBLE 导出单位）
                         if dist <= r then
                             local terrainStr = resolveRowType(GameInfo and GameInfo.Terrains, pPlot:GetTerrainType()) or "UNKNOWN"
                             local featureStr = resolveRowType(GameInfo and GameInfo.Features, pPlot:GetFeatureType())
-                            local improvementStr = nil
-                            if isVis then
-                                improvementStr = resolveRowType(GameInfo and GameInfo.Improvements, pPlot:GetImprovementType())
-                            end
+                            local improvementStr, _, routeStr, _ = resolveRevealedImprovementAndRoute(pPlot, activeTeam, isVis)
                             table.insert(tiles, {
                                 __is_object = true,
                                 x = px,
@@ -642,7 +758,9 @@ function CAB_Collector.BuildUnitContextAndCandidates(activePlayerID, unitID, rad
                                 feature = featureStr,
                                 is_hills = pPlot:IsHills() == true,
                                 has_river = pPlot:IsRiver() == true,
+                                river_edges = collectRiverEdges(pPlot),
                                 improvement = improvementStr,
+                                route_type = routeStr,
                                 friendly_unit_id = friendlyId,
                                 enemy_unit = enemyOnTile,
                                 city = cityDto,
@@ -958,16 +1076,130 @@ function CAB_Collector.GetGameMetadata(activePlayerID)
 end
 
 -- -----------------------------------------------------------------------------
--- 函数：serializeExploredPlot(pPlot, activePlayerID, activeTeam, isVis)
--- 做什么：将单个已探索地块按迷雾分层规则序列化为 ExploredPlotDTO。
--- 为什么：严格执行战争迷雾红线（F-01~F-05）：
+-- 函数：serializeExploredPlotCity(pPlot, activePlayerID, pActiveTeam, isVis)
+-- 做什么：将已探索地块上的城市序列化为 ExploredTileCityDTO（无城市时返回 nil）。
+-- 为什么：人类玩家在迷雾中同样能看见已探索城市的名称、归属、人口、首都星标等，
+--         内嵌至地块快照可支持模型单接口无状态感知全图城池分布。
+-- 输入：pPlot（已探索 Plot）、activePlayerID、pActiveTeam（Team 对象或 nil）、isVis（boolean）。
+-- 输出：ExploredTileCityDTO 表（带 __is_object = true）或 nil。
+-- -----------------------------------------------------------------------------
+local function serializeExploredPlotCity(pPlot, activePlayerID, pActiveTeam, isVis)
+    if pPlot == nil then
+        return nil
+    end
+    local okCity, pCity = safeCallMethod(pPlot, "GetPlotCity")
+    if not okCity or pCity == nil then
+        return nil
+    end
+
+    local cOwner = safeNumberMethod(pCity, "GetOwner", -1)
+    local rawCityId = safeNumberMethod(pCity, "GetID", 0)
+    local cityIdOut = (cOwner == activePlayerID)
+        and rawCityId
+        or (tostring(cOwner) .. ":" .. tostring(rawCityId))
+
+    local maxHp = getMaxCityHp(pCity)
+    local damage = safeNumberMethod(pCity, "GetDamage", 0)
+    local hp = math.max(0, maxHp - damage)
+    local pop = safeNumberMethod(pCity, "GetPopulation", 0)
+    local okCap, isCap = safeCallMethod(pCity, "IsCapital")
+    local okPup, isPup = safeCallMethod(pCity, "IsPuppet")
+    local isHostile = (cOwner ~= activePlayerID) and isTeamAtWarWithPlayer(pActiveTeam, cOwner)
+
+    local okName, rawName = safeCallMethod(pCity, "GetName")
+    local cityName = (okName and type(rawName) == "string") and rawName or ""
+
+    return {
+        __is_object = true,
+        city_id = cityIdOut,
+        owner_id = cOwner,
+        name = cityName,
+        pop = pop,
+        hp = hp,
+        max_hp = maxHp,
+        is_capital = (okCap and isCap == true) or false,
+        is_puppet = (okPup and isPup == true) or false,
+        is_hostile = isHostile,
+        in_fog = not isVis,
+    }
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：collectVisiblePlotUnitStacks(pPlot, activePlayerID, activeTeam)
+-- 做什么：采集实时可见地块上的全部存活友军简表（区分战斗兵力与工人/移民等平民）及全部非隐形敌军列表。
+-- 为什么：Civ5 支持战斗单位与工人/伟人同格叠栈，仅返回单值 friendly_unit_id / enemy_unit
+--         会漏掉叠栈平民单位；在 VISIBLE 格返回完整叠栈数组可让模型无状态掌握真实兵力与工人分布。
+-- 输入：pPlot（实时可见 Plot）、activePlayerID（玩家 ID）、activeTeam（队伍 ID）。
+-- 输出：(friendlyUnits: table[], enemyUnits: table[])。
+-- -----------------------------------------------------------------------------
+local function collectVisiblePlotUnitStacks(pPlot, activePlayerID, activeTeam)
+    local friendlyUnits = {}
+    local enemyUnits = {}
+    if pPlot == nil then
+        return friendlyUnits, enemyUnits
+    end
+
+    local numUnits = safeNumberMethod(pPlot, "GetNumUnits", 0)
+    for i = 0, numUnits - 1 do
+        local pUnit = pPlot:GetUnit(i)
+        if isUnitAlive(pUnit) then
+            local isCombat = (pUnit.IsCombatUnit ~= nil and pUnit:IsCombatUnit() == true) or false
+            if pUnit:GetOwner() == activePlayerID then
+                local domainStr = "LAND"
+                if DomainTypes ~= nil and pUnit.GetDomainType ~= nil then
+                    local dType = pUnit:GetDomainType()
+                    if dType == DomainTypes.DOMAIN_AIR then
+                        domainStr = "AIR"
+                    elseif dType == DomainTypes.DOMAIN_SEA then
+                        domainStr = "SEA"
+                    end
+                end
+                local maxHp = getMaxUnitHp(pUnit)
+                local dmg = pUnit:GetDamage() or 0
+                local hp = math.max(0, maxHp - dmg)
+                local okName, rawName = safeCallMethod(pUnit, "GetName")
+                table.insert(friendlyUnits, {
+                    __is_object = true,
+                    unit_id = pUnit:GetID(),
+                    unit_type = resolveUnitTypeStr(pUnit:GetUnitType()),
+                    name = safeLocale((okName and type(rawName) == "string") and rawName or ""),
+                    domain = domainStr,
+                    is_combat = isCombat,
+                    hp = hp,
+                })
+            else
+                local isInvisible = false
+                if activeTeam ~= nil and pUnit.IsInvisible ~= nil then
+                    local okInv, invRes = safeCallMethod(pUnit, "IsInvisible", activeTeam, false)
+                    if okInv and invRes == true then
+                        isInvisible = true
+                    end
+                end
+                if not isInvisible then
+                    local enemyDto = CAB_Collector.SerializeEnemyUnit(pUnit)
+                    if enemyDto ~= nil then
+                        table.insert(enemyUnits, enemyDto)
+                    end
+                end
+            end
+        end
+    end
+
+    return friendlyUnits, enemyUnits
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：serializeExploredPlot(pPlot, activePlayerID, activeTeam, pActiveTeam, isVis)
+-- 做什么：将单个已探索地块按人类玩家等价视野规则无状态序列化为 ExploredPlotDTO。
+-- 为什么：严格执行战争迷雾红线（F-01~F-06）：
 --   1. 资源严格经 pPlot:GetResourceType(activeTeam) 按己方科技过滤；
---   2. 迷雾格（REVEALED_FOG）绝不导出动态单位、未见改良、道路、掠夺态与遗迹；
---   3. 实时可见格（VISIBLE）经 InspectPlotUnits 自动过滤隐形敌军。
--- 输入：pPlot（已确认为 IsRevealed 的 Plot）、activePlayerID、activeTeam、isVis（boolean）。
+--   2. 已探索格（VISIBLE 与 REVEALED_FOG）无状态导出地形、河流边位 river_edges、湖泊、
+--      已揭盲归属/改良/道路、掠夺态、古代遗迹及地块城市摘要，无需上层维护跨回合缓存；
+--   3. 迷雾格（REVEALED_FOG）绝不导出任何兵力或工人单位，实时可见格（VISIBLE）自动过滤隐形敌军。
+-- 输入：pPlot（已确认为 IsRevealed 的 Plot）、activePlayerID、activeTeam、pActiveTeam、isVis（boolean）。
 -- 输出：ExploredPlotDTO（带 __is_object = true）。
 -- -----------------------------------------------------------------------------
-local function serializeExploredPlot(pPlot, activePlayerID, activeTeam, isVis)
+local function serializeExploredPlot(pPlot, activePlayerID, activeTeam, pActiveTeam, isVis)
     local terrainId = pPlot:GetTerrainType()
     local featureId = pPlot:GetFeatureType()
     local terrainStr = resolveRowType(GameInfo and GameInfo.Terrains, terrainId) or "UNKNOWN"
@@ -993,14 +1225,21 @@ local function serializeExploredPlot(pPlot, activePlayerID, activeTeam, isVis)
         end
     end
 
-    local ownerId = safeNumberMethod(pPlot, "GetOwner", -1)
+    local ownerId = resolveRevealedOwner(pPlot, activeTeam, isVis)
     local isHills = (pPlot.IsHills ~= nil and pPlot:IsHills() == true) or false
     local okMtn, mtnRes = safeCallMethod(pPlot, "IsMountain")
     local isMountain = (okMtn and mtnRes == true) or false
     local isWater = (pPlot.IsWater ~= nil and pPlot:IsWater() == true) or false
+    local okLake, lakeRes = safeCallMethod(pPlot, "IsLake")
+    local isLake = (okLake and lakeRes == true) or false
     local okFw, fwRes = safeCallMethod(pPlot, "IsFreshWater")
     local isFreshWater = (okFw and fwRes == true) or false
     local hasRiver = (pPlot.IsRiver ~= nil and pPlot:IsRiver() == true) or false
+    local riverEdges = collectRiverEdges(pPlot)
+
+    local impStr, isImpPillaged, routeStr, isRoutePillaged = resolveRevealedImprovementAndRoute(pPlot, activeTeam, isVis)
+    local okGoody, isGoody = safeCallMethod(pPlot, "IsGoody")
+    local cityDto = serializeExploredPlotCity(pPlot, activePlayerID, pActiveTeam, isVis)
 
     local yields = {
         __is_object = true,
@@ -1023,32 +1262,30 @@ local function serializeExploredPlot(pPlot, activePlayerID, activeTeam, isVis)
         is_hills = isHills,
         is_mountain = isMountain,
         is_water = isWater,
+        is_lake = isLake,
         is_fresh_water = isFreshWater,
         has_river = hasRiver,
+        river_edges = riverEdges,
         owner_id = ownerId,
         resource_type = resType,
         resource_count = resCount,
         yields = yields,
+        improvement = impStr,
+        is_pillaged = isImpPillaged,
+        route_type = routeStr,
+        is_route_pillaged = isRoutePillaged,
+        has_goody_hut = (okGoody and isGoody == true) or false,
+        city = cityDto,
     }
 
-    -- 仅实时可见格导出动态改良、道路、掠夺态、古代遗迹及单位信息（F-01 / F-02 / F-04）
+    -- 仅实时可见格导出兵力与工人等实时单位信息（F-01 / F-02：迷雾格严禁泄露任何单位）
     if isVis then
-        local impStr = resolveRowType(GameInfo and GameInfo.Improvements, pPlot:GetImprovementType())
-        local okImpPil, impPil = safeCallMethod(pPlot, "IsImprovementPillaged")
-        local okRoute, routeId = safeCallMethod(pPlot, "GetRouteType")
-        local routeStr = (okRoute and isInteger(routeId) and routeId >= 0)
-            and resolveRowType(GameInfo and GameInfo.Routes, routeId) or nil
-        local okRoutePil, routePil = safeCallMethod(pPlot, "IsRoutePillaged")
-        local okGoody, isGoody = safeCallMethod(pPlot, "IsGoody")
         local friendlyId, enemyDto = CAB_Collector.InspectPlotUnits(pPlot, activePlayerID)
-
-        dto.improvement = impStr
-        dto.is_pillaged = (okImpPil and impPil == true) or false
-        dto.route_type = routeStr
-        dto.is_route_pillaged = (okRoutePil and routePil == true) or false
-        dto.has_goody_hut = (okGoody and isGoody == true) or false
+        local friendlyUnits, enemyUnits = collectVisiblePlotUnitStacks(pPlot, activePlayerID, activeTeam)
         dto.friendly_unit_id = friendlyId
         dto.enemy_unit = enemyDto
+        dto.friendly_units = friendlyUnits
+        dto.enemy_units = enemyUnits
     end
 
     return dto
@@ -1108,6 +1345,7 @@ function CAB_Collector.GetExploredMapSnapshot(activePlayerID, queryParams)
 
     local onlyVisible = (qp.only_visible == true)
     local activeTeam = pPlayer:GetTeam()
+    local pActiveTeam = (Teams ~= nil and activeTeam ~= nil) and Teams[activeTeam] or nil
 
     local mapWidth, mapHeight = 0, 0
     if type(Map.GetGridSize) == "function" then
@@ -1140,7 +1378,7 @@ function CAB_Collector.GetExploredMapSnapshot(activePlayerID, queryParams)
         end
         matchedTotal = matchedTotal + 1
         if matchedTotal >= startItem and matchedTotal <= endItem then
-            table.insert(tiles, serializeExploredPlot(pPlot, activePlayerID, activeTeam, isVis))
+            table.insert(tiles, serializeExploredPlot(pPlot, activePlayerID, activeTeam, pActiveTeam, isVis))
         end
     end
 
