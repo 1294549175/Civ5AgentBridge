@@ -6,14 +6,16 @@
   1. 阶段 1（M2S1A ~ M2S4 独立子进程串行回归）：
      依次以独立子进程运行 `run_m2s1a_tests.py` ~ `run_m2s4_tests.py`，确保 `test_schemas.py`
      在洁净 `sys.modules` 进程中运行，不修改已冻结前序测试彻底闭环 `M2S1B-SYNC-07`；
-  2. 阶段 2（M2S6 环境、AST 红线与 18 工具契约审计）：
+  2. 阶段 2（M2-V2 环境、AST 红线与 54 标准工具契约审计）：
      - 核验 Python >= 3.14、`mcp`、`pydantic`、`pytest`、`server`、`cli` 可正常导入；
      - 核验 `civ5-mcp` console_scripts 入口可解析且可执行文件存在；
-     - 静态 AST 审计 `server.py`、`cli.py`、`__main__.py` 与 `mcp_server/__init__.py`
-       （严格对齐 M2-R01 依赖白名单与 M2-R06 零 print / stdout 约束）；
-     - 核验 `create_civ5_mcp_server` 精确注册 18 个标准 MCP Tools；
-  3. 阶段 3（M2S6 E2E 自动化测试集）：
-     以独立子进程执行 `pytest tests/m2/test_mcp_server_e2e.py -v`。
+     - 静态 AST 审计 `schemas/*.py`、`server.py`、`_tools_v2_*.py`、`_runtime_v2_*.py`、
+       `_mock_v2_*.py`、`cli.py`、`_oracle_cli.py`、`__main__.py` 与 `mcp_server/__init__.py`
+       （严格对齐 M2-R01 依赖白名单、M2-R06 零 print / stdout 约束与零 Oracle 暴露防作弊红线）；
+     - 核验 `create_civ5_mcp_server` 精确注册 54 个标准 MCP Tools 且不含任何 Oracle 工具；
+  3. 阶段 3（M2-V2 全量 E2E、WP0~WPF 专项与人类 GUI 等价性测试集）：
+     以独立子进程执行 `pytest` 覆盖 `test_mcp_server_e2e.py`、`test_m2v2_wp0_foundation.py` ~
+     `test_m2v2_wpf_oracle_cli.py` 以及 `test_m2v2_human_gui_parity_e2e.py`。
 
 运行方式（在任意目录均可，支持自动切入 `.venv`）：
     python Civ5AgentBridge/tests/run_m2_tests.py
@@ -41,7 +43,20 @@ import sys
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 TESTS_DIR = PROJECT_ROOT / "tests"
 VENV_DIR = PROJECT_ROOT / ".venv"
-E2E_TEST_FILE = TESTS_DIR / "m2" / "test_mcp_server_e2e.py"
+M2_TESTS_DIR = TESTS_DIR / "m2"
+E2E_TEST_FILE = M2_TESTS_DIR / "test_mcp_server_e2e.py"
+M2V2_PYTEST_FILES: tuple[Path, ...] = (
+    M2_TESTS_DIR / "test_mcp_server_e2e.py",
+    M2_TESTS_DIR / "test_m2v2_wp0_foundation.py",
+    M2_TESTS_DIR / "test_m2v2_wpa_world_unit.py",
+    M2_TESTS_DIR / "test_m2v2_wpb_city_gov.py",
+    M2_TESTS_DIR / "test_m2v2_wpc_domestic.py",
+    M2_TESTS_DIR / "test_m2v2_wpd_diplomacy.py",
+    M2_TESTS_DIR / "test_m2v2_wpe_world_systems.py",
+    M2_TESTS_DIR / "test_m2v2_wpf_oracle_cli.py",
+    M2_TESTS_DIR / "test_m2v2_human_gui_parity_e2e.py",
+)
+SCHEMAS_DIR = PROJECT_ROOT / "src" / "civ5_agent_console" / "schemas"
 MCP_SERVER_DIR = PROJECT_ROOT / "src" / "civ5_agent_console" / "mcp_server"
 
 SERVER_FILE = MCP_SERVER_DIR / "server.py"
@@ -248,6 +263,18 @@ def _is_allowed_oracle_cli_import(module_name: str, *, is_relative: bool = False
     return module_name in {f"civ5_agent_console.mcp_server.{sub}" for sub in _ORACLE_CLI_ALLOWED_LOCAL}
 
 
+def _is_allowed_schemas_import(module_name: str, *, is_relative: bool = False) -> bool:
+    """校验 `schemas/*.py` 纯 DTO 契约层导入白名单（严禁反向依赖 mcp_server/sqlite3/mcp/httpx）。"""
+    if is_relative:
+        return True
+    root = module_name.split(".")[0]
+    if root in _COMMON_FORBIDDEN_ROOTS or root == "mcp":
+        return False
+    if root in sys.stdlib_module_names or root in {"pydantic", "typing_extensions"}:
+        return True
+    return _is_schemas_module(module_name)
+
+
 def _is_allowed_main_import(module_name: str, *, is_relative: bool = False) -> bool:
     """校验 `__main__.py` 导入白名单（仅 stdlib 与 `.cli`）。"""
     if is_relative:
@@ -314,6 +341,8 @@ def _audit_m2s6_ast() -> list[str]:
         targets.append((p, p.name, _is_allowed_runtime_domain_import, True))
     for p in sorted(MCP_SERVER_DIR.glob("_mock_v2_*.py")):
         targets.append((p, p.name, _is_allowed_mock_domain_import, True))
+    for p in sorted(SCHEMAS_DIR.glob("*.py")):
+        targets.append((p, f"schemas/{p.name}", _is_allowed_schemas_import, True))
 
     for file_path, label, checker, forbid_stdout in targets:
         if not file_path.is_file():
@@ -396,8 +425,8 @@ def _run_stage1_prior_suites() -> tuple[int, int]:
 
 
 def _run_stage2_m2s6_audit() -> tuple[int, int]:
-    """阶段 2：M2S6 环境依赖、console script、AST 红线与 18 工具契约审计。"""
-    print("\n—— 阶段 2：M2S6 环境依赖、AST 红线与 18 工具契约审计 ——")
+    """阶段 2：M2-V2 环境依赖、console script、AST 红线与 54 工具契约审计。"""
+    print("\n—— 阶段 2：M2-V2 环境依赖、AST 红线与 54 标准工具契约审计 ——")
     passed = 0
     failed = 0
 
@@ -446,12 +475,14 @@ def _run_stage2_m2s6_audit() -> tuple[int, int]:
     # AST 红线与单向依赖白名单审计
     violations = _audit_m2s6_ast()
     _record(
-        "S6-01 静态 AST 零 print() / stdout 隔离 / 单向依赖白名单审计",
+        "S6-01 静态 AST 零 print() / stdout 隔离 / 单向依赖白名单与防作弊审计",
         not violations,
-        "server.py + cli.py + __main__.py + __init__.py" if not violations else "; ".join(violations),
+        "schemas/* + server + _tools/_runtime/_mock_v2_* + cli + _oracle_cli + __main__ + __init__"
+        if not violations
+        else "; ".join(violations),
     )
 
-    # 校验 18 个 MCP Tools 注册名称集合
+    # 校验 54 个标准 MCP Tools 注册名称集合与零 Oracle 暴露
     try:
         from civ5_agent_console.mcp_server.config import (
             McpServerConfig,
@@ -487,13 +518,14 @@ def _run_stage2_m2s6_audit() -> tuple[int, int]:
 
 
 def _run_stage3_e2e_pytest(filter_expr: str | None, extra_args: list[str]) -> int:
-    """阶段 3：在 `.venv` 中以独立子进程执行 M2S6 E2E 测试套件。"""
-    print("\n—— 阶段 3：M2S6 双传输与 CLI E2E pytest 测试 ——")
-    if not E2E_TEST_FILE.is_file():
-        print(f"  [错误] E2E 测试文件不存在: {E2E_TEST_FILE}", file=sys.stderr)
+    """阶段 3：在 `.venv` 中以独立子进程执行 M2-V2 全量 E2E、WP0~WPF 专项与人类 GUI 等价性测试集。"""
+    print("\n—— 阶段 3：M2-V2 全量 E2E、WP0~WPF 专项与人类 GUI 等价性 pytest 测试 ——")
+    missing = [str(path) for path in M2V2_PYTEST_FILES if not path.is_file()]
+    if missing:
+        print(f"  [错误] 缺少目标测试文件: {missing}", file=sys.stderr)
         return 2
 
-    cmd = [sys.executable, "-m", "pytest", str(E2E_TEST_FILE), "-v"]
+    cmd = [sys.executable, "-m", "pytest", *(str(path) for path in M2V2_PYTEST_FILES), "-v"]
     if filter_expr:
         cmd.extend(["-k", filter_expr])
     if extra_args:

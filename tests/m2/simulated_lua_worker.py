@@ -174,6 +174,7 @@ class SimulatedLuaWorker:
         first_skip_blocked: bool = False,
         diplo_prompt_on_ai_turn: bool = False,
         enable_oracle_channel: bool = False,
+        full_v1_dto: bool = False,
         inject_busy_ms: int = 0,
         stop_file: Path | str | None = None,
     ) -> None:
@@ -186,6 +187,7 @@ class SimulatedLuaWorker:
         self.first_skip_blocked = bool(first_skip_blocked)
         self.diplo_prompt_on_ai_turn = bool(diplo_prompt_on_ai_turn)
         self.enable_oracle_channel = bool(enable_oracle_channel)
+        self.full_v1_dto = bool(full_v1_dto)
         self.inject_busy_ms = max(0, int(inject_busy_ms))
         self.stop_file = Path(stop_file) if stop_file is not None else None
 
@@ -646,6 +648,100 @@ class SimulatedLuaWorker:
                     error="INVALID_PARAMS: city_id must be integer",
                 )
                 return
+            if self.full_v1_dto:
+                self._send_rpc_response(
+                    req_id,
+                    ok=True,
+                    data={
+                        "city": {
+                            "city_id": city_id,
+                            "name": "北京",
+                            "x": 12,
+                            "y": 15,
+                            "pop": 7,
+                            "hp": 200,
+                            "max_hp": 200,
+                            "strength": 16,
+                            "can_range_strike": True,
+                            "is_capital": True,
+                        },
+                        "yields": {
+                            "food": 14,
+                            "production": 12,
+                            "gold": 9,
+                            "science": 11,
+                            "culture": 5,
+                            "faith": 3,
+                        },
+                        "production_state": {
+                            "current_item": "BUILDING_GRANARY",
+                            "turns_left": 5,
+                            "production_stored": 20,
+                            "production_needed": 60,
+                        },
+                        "built_buildings": [
+                            {
+                                "building_id": 0,
+                                "building_type": "BUILDING_PALACE",
+                                "name": "宫殿",
+                                "maintenance": 0,
+                                "is_wonder": False,
+                            },
+                            {
+                                "building_id": 1,
+                                "building_type": "BUILDING_MONUMENT",
+                                "name": "纪念碑",
+                                "maintenance": 1,
+                                "is_wonder": False,
+                            },
+                        ],
+                        "ranged_attack_targets": [
+                            {
+                                "target_type": "UNIT",
+                                "enemy_id": "9001",
+                                "unit_type": "UNIT_BARBARIAN_WARRIOR",
+                                "distance": 2,
+                                "x": 14,
+                                "y": 15,
+                                "name": "蛮族勇士",
+                                "owner_id": 63,
+                                "owner_name": "蛮族",
+                                "is_barbarian": True,
+                                "hp": 80,
+                                "max_hp": 100,
+                            }
+                        ],
+                        "purchasable_buildings": [
+                            {
+                                "building_id": 12,
+                                "building_type": "BUILDING_WALLS",
+                                "name": "城墙",
+                                "gold_cost": 300,
+                                "can_afford_gold_now": True,
+                            }
+                        ],
+                        "purchasable_units": [
+                            {
+                                "unit_type_id": 3,
+                                "unit_id": 3,
+                                "unit_type": "UNIT_ARCHER",
+                                "name": "弓箭手",
+                                "gold_cost": 200,
+                                "can_afford_gold_now": True,
+                            }
+                        ],
+                        "purchasable_plots": [
+                            {
+                                "x": 13,
+                                "y": 16,
+                                "gold_cost": 50,
+                                "can_afford_now": True,
+                                "terrain": "TERRAIN_PLAINS",
+                            }
+                        ],
+                    },
+                )
+                return
             self._send_rpc_response(
                 req_id,
                 ok=True,
@@ -664,6 +760,10 @@ class SimulatedLuaWorker:
                 ok=True,
                 data={
                     "can_end_turn": self.is_turn_active,
+                    "can_end_turn_now": self.is_turn_active,
+                    "is_turn_active": self.is_turn_active,
+                    "blocking_type_id": -1,
+                    "blocking_type_name": "NO_ENDTURN_BLOCKING_TYPE",
                     "blocking_reasons": [],
                 },
             )
@@ -676,6 +776,75 @@ class SimulatedLuaWorker:
                     req_id,
                     ok=False,
                     error="INVALID_PARAMS: unit_id must be integer",
+                )
+                return
+            if self.full_v1_dto:
+                self._send_rpc_response(
+                    req_id,
+                    ok=True,
+                    data={
+                        "unit": {
+                            "unit_id": unit_id,
+                            "name": "诸葛弩" if unit_id == 101 else "矛兵",
+                            "unit_type": "UNIT_CHINESE_CHUKONU" if unit_id == 101 else "UNIT_SPEARMAN",
+                            "x": 14,
+                            "y": 18,
+                            "hp": 100,
+                            "max_hp": 100,
+                            "moves_left": 2.0,
+                            "max_moves": 2.0,
+                            "combat_strength": 14,
+                            "ranged_strength": 14 if unit_id == 101 else 0,
+                            "attack_range": 2 if unit_id == 101 else 0,
+                            "can_attack": True,
+                        },
+                        "surrounding_tiles": [
+                            {
+                                "x": 14,
+                                "y": 18,
+                                "distance": 0,
+                                "visibility": "VISIBLE",
+                                "terrain": "TERRAIN_PLAINS",
+                                "feature": "NONE",
+                                "hills": False,
+                                "river": False,
+                                "defense_bonus_pct": 0,
+                                "move_cost": 1,
+                                "is_visible_now": True,
+                            },
+                            {
+                                "x": 15,
+                                "y": 18,
+                                "distance": 1,
+                                "visibility": "VISIBLE",
+                                "terrain": "TERRAIN_GRASS",
+                                "feature": "NONE",
+                                "hills": False,
+                                "river": False,
+                                "defense_bonus_pct": 0,
+                                "move_cost": 1,
+                                "is_visible_now": True,
+                            },
+                        ],
+                        "candidate_actions": [
+                            {
+                                "action_id": "act_move_15_18",
+                                "action_type": "MOVE_STEP",
+                                "target_x": 15,
+                                "target_y": 18,
+                                "estimated_move_cost": 1.0,
+                                "description": "移动到 (15,18)",
+                            },
+                            {
+                                "action_id": "act_fortify_14_18",
+                                "action_type": "FORTIFY",
+                                "target_x": 14,
+                                "target_y": 18,
+                                "estimated_move_cost": 0.0,
+                                "description": "原地驻扎",
+                            },
+                        ],
+                    },
                 )
                 return
             self._send_rpc_response(
@@ -701,6 +870,41 @@ class SimulatedLuaWorker:
                     error="INVALID_PARAMS: unit_id and action_type are required",
                 )
                 return
+            if self.full_v1_dto:
+                tx = params.get("target_x", 14)
+                ty = params.get("target_y", 18)
+                self._send_rpc_response(
+                    req_id,
+                    ok=True,
+                    data={
+                        "executed": True,
+                        "unit_id": unit_id,
+                        "action_type": action_type,
+                        "unit_died": False,
+                        "timed_out": False,
+                        "war_declared": bool(params.get("allow_declare_war", False)),
+                        "unit_after": {
+                            "unit_id": unit_id,
+                            "name": "诸葛弩",
+                            "unit_type": "UNIT_CHINESE_CHUKONU",
+                            "x": tx,
+                            "y": ty,
+                            "hp": 100,
+                            "max_hp": 100,
+                            "moves_left": 0.0,
+                            "max_moves": 2.0,
+                            "combat_strength": 14,
+                            "ranged_strength": 14,
+                            "attack_range": 2,
+                            "can_attack": False,
+                        },
+                        "delta_observation": {
+                            "newly_revealed_tiles_count": 0,
+                            "newly_spotted_enemies": [],
+                        },
+                    },
+                )
+                return
             self._send_rpc_response(
                 req_id,
                 ok=True,
@@ -722,6 +926,36 @@ class SimulatedLuaWorker:
                     error="INVALID_PARAMS: city_id must be integer",
                 )
                 return
+            if self.full_v1_dto:
+                self._send_rpc_response(
+                    req_id,
+                    ok=True,
+                    data={
+                        "executed": True,
+                        "city_id": city_id,
+                        "target_x": params.get("target_x", 14),
+                        "target_y": params.get("target_y", 15),
+                        "timed_out": False,
+                        "war_declared": bool(params.get("allow_declare_war", False)),
+                        "city_after": {
+                            "city_id": city_id,
+                            "name": "北京",
+                            "x": 12,
+                            "y": 15,
+                            "pop": 7,
+                            "hp": 200,
+                            "max_hp": 200,
+                            "strength": 16,
+                            "can_range_strike": False,
+                            "is_capital": True,
+                        },
+                        "delta_observation": {
+                            "newly_revealed_tiles_count": 0,
+                            "newly_spotted_enemies": [],
+                        },
+                    },
+                )
+                return
             self._send_rpc_response(
                 req_id,
                 ok=True,
@@ -731,12 +965,28 @@ class SimulatedLuaWorker:
 
         if method == "purchase_city_item":
             city_id = params.get("city_id")
-            item_type = params.get("item_type")
+            item_type = params.get("item_type") or params.get("item")
             if not _is_int_strict(city_id) or not isinstance(item_type, str) or not item_type:
                 self._send_rpc_response(
                     req_id,
                     ok=False,
                     error="INVALID_PARAMS: city_id and item_type are required",
+                )
+                return
+            if self.full_v1_dto:
+                self._send_rpc_response(
+                    req_id,
+                    ok=True,
+                    data={
+                        "purchased": True,
+                        "city_id": city_id,
+                        "item_category": params.get("item_category", "BUILDING"),
+                        "item_type": item_type,
+                        "yield_type": params.get("yield_type", "GOLD"),
+                        "expected_cost": 200,
+                        "cost_paid": 200,
+                        "timed_out": False,
+                    },
                 )
                 return
             self._send_rpc_response(
@@ -755,6 +1005,21 @@ class SimulatedLuaWorker:
                     error="INVALID_PARAMS: city_id must be integer",
                 )
                 return
+            if self.full_v1_dto:
+                self._send_rpc_response(
+                    req_id,
+                    ok=True,
+                    data={
+                        "purchased": True,
+                        "city_id": city_id,
+                        "x": params.get("target_x", 13),
+                        "y": params.get("target_y", 16),
+                        "cost_paid": 50,
+                        "new_owner_id": 0,
+                        "timed_out": False,
+                    },
+                )
+                return
             self._send_rpc_response(
                 req_id,
                 ok=True,
@@ -764,12 +1029,29 @@ class SimulatedLuaWorker:
 
         if method == "set_city_production":
             city_id = params.get("city_id")
-            item_type = params.get("item_type")
+            item_type = params.get("item_type") or params.get("item")
             if not _is_int_strict(city_id) or not isinstance(item_type, str) or not item_type:
                 self._send_rpc_response(
                     req_id,
                     ok=False,
                     error="INVALID_PARAMS: city_id and item_type are required",
+                )
+                return
+            if self.full_v1_dto:
+                self._send_rpc_response(
+                    req_id,
+                    ok=True,
+                    data={
+                        "executed": True,
+                        "city_id": city_id,
+                        "order_category": params.get("order_category", "BUILDING"),
+                        "item_type": item_type,
+                        "clear_queue": bool(params.get("clear_queue", False)),
+                        "current_production": item_type,
+                        "turns_left": 6,
+                        "order_queue_length": 1,
+                        "timed_out": False,
+                    },
                 )
                 return
             self._send_rpc_response(
@@ -780,6 +1062,35 @@ class SimulatedLuaWorker:
             return
 
         if method == "get_research_options":
+            if self.full_v1_dto:
+                self._send_rpc_response(
+                    req_id,
+                    ok=True,
+                    data={
+                        "current_research": {
+                            "tech_id": 5,
+                            "tech_type": "TECH_BRONZE_WORKING",
+                            "name": "青铜器",
+                            "cost": 55,
+                            "progress": 20,
+                            "turns_left": 3,
+                        },
+                        "science_per_turn": 14,
+                        "free_techs": 0,
+                        "available_techs": [
+                            {
+                                "tech_id": 6,
+                                "tech_type": "TECH_WRITING",
+                                "name": "文字",
+                                "cost": 55,
+                                "progress": 0,
+                                "turns_left": 4,
+                            }
+                        ],
+                        "researched_techs": ["TECH_AGRICULTURE", "TECH_POTTERY"],
+                    },
+                )
+                return
             self._send_rpc_response(
                 req_id,
                 ok=True,
@@ -799,6 +1110,23 @@ class SimulatedLuaWorker:
                     error="INVALID_PARAMS: tech is required",
                 )
                 return
+            if self.full_v1_dto:
+                tech_str = str(tech)
+                self._send_rpc_response(
+                    req_id,
+                    ok=True,
+                    data={
+                        "executed": True,
+                        "tech_id": 6,
+                        "tech_type": tech_str,
+                        "current_research_id": 6,
+                        "current_research_type": tech_str,
+                        "is_free_tech": False,
+                        "turns_left": 4,
+                        "timed_out": False,
+                    },
+                )
+                return
             self._send_rpc_response(
                 req_id,
                 ok=True,
@@ -807,6 +1135,37 @@ class SimulatedLuaWorker:
             return
 
         if method == "get_policy_options":
+            if self.full_v1_dto:
+                self._send_rpc_response(
+                    req_id,
+                    ok=True,
+                    data={
+                        "culture": 35,
+                        "culture_per_turn": 6,
+                        "next_policy_cost": 25,
+                        "free_policies": 0,
+                        "free_tenets": 0,
+                        "can_adopt_now": True,
+                        "policy_branches": [],
+                        "unlockable_branches": [
+                            {
+                                "branch_id": 1,
+                                "branch_type": "POLICY_BRANCH_LIBERTY",
+                                "name": "自主",
+                            }
+                        ],
+                        "adoptable_policies": [
+                            {
+                                "policy_id": 1,
+                                "policy_type": "POLICY_LIBERTY",
+                                "name": "共和",
+                                "branch_type": "POLICY_BRANCH_LIBERTY",
+                            }
+                        ],
+                        "adopted_policies": ["POLICY_TRADITION"],
+                    },
+                )
+                return
             self._send_rpc_response(
                 req_id,
                 ok=True,
@@ -827,6 +1186,21 @@ class SimulatedLuaWorker:
                     error="INVALID_PARAMS: target is required",
                 )
                 return
+            if self.full_v1_dto:
+                self._send_rpc_response(
+                    req_id,
+                    ok=True,
+                    data={
+                        "adopted": True,
+                        "target_category": params.get("target_category", "POLICY"),
+                        "target_id": 1,
+                        "target_type": str(target),
+                        "culture_before": 35,
+                        "culture_after": 10,
+                        "timed_out": False,
+                    },
+                )
+                return
             self._send_rpc_response(
                 req_id,
                 ok=True,
@@ -841,6 +1215,33 @@ class SimulatedLuaWorker:
                     req_id,
                     ok=False,
                     error="INVALID_PARAMS: unit_id must be integer",
+                )
+                return
+            if self.full_v1_dto:
+                self._send_rpc_response(
+                    req_id,
+                    ok=True,
+                    data={
+                        "unit_id": unit_id,
+                        "unit_type": "UNIT_CHINESE_CHUKONU" if unit_id == 101 else "UNIT_SPEARMAN",
+                        "name": "诸葛弩" if unit_id == 101 else "矛兵",
+                        "hp": 100,
+                        "max_hp": 100,
+                        "level": 1,
+                        "experience": 15,
+                        "experience_needed": 10,
+                        "can_promote": True,
+                        "is_promotion_ready": True,
+                        "current_promotions": [],
+                        "available_promotions": [
+                            {
+                                "promotion_id": 1,
+                                "promotion_type": "PROMOTION_SHOCK_1",
+                                "name": "冲击 I",
+                                "is_insta_heal": False,
+                            }
+                        ],
+                    },
                 )
                 return
             self._send_rpc_response(
@@ -864,6 +1265,23 @@ class SimulatedLuaWorker:
                     req_id,
                     ok=False,
                     error="INVALID_PARAMS: unit_id and promotion are required",
+                )
+                return
+            if self.full_v1_dto:
+                self._send_rpc_response(
+                    req_id,
+                    ok=True,
+                    data={
+                        "promoted": True,
+                        "unit_id": unit_id,
+                        "promotion_id": 1,
+                        "promotion_type": str(promo),
+                        "is_insta_heal": str(promo) == "PROMOTION_INSTA_HEAL",
+                        "level_before": 1,
+                        "level_after": 2,
+                        "is_promotion_ready_after": False,
+                        "timed_out": False,
+                    },
                 )
                 return
             self._send_rpc_response(
@@ -3178,6 +3596,7 @@ class SimulatedLuaWorkerProcess:
         first_skip_blocked: bool = False,
         diplo_prompt_on_ai_turn: bool = False,
         enable_oracle_channel: bool = False,
+        full_v1_dto: bool = False,
         inject_busy_ms: int = 0,
         stop_file: Path | str | None = None,
         ready_timeout: float = 5.0,
@@ -3191,6 +3610,7 @@ class SimulatedLuaWorkerProcess:
         self.first_skip_blocked = first_skip_blocked
         self.diplo_prompt_on_ai_turn = diplo_prompt_on_ai_turn
         self.enable_oracle_channel = enable_oracle_channel
+        self.full_v1_dto = full_v1_dto
         self.inject_busy_ms = inject_busy_ms
         self.stop_file = Path(stop_file) if stop_file is not None else self.db_path.with_suffix(".stop")
         self.ready_timeout = ready_timeout
@@ -3227,6 +3647,8 @@ class SimulatedLuaWorkerProcess:
             cmd.append("--diplo-prompt-on-ai-turn")
         if self.enable_oracle_channel:
             cmd.append("--enable-oracle-channel")
+        if self.full_v1_dto:
+            cmd.append("--full-v1-dto")
 
         self.process = subprocess.Popen(
             cmd,
@@ -3345,6 +3767,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--first-skip-blocked", action="store_true")
     parser.add_argument("--diplo-prompt-on-ai-turn", action="store_true")
     parser.add_argument("--enable-oracle-channel", action="store_true")
+    parser.add_argument("--full-v1-dto", action="store_true")
     parser.add_argument("--inject-busy-ms", type=int, default=0)
     parser.add_argument("--stop-file", default=None)
     return parser.parse_args(argv)
@@ -3362,6 +3785,7 @@ def main(argv: list[str] | None = None) -> int:
         first_skip_blocked=args.first_skip_blocked,
         diplo_prompt_on_ai_turn=args.diplo_prompt_on_ai_turn,
         enable_oracle_channel=args.enable_oracle_channel,
+        full_v1_dto=args.full_v1_dto,
         inject_busy_ms=args.inject_busy_ms,
         stop_file=args.stop_file,
     )

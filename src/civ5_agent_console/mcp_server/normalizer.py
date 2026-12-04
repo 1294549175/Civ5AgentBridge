@@ -525,8 +525,64 @@ class LivePayloadNormalizer:
         """归一化 `get_world_congress_overview` 世界议会总览载荷为 `WorldCongressOverviewDTO`。"""
         return self._normalize(WorldCongressOverviewDTO, raw)
 
+    @staticmethod
+    def _sanitize_great_work_detail(work: Any) -> Any:
+        """清洗单件巨作载荷中 Civ5 原生 `Game.GetGreatWorkEra` 返回的非整数时代文本。
+
+        《文明5：BNW》原生 API `Game.GetGreatWorkEra(workIndex)` 实机返回本地化时代字符串
+        （如 `"文藝復興時代 (西元前3880)"`），而非整数 `era_id`。此方法在不修改入参的前提下，
+        将非整数字符串安全降级为 `era_id=None`，并在 `era_short` 为空时保留该文本，防止
+        `CultureTourismOverviewDTO` 强类型校验失败。
+        """
+        if not isinstance(work, dict):
+            return work
+        era_val = work.get("era_id")
+        if era_val is None or (isinstance(era_val, int) and not isinstance(era_val, bool)):
+            return work
+        copied = dict(work)
+        if isinstance(era_val, str):
+            stripped = era_val.strip()
+            try:
+                copied["era_id"] = int(stripped)
+            except ValueError:
+                copied["era_id"] = None
+                if stripped and not copied.get("era_short"):
+                    copied["era_short"] = stripped
+        else:
+            copied["era_id"] = None
+        return copied
+
     def normalize_culture_and_tourism_overview(self, raw: Any) -> CultureTourismOverviewDTO:
         """归一化 `get_culture_and_tourism_overview` 文化旅游与巨作总览载荷为 `CultureTourismOverviewDTO`。"""
+        if isinstance(raw, dict):
+            sanitized = dict(raw)
+            if isinstance(raw.get("my_great_work_slots"), list):
+                new_buildings: list[Any] = []
+                for bld in raw["my_great_work_slots"]:
+                    if isinstance(bld, dict) and isinstance(bld.get("slots"), list):
+                        new_bld = dict(bld)
+                        new_bld["slots"] = [
+                            (
+                                {**slot, "work": self._sanitize_great_work_detail(slot.get("work"))}
+                                if isinstance(slot, dict) and "work" in slot
+                                else slot
+                            )
+                            for slot in bld["slots"]
+                        ]
+                        new_buildings.append(new_bld)
+                    else:
+                        new_buildings.append(bld)
+                sanitized["my_great_work_slots"] = new_buildings
+            if isinstance(raw.get("global_swappable_works"), list):
+                sanitized["global_swappable_works"] = [
+                    (
+                        {**item, "work": self._sanitize_great_work_detail(item.get("work"))}
+                        if isinstance(item, dict) and "work" in item
+                        else item
+                    )
+                    for item in raw["global_swappable_works"]
+                ]
+            return self._normalize(CultureTourismOverviewDTO, sanitized)
         return self._normalize(CultureTourismOverviewDTO, raw)
 
     def normalize_victory_and_demographics(self, raw: Any) -> VictoryDemographicsDTO:

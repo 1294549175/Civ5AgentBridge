@@ -120,12 +120,19 @@ def _load_runtime_deps() -> None:
     global ClientSession, StdioServerParameters, stdio_client
     global resolve_default_live_db_path, resolve_default_snapshots_dir, resolve_repo_root
     global ActionExecutionResultDTO, AdoptPolicyResultDTO, BridgeStatusDTO
-    global CityAttackResultDTO, CityDetailDTO, ConfirmRequiredDTO
-    global EmpireIntelDTO, EndTurnResultDTO, LoadSnapshotResultDTO
-    global NextTurnSyncResultDTO, ProgressionOptionsDTO, PromoteUnitResultDTO
-    global PurchaseItemResultDTO, PurchasePlotResultDTO, SetProductionResultDTO
-    global SetResearchResultDTO, SnapshotV2Document, SwitchModeResultDTO
-    global ToolErrorDTO, TurnOverviewDTO, UnitTacticalContextDTO
+    global CityAttackResultDTO, CityCitizensDTO, CityDetailDTO
+    global CityProductionOptionsDTO, CityStatesOverviewDTO, ConfirmRequiredDTO
+    global CultureTourismOverviewDTO, DiplomacyOverviewDTO, EmpireIntelDTO
+    global EndTurnResultDTO, EspionageOverviewDTO, ExploredMapDTO
+    global GameMetadataDTO, IdeologyAndSpecialChoicesDTO, LoadSnapshotResultDTO
+    global ManageCityCitizensResultDTO, NextTurnSyncResultDTO, NotificationsDTO
+    global OracleAuditRecordDTO, PendingCityCaptureDTO, PendingDiploPromptDTO
+    global ProgressionOptionsDTO, PromoteUnitResultDTO, PurchaseItemResultDTO
+    global PurchasePlotResultDTO, ReligionOverviewDTO, RespondDiploPromptResultDTO
+    global SetFaithPurchasePrefResultDTO, SetProductionResultDTO, SetResearchResultDTO
+    global SnapshotV2Document, SwitchModeResultDTO, TechTreeDTO
+    global ToolErrorDTO, TradeRoutesOverviewDTO, TurnOverviewDTO
+    global UnitTacticalContextDTO, VictoryDemographicsDTO, WorldCongressOverviewDTO
 
     from mcp import ClientSession
     from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -140,23 +147,44 @@ def _load_runtime_deps() -> None:
         AdoptPolicyResultDTO,
         BridgeStatusDTO,
         CityAttackResultDTO,
+        CityCitizensDTO,
         CityDetailDTO,
+        CityProductionOptionsDTO,
+        CityStatesOverviewDTO,
         ConfirmRequiredDTO,
+        CultureTourismOverviewDTO,
+        DiplomacyOverviewDTO,
         EmpireIntelDTO,
         EndTurnResultDTO,
+        EspionageOverviewDTO,
+        ExploredMapDTO,
+        GameMetadataDTO,
+        IdeologyAndSpecialChoicesDTO,
         LoadSnapshotResultDTO,
+        ManageCityCitizensResultDTO,
         NextTurnSyncResultDTO,
+        NotificationsDTO,
+        OracleAuditRecordDTO,
+        PendingCityCaptureDTO,
+        PendingDiploPromptDTO,
         ProgressionOptionsDTO,
         PromoteUnitResultDTO,
         PurchaseItemResultDTO,
         PurchasePlotResultDTO,
+        ReligionOverviewDTO,
+        RespondDiploPromptResultDTO,
+        SetFaithPurchasePrefResultDTO,
         SetProductionResultDTO,
         SetResearchResultDTO,
         SnapshotV2Document,
         SwitchModeResultDTO,
+        TechTreeDTO,
         ToolErrorDTO,
+        TradeRoutesOverviewDTO,
         TurnOverviewDTO,
         UnitTacticalContextDTO,
+        VictoryDemographicsDTO,
+        WorldCongressOverviewDTO,
     )
 
 EXIT_OK = 0
@@ -165,8 +193,9 @@ EXIT_USAGE_ERROR = 2
 
 EXPECTED_SERVER_NAME = "civ5-agent-bridge"
 
-# 与《模块2内部接口设计.md》§七 严格对齐的 18 个标准 MCP 工具及其最小必填参数集
-EXPECTED_18_TOOL_REQUIRED: dict[str, list[str]] = {
+# 与 M2-V2 永久固定 54 个标准 MCP 工具严格对齐的名称及最小必填参数集（严禁含 Oracle）
+EXPECTED_54_TOOL_REQUIRED: dict[str, list[str]] = {
+    # V1 基线（18 项）
     "get_turn_overview": [],
     "get_unit_context_and_candidates": ["unit_id"],
     "execute_unit_step": ["unit_id", "action_type", "target_x", "target_y"],
@@ -185,6 +214,47 @@ EXPECTED_18_TOOL_REQUIRED: dict[str, list[str]] = {
     "adopt_policy": ["target"],
     "promote_unit": ["unit_id", "promotion"],
     "end_turn": [],
+    # M2V2-WPA（+5 项）
+    "get_game_metadata": [],
+    "get_explored_map": [],
+    "get_notifications": [],
+    "get_tech_tree": [],
+    "execute_unit_mission": ["unit_id", "mission_category"],
+    # M2V2-WPB（+7 项）
+    "get_city_production_options": ["city_id"],
+    "get_city_citizens": ["city_id"],
+    "get_pending_city_capture": [],
+    "resolve_city_capture": ["decision"],
+    "manage_city_status": ["city_id", "action"],
+    "manage_city_citizens": ["city_id", "operation"],
+    "manage_city_queue_and_buildings": ["city_id", "operation"],
+    # M2V2-WPC（+8 项）
+    "get_religion_overview": [],
+    "get_ideology_and_special_choices": [],
+    "found_pantheon": ["belief"],
+    "found_or_enhance_religion": ["mode"],
+    "set_faith_purchase_preference": ["purchase_type"],
+    "choose_ideology": [],
+    "choose_free_great_person": ["unit_type"],
+    "choose_archaeology_action": ["choice"],
+    # M2V2-WPD（+7 项）
+    "get_diplomacy_overview": [],
+    "get_pending_diplo_prompt": [],
+    "get_city_states_overview": [],
+    "propose_or_execute_deal": ["target_player_id", "deal_spec"],
+    "execute_diplomacy_action": ["target_player_id", "action_type"],
+    "respond_to_diplo_prompt": ["response_action"],
+    "execute_city_state_action": ["minor_player_id", "action_type"],
+    # M2V2-WPE（+9 项，累计 54 项）
+    "get_trade_routes_overview": [],
+    "get_espionage_overview": [],
+    "get_world_congress_overview": [],
+    "get_culture_and_tourism_overview": [],
+    "get_victory_and_demographics": [],
+    "manage_trade_unit": ["unit_id", "operation"],
+    "manage_espionage": ["operation"],
+    "execute_world_congress_action": ["operation"],
+    "manage_great_works": ["operation"],
 }
 
 
@@ -417,24 +487,28 @@ async def _run_group_a(session: ClientSession, recorder: SmokeRecorder) -> None:
     async def _check_list_tools() -> str:
         tools_res = await session.list_tools()
         tools_by_name = {tool.name: tool for tool in tools_res.tools}
-        expected_names = set(EXPECTED_18_TOOL_REQUIRED.keys())
+        expected_names = set(EXPECTED_54_TOOL_REQUIRED.keys())
         actual_names = set(tools_by_name.keys())
-        if len(tools_res.tools) != 18 or actual_names != expected_names:
+        if "get_oracle_eval_snapshot" in actual_names or any(
+            "oracle" in name.lower() for name in actual_names
+        ):
+            raise AssertionError(f"严重防作弊红线违规：tools/list 暴露了 Oracle 工具: {sorted(actual_names)}")
+        if len(tools_res.tools) != 54 or actual_names != expected_names:
             raise AssertionError(
                 f"工具列表不匹配: count={len(tools_res.tools)}, "
                 f"missing={sorted(expected_names - actual_names)}, "
                 f"extra={sorted(actual_names - expected_names)}"
             )
-        for tool_name, exp_required in EXPECTED_18_TOOL_REQUIRED.items():
+        for tool_name, exp_required in EXPECTED_54_TOOL_REQUIRED.items():
             schema = tools_by_name[tool_name].input_schema
             actual_required = schema.get("required", [])
             if actual_required != exp_required:
                 raise AssertionError(
                     f"工具 {tool_name} required 不匹配: {actual_required!r} != {exp_required!r}"
                 )
-        return "18/18 工具名与必填 Schema 全部精确匹配"
+        return "54/54 标准工具名、必填 Schema 精确匹配且零 Oracle 暴露"
 
-    await _run_check(recorder, "A", "list_tools_18_contract", _check_list_tools)
+    await _run_check(recorder, "A", "list_tools_54_contract_zero_oracle", _check_list_tools)
 
 
 async def _run_group_b(
@@ -537,6 +611,52 @@ async def _run_group_b(
 
     await _run_check(recorder, "B", "cli_snapshot_save", _check_snapshot_cli)
 
+    async def _check_oracle_cli_default_closed() -> str:
+        audit_path = snapshots_dir / f"live_smoke_oracle_audit_{int(time.time() * 1000)}.jsonl"
+        try:
+            proc = await asyncio.to_thread(
+                subprocess.run,
+                [
+                    *cli_cmd,
+                    "oracle-snapshot",
+                    "--live-db",
+                    str(live_db_path),
+                    "--audit-log",
+                    str(audit_path),
+                    "--rpc-timeout",
+                    str(rpc_timeout),
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                cwd=str(_PROJECT_ROOT),
+                env=_build_subprocess_env(),
+                timeout=max(10.0, rpc_timeout + 10.0),
+            )
+            if proc.returncode == 0:
+                raise AssertionError(
+                    "期望 M1 默认闭锁态拒绝 oracle-snapshot 并返回非零退出码，实际返回 0"
+                )
+            if not audit_path.is_file():
+                raise AssertionError(f"oracle-snapshot 未强制落盘审计日志: {audit_path}")
+            lines = [ln for ln in audit_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            if not lines:
+                raise AssertionError("审计日志文件为空")
+            rec = OracleAuditRecordDTO.model_validate_json(lines[-1])
+            if rec.outcome != "DISABLED_BY_M1":
+                raise AssertionError(f"期望审计 outcome='DISABLED_BY_M1'，实际 {rec.outcome!r}")
+            return f"exit={proc.returncode}, audit_outcome={rec.outcome}, latency={rec.latency_ms:.1f}ms"
+        finally:
+            if audit_path.exists():
+                try:
+                    audit_path.unlink()
+                except OSError:
+                    pass
+
+    await _run_check(recorder, "B", "cli_oracle_snapshot_default_closed", _check_oracle_cli_default_closed)
+
 
 async def _run_group_c(
     session: ClientSession,
@@ -577,15 +697,134 @@ async def _run_group_c(
     async def _check_empire_intel() -> str:
         for scope in ("ALL", "ECONOMY", "VISIBILITY"):
             dto = EmpireIntelDTO.model_validate(
-                await _call_json_tool(session, "get_empire_intel", {"scope": scope})
+                await _call_json_tool(
+                    session,
+                    "get_empire_intel",
+                    {"scope": scope, "include_details": scope != "VISIBILITY"},
+                )
             )
             if scope in ("ALL", "ECONOMY") and dto.economy is None:
                 raise AssertionError(f"scope={scope} 时 economy 不应为 None")
             if scope in ("ALL", "VISIBILITY") and dto.visibility is None:
                 raise AssertionError(f"scope={scope} 时 visibility 不应为 None")
-        return "ALL / ECONOMY / VISIBILITY 三档校验通过"
+        return "ALL(include_details=True) / ECONOMY / VISIBILITY 三档校验通过"
 
     await _run_check(recorder, "C", "get_empire_intel_scopes", _check_empire_intel)
+
+    # ---------- M2-V2 WPA~WPE 全量无实体 ID 只读接口（15 项） ----------
+    async def _check_game_metadata() -> str:
+        dto = GameMetadataDTO.model_validate(await _call_json_tool(session, "get_game_metadata", {}))
+        return f"map={dto.map_width}x{dto.map_height}, era={dto.current_era}, speed={dto.game_speed}"
+
+    await _run_check(recorder, "C", "get_game_metadata", _check_game_metadata)
+
+    async def _check_explored_map() -> str:
+        dto = ExploredMapDTO.model_validate(
+            await _call_json_tool(session, "get_explored_map", {"page": 1, "page_size": 50})
+        )
+        return f"revealed={dto.revealed_total}/{dto.total_plots}, page_tiles={len(dto.tiles)}"
+
+    await _run_check(recorder, "C", "get_explored_map", _check_explored_map)
+
+    async def _check_notifications() -> str:
+        dto = NotificationsDTO.model_validate(await _call_json_tool(session, "get_notifications", {}))
+        return f"count={dto.count}"
+
+    await _run_check(recorder, "C", "get_notifications", _check_notifications)
+
+    async def _check_tech_tree() -> str:
+        dto = TechTreeDTO.model_validate(await _call_json_tool(session, "get_tech_tree", {}))
+        return f"researched={dto.researched_count}/{dto.total_count}, current={dto.current_research_type}"
+
+    await _run_check(recorder, "C", "get_tech_tree", _check_tech_tree)
+
+    async def _check_pending_city_capture() -> str:
+        dto = PendingCityCaptureDTO.model_validate(
+            await _call_json_tool(session, "get_pending_city_capture", {})
+        )
+        return f"has_pending_capture={dto.has_pending_capture}"
+
+    await _run_check(recorder, "C", "get_pending_city_capture", _check_pending_city_capture)
+
+    async def _check_religion_overview() -> str:
+        dto = ReligionOverviewDTO.model_validate(
+            await _call_json_tool(session, "get_religion_overview", {})
+        )
+        return f"faith={dto.faith}(+{dto.faith_per_turn}), world_religions={len(dto.world_religions)}"
+
+    await _run_check(recorder, "C", "get_religion_overview", _check_religion_overview)
+
+    async def _check_ideology_and_special_choices() -> str:
+        dto = IdeologyAndSpecialChoicesDTO.model_validate(
+            await _call_json_tool(session, "get_ideology_and_special_choices", {})
+        )
+        return f"ideology={dto.ideology.current_ideology_type if dto.ideology else None}"
+
+    await _run_check(recorder, "C", "get_ideology_and_special_choices", _check_ideology_and_special_choices)
+
+    async def _check_diplomacy_overview() -> str:
+        dto = DiplomacyOverviewDTO.model_validate(
+            await _call_json_tool(session, "get_diplomacy_overview", {})
+        )
+        return f"met_majors={dto.met_major_civ_count}, deals={len(dto.current_deals)}"
+
+    await _run_check(recorder, "C", "get_diplomacy_overview", _check_diplomacy_overview)
+
+    async def _check_pending_diplo_prompt() -> str:
+        dto = PendingDiploPromptDTO.model_validate(
+            await _call_json_tool(session, "get_pending_diplo_prompt", {})
+        )
+        return f"has_pending_prompt={dto.has_pending_prompt}, in_leader_view={dto.in_leader_view}"
+
+    await _run_check(recorder, "C", "get_pending_diplo_prompt", _check_pending_diplo_prompt)
+
+    async def _check_city_states_overview() -> str:
+        dto = CityStatesOverviewDTO.model_validate(
+            await _call_json_tool(session, "get_city_states_overview", {})
+        )
+        return f"met_city_states={dto.met_city_state_count}"
+
+    await _run_check(recorder, "C", "get_city_states_overview", _check_city_states_overview)
+
+    async def _check_trade_routes_overview() -> str:
+        dto = TradeRoutesOverviewDTO.model_validate(
+            await _call_json_tool(session, "get_trade_routes_overview", {})
+        )
+        return f"active_routes={len(dto.active_routes)}, trade_units={len(dto.trade_units)}"
+
+    await _run_check(recorder, "C", "get_trade_routes_overview", _check_trade_routes_overview)
+
+    async def _check_espionage_overview() -> str:
+        dto = EspionageOverviewDTO.model_validate(
+            await _call_json_tool(session, "get_espionage_overview", {})
+        )
+        return f"spies={len(dto.spies)}, intrigue={len(dto.intrigue_messages)}"
+
+    await _run_check(recorder, "C", "get_espionage_overview", _check_espionage_overview)
+
+    async def _check_world_congress_overview() -> str:
+        dto = WorldCongressOverviewDTO.model_validate(
+            await _call_json_tool(session, "get_world_congress_overview", {})
+        )
+        return f"founded={dto.league_founded}, members={len(dto.members)}"
+
+    await _run_check(recorder, "C", "get_world_congress_overview", _check_world_congress_overview)
+
+    async def _check_culture_and_tourism_overview() -> str:
+        dto = CultureTourismOverviewDTO.model_validate(
+            await _call_json_tool(session, "get_culture_and_tourism_overview", {})
+        )
+        return f"my_tourism={dto.my_tourism}, slots={len(dto.my_great_work_slots)}"
+
+    await _run_check(recorder, "C", "get_culture_and_tourism_overview", _check_culture_and_tourism_overview)
+
+    async def _check_victory_and_demographics() -> str:
+        dto = VictoryDemographicsDTO.model_validate(
+            await _call_json_tool(session, "get_victory_and_demographics", {})
+        )
+        return f"turn={dto.current_turn}/{dto.max_turns}, scores={len(dto.scores)}"
+
+    await _run_check(recorder, "C", "get_victory_and_demographics", _check_victory_and_demographics)
 
     async def _check_progression_options() -> str:
         dto_all = ProgressionOptionsDTO.model_validate(
@@ -624,8 +863,33 @@ async def _run_group_c(
             )
 
         await _run_check(recorder, "C", "get_city_detail", _check_city_detail)
+
+        async def _check_city_production_options() -> str:
+            dto = CityProductionOptionsDTO.model_validate(
+                await _call_json_tool(
+                    session,
+                    "get_city_production_options",
+                    {"city_id": first_city.city_id, "include_unavailable": True},
+                )
+            )
+            return (
+                f"city_id={dto.city_id}, bld={len(dto.producible_buildings)}, "
+                f"unit={len(dto.producible_units)}, queue={len(dto.production_queue)}"
+            )
+
+        await _run_check(recorder, "C", "get_city_production_options", _check_city_production_options)
+
+        async def _check_city_citizens() -> str:
+            dto = CityCitizensDTO.model_validate(
+                await _call_json_tool(session, "get_city_citizens", {"city_id": first_city.city_id})
+            )
+            return f"city_id={dto.city_id}, pop={dto.population}, worked={len(dto.worked_plots)}"
+
+        await _run_check(recorder, "C", "get_city_citizens", _check_city_citizens)
     else:
         recorder.record("C", "get_city_detail", "SKIPPED", 0.0, "当前局面无己方城市")
+        recorder.record("C", "get_city_production_options", "SKIPPED", 0.0, "当前局面无己方城市")
+        recorder.record("C", "get_city_citizens", "SKIPPED", 0.0, "当前局面无己方城市")
 
     if overview is not None and overview.our_units:
         first_unit = overview.our_units[0]
@@ -778,6 +1042,77 @@ async def _run_group_d(
         return f"token={dto.confirm_token[:12]}..., unit_id={unit_id}"
 
     await _run_check(recorder, "D", "confirm_guard_declare_war", _check_confirm_declare_war)
+
+    # M2-V2 新增 5 类高危 confirm_token 拦截（覆全全部 8 类 RiskCategoryLiteral，零写副作用）
+    async def _check_confirm_unit_mission_delete() -> str:
+        dto = ConfirmRequiredDTO.model_validate(
+            await _call_json_tool(
+                session,
+                "execute_unit_mission",
+                {"unit_id": unit_id, "mission_category": "DELETE"},
+            )
+        )
+        if not dto.requires_confirmation or dto.risk_category != "UNIT_MISSION_HIGH_RISK":
+            raise AssertionError(f"未按预期签发 UNIT_MISSION_HIGH_RISK 令牌: {dto!r}")
+        return f"token={dto.confirm_token[:12]}..., risk={dto.risk_category}"
+
+    await _run_check(recorder, "D", "confirm_guard_unit_mission_delete", _check_confirm_unit_mission_delete)
+
+    async def _check_confirm_city_destructive() -> str:
+        dto = ConfirmRequiredDTO.model_validate(
+            await _call_json_tool(
+                session,
+                "manage_city_queue_and_buildings",
+                {"city_id": city_id, "operation": "SELL_BUILDING", "building": "BUILDING_MONUMENT"},
+            )
+        )
+        if not dto.requires_confirmation or dto.risk_category != "CITY_DESTRUCTIVE":
+            raise AssertionError(f"未按预期签发 CITY_DESTRUCTIVE 令牌: {dto!r}")
+        return f"token={dto.confirm_token[:12]}..., risk={dto.risk_category}"
+
+    await _run_check(recorder, "D", "confirm_guard_city_destructive", _check_confirm_city_destructive)
+
+    async def _check_confirm_ideology_revolution() -> str:
+        dto = ConfirmRequiredDTO.model_validate(
+            await _call_json_tool(
+                session,
+                "choose_ideology",
+                {"ideology": "POLICY_BRANCH_FREEDOM", "is_revolution": True},
+            )
+        )
+        if not dto.requires_confirmation or dto.risk_category != "IDEOLOGY_REVOLUTION":
+            raise AssertionError(f"未按预期签发 IDEOLOGY_REVOLUTION 令牌: {dto!r}")
+        return f"token={dto.confirm_token[:12]}..., risk={dto.risk_category}"
+
+    await _run_check(recorder, "D", "confirm_guard_ideology_revolution", _check_confirm_ideology_revolution)
+
+    async def _check_confirm_diplomacy_high_risk() -> str:
+        dto = ConfirmRequiredDTO.model_validate(
+            await _call_json_tool(
+                session,
+                "execute_diplomacy_action",
+                {"target_player_id": 1, "action_type": "DENOUNCE"},
+            )
+        )
+        if not dto.requires_confirmation or dto.risk_category != "DIPLOMACY_HIGH_RISK":
+            raise AssertionError(f"未按预期签发 DIPLOMACY_HIGH_RISK 令牌: {dto!r}")
+        return f"token={dto.confirm_token[:12]}..., risk={dto.risk_category}"
+
+    await _run_check(recorder, "D", "confirm_guard_diplomacy_high_risk", _check_confirm_diplomacy_high_risk)
+
+    async def _check_confirm_espionage_coup() -> str:
+        dto = ConfirmRequiredDTO.model_validate(
+            await _call_json_tool(
+                session,
+                "manage_espionage",
+                {"operation": "STAGE_COUP", "agent_index": 0},
+            )
+        )
+        if not dto.requires_confirmation or dto.risk_category != "ESPIONAGE_COUP":
+            raise AssertionError(f"未按预期签发 ESPIONAGE_COUP 令牌: {dto!r}")
+        return f"token={dto.confirm_token[:12]}..., risk={dto.risk_category}"
+
+    await _run_check(recorder, "D", "confirm_guard_espionage_coup", _check_confirm_espionage_coup)
 
     async def _check_protocol_error_missing_unit_id() -> str:
         err = await _call_error_tool(
@@ -1121,6 +1456,38 @@ async def _run_group_e(
     else:
         recorder.record("E", "promote_unit", "SKIPPED", 0.0, "当前无单位达到晋升条件")
 
+    # E7b. M2-V2 安全城市市民重置与信仰购买偏好（低风险非破坏性写操作）
+    if city_detail is not None:
+        async def _check_manage_city_citizens_reset() -> str:
+            res = ManageCityCitizensResultDTO.model_validate(
+                await _call_json_tool(
+                    session,
+                    "manage_city_citizens",
+                    {"city_id": city_detail.city.city_id, "operation": "RESET_CITIZENS"},
+                )
+            )
+            if res.timed_out:
+                raise AssertionError(f"manage_city_citizens 超时: {res!r}")
+            return f"city_id={res.city_id}, op={res.operation}, applied={res.applied}"
+
+        await _run_check(recorder, "E", "manage_city_citizens_reset", _check_manage_city_citizens_reset)
+    else:
+        recorder.record("E", "manage_city_citizens_reset", "SKIPPED", 0.0, "当前无可用己方城市")
+
+    async def _check_set_faith_pref() -> str:
+        res = SetFaithPurchasePrefResultDTO.model_validate(
+            await _call_json_tool(
+                session,
+                "set_faith_purchase_preference",
+                {"purchase_type": "NONE"},
+            )
+        )
+        if res.timed_out:
+            raise AssertionError(f"set_faith_purchase_preference 超时: {res!r}")
+        return f"applied={res.applied}"
+
+    await _run_check(recorder, "E", "set_faith_purchase_preference", _check_set_faith_pref)
+
     # E8. 可选宣战核销（仅显式 --allow-declare-war-test 且存在中立可攻击目标时触发）
     if not allow_declare_war_test:
         recorder.record(
@@ -1214,23 +1581,48 @@ async def _run_group_e(
 
     if end_turn_ok:
         async def _check_wait_for_next_turn() -> str:
-            sync_res = NextTurnSyncResultDTO.model_validate(
-                await _call_json_tool(
-                    session,
-                    "wait_for_next_turn",
-                    {"timeout_sec": next_turn_timeout, "after_turn_seq": before_seq},
+            handled_prompts = 0
+            cur_after_seq = before_seq
+            while True:
+                sync_res = NextTurnSyncResultDTO.model_validate(
+                    await _call_json_tool(
+                        session,
+                        "wait_for_next_turn",
+                        {
+                            "timeout_sec": next_turn_timeout,
+                            "after_turn_seq": cur_after_seq,
+                            "interrupt_on_diplo_prompt": True,
+                        },
+                    )
                 )
-            )
-            if not sync_res.synced or sync_res.turn_seq <= before_seq:
-                raise AssertionError(f"跨回合同步序号未推进: {sync_res!r} (before_seq={before_seq})")
-            if overview is not None and sync_res.overview.turn_number < before_turn + 1:
-                raise AssertionError(
-                    f"新回合号未推进: before={before_turn}, after={sync_res.overview.turn_number}"
+                if sync_res.interrupted_by_diplo_prompt:
+                    handled_prompts += 1
+                    resp = RespondDiploPromptResultDTO.model_validate(
+                        await _call_json_tool(
+                            session,
+                            "respond_to_diplo_prompt",
+                            {"response_action": "REJECT_DEAL"},
+                        )
+                    )
+                    if not resp.applied:
+                        raise AssertionError(f"AI 外交弹窗自动应答失败: {resp!r}")
+                    cur_after_seq = sync_res.turn_seq
+                    if handled_prompts >= 5:
+                        raise AssertionError("连续收到超过 5 次 AI 外交弹窗，中止等待")
+                    continue
+                if not sync_res.synced or sync_res.turn_seq <= before_seq or sync_res.overview is None:
+                    raise AssertionError(
+                        f"跨回合同步序号未推进: {sync_res!r} (before_seq={before_seq})"
+                    )
+                if overview is not None and sync_res.overview.turn_number < before_turn + 1:
+                    raise AssertionError(
+                        f"新回合号未推进: before={before_turn}, after={sync_res.overview.turn_number}"
+                    )
+                return (
+                    f"turn={before_turn}->{sync_res.overview.turn_number}, "
+                    f"seq={before_seq}->{sync_res.turn_seq}, "
+                    f"diplo_prompts_handled={handled_prompts}, waited={sync_res.waited_ms}ms"
                 )
-            return (
-                f"turn={before_turn}->{sync_res.overview.turn_number}, "
-                f"seq={before_seq}->{sync_res.turn_seq}, waited={sync_res.waited_ms}ms"
-            )
 
         await _run_check(recorder, "E", "wait_for_next_turn_sync", _check_wait_for_next_turn)
     else:

@@ -1,0 +1,402 @@
+{
+  "meta": {
+    "mode": "FULL_WRITES",
+    "execute_writes": true,
+    "allow_declare_war_test": false,
+    "live_db_path": "C:\\Users\\Chen\\Documents\\My Games\\Sid Meier's Civilization 5\\ModUserData\\Civ5AgentBridge-1.db",
+    "snapshots_dir": "C:\\Users\\Chen\\Documents\\My Games\\Sid Meier's Civilization 5\\Civ5AgentBridge\\data\\snapshots",
+    "cli_command": [
+      "C:\\Users\\Chen\\Documents\\My Games\\Sid Meier's Civilization 5\\Civ5AgentBridge\\.venv\\Scripts\\civ5-mcp.exe"
+    ],
+    "elapsed_ms": 44204.08,
+    "exit_code": 0,
+    "created_snapshots": [
+      "C:\\Users\\Chen\\Documents\\My Games\\Sid Meier's Civilization 5\\Civ5AgentBridge\\data\\snapshots\\turn2_live_smoke_cli_20261203_132131.json",
+      "C:\\Users\\Chen\\Documents\\My Games\\Sid Meier's Civilization 5\\Civ5AgentBridge\\data\\snapshots\\turn2_live_smoke_mcp_20261203_132147.json"
+    ],
+    "total_checks": 54,
+    "pass_count": 50,
+    "fail_count": 0,
+    "skip_count": 4
+  },
+  "checks": [
+    {
+      "group": "A",
+      "name": "mcp_initialize_handshake",
+      "status": "PASS",
+      "elapsed_ms": 0.01,
+      "detail": "server=civ5-agent-bridge, instructions_len=549"
+    },
+    {
+      "group": "A",
+      "name": "list_tools_54_contract_zero_oracle",
+      "status": "PASS",
+      "elapsed_ms": 6.64,
+      "detail": "54/54 标准工具名、必填 Schema 精确匹配且零 Oracle 暴露"
+    },
+    {
+      "group": "B",
+      "name": "cli_status_json",
+      "status": "PASS",
+      "elapsed_ms": 2411.25,
+      "detail": "turn=2, seq=1, rtt=463.54ms"
+    },
+    {
+      "group": "B",
+      "name": "cli_diag_chunk_36kb",
+      "status": "PASS",
+      "elapsed_ms": 3166.1,
+      "detail": "36000B 往返无损, req_chunks=13, resp_chunks=13, rtt=218.06ms"
+    },
+    {
+      "group": "B",
+      "name": "cli_snapshot_save",
+      "status": "PASS",
+      "elapsed_ms": 9113.75,
+      "detail": "saved=turn2_live_smoke_cli_20261203_132131.json, turn=2"
+    },
+    {
+      "group": "B",
+      "name": "cli_oracle_snapshot_default_closed",
+      "status": "PASS",
+      "elapsed_ms": 3028.37,
+      "detail": "exit=1, audit_outcome=DISABLED_BY_M1, latency=96.4ms"
+    },
+    {
+      "group": "C",
+      "name": "get_bridge_status",
+      "status": "PASS",
+      "elapsed_ms": 419.95,
+      "detail": "mode=LIVE, seq=1, read_only=False"
+    },
+    {
+      "group": "C",
+      "name": "get_turn_overview",
+      "status": "PASS",
+      "elapsed_ms": 188.08,
+      "detail": "turn=2, civ=中國, units=12, cities=1, enemies=2"
+    },
+    {
+      "group": "C",
+      "name": "get_empire_intel_scopes",
+      "status": "PASS",
+      "elapsed_ms": 835.13,
+      "detail": "ALL(include_details=True) / ECONOMY / VISIBILITY 三档校验通过"
+    },
+    {
+      "group": "C",
+      "name": "get_game_metadata",
+      "status": "PASS",
+      "elapsed_ms": 212.47,
+      "detail": "map=40x24, era=ERA_RENAISSANCE, speed=GAMESPEED_QUICK"
+    },
+    {
+      "group": "C",
+      "name": "get_explored_map",
+      "status": "PASS",
+      "elapsed_ms": 282.47,
+      "detail": "revealed=68/960, page_tiles=50"
+    },
+    {
+      "group": "C",
+      "name": "get_notifications",
+      "status": "PASS",
+      "elapsed_ms": 152.94,
+      "detail": "count=25"
+    },
+    {
+      "group": "C",
+      "name": "get_tech_tree",
+      "status": "PASS",
+      "elapsed_ms": 309.91,
+      "detail": "researched=17/81, current=TECH_MINING"
+    },
+    {
+      "group": "C",
+      "name": "get_pending_city_capture",
+      "status": "PASS",
+      "elapsed_ms": 72.68,
+      "detail": "has_pending_capture=False"
+    },
+    {
+      "group": "C",
+      "name": "get_religion_overview",
+      "status": "PASS",
+      "elapsed_ms": 248.8,
+      "detail": "faith=0(+0), world_religions=0"
+    },
+    {
+      "group": "C",
+      "name": "get_ideology_and_special_choices",
+      "status": "PASS",
+      "elapsed_ms": 153.83,
+      "detail": "ideology=None"
+    },
+    {
+      "group": "C",
+      "name": "get_diplomacy_overview",
+      "status": "PASS",
+      "elapsed_ms": 265.01,
+      "detail": "met_majors=1, deals=0"
+    },
+    {
+      "group": "C",
+      "name": "get_pending_diplo_prompt",
+      "status": "PASS",
+      "elapsed_ms": 137.83,
+      "detail": "has_pending_prompt=False, in_leader_view=False"
+    },
+    {
+      "group": "C",
+      "name": "get_city_states_overview",
+      "status": "PASS",
+      "elapsed_ms": 213.63,
+      "detail": "met_city_states=1"
+    },
+    {
+      "group": "C",
+      "name": "get_trade_routes_overview",
+      "status": "PASS",
+      "elapsed_ms": 199.78,
+      "detail": "active_routes=0, trade_units=1"
+    },
+    {
+      "group": "C",
+      "name": "get_espionage_overview",
+      "status": "PASS",
+      "elapsed_ms": 203.64,
+      "detail": "spies=1, intrigue=0"
+    },
+    {
+      "group": "C",
+      "name": "get_world_congress_overview",
+      "status": "PASS",
+      "elapsed_ms": 199.76,
+      "detail": "founded=False, members=0"
+    },
+    {
+      "group": "C",
+      "name": "get_culture_and_tourism_overview",
+      "status": "PASS",
+      "elapsed_ms": 219.87,
+      "detail": "my_tourism=2, slots=2"
+    },
+    {
+      "group": "C",
+      "name": "get_victory_and_demographics",
+      "status": "PASS",
+      "elapsed_ms": 198.85,
+      "detail": "turn=2/330, scores=2"
+    },
+    {
+      "group": "C",
+      "name": "get_progression_options_scopes",
+      "status": "PASS",
+      "elapsed_ms": 825.28,
+      "detail": "available_techs=8, adoptable_policies=0"
+    },
+    {
+      "group": "C",
+      "name": "get_city_detail",
+      "status": "PASS",
+      "elapsed_ms": 234.8,
+      "detail": "city=北京(8192), pop=1, ranged_targets=0, buy_bld=7, buy_unit=12"
+    },
+    {
+      "group": "C",
+      "name": "get_city_production_options",
+      "status": "PASS",
+      "elapsed_ms": 200.02,
+      "detail": "city_id=8192, bld=15, unit=12, queue=0"
+    },
+    {
+      "group": "C",
+      "name": "get_city_citizens",
+      "status": "PASS",
+      "elapsed_ms": 172.53,
+      "detail": "city_id=8192, pop=1, worked=7"
+    },
+    {
+      "group": "C",
+      "name": "get_unit_context_and_candidates",
+      "status": "PASS",
+      "elapsed_ms": 233.46,
+      "detail": "unit=機械化步兵(24576), tiles=11, candidates=9"
+    },
+    {
+      "group": "C",
+      "name": "get_progression_options_unit_promotions",
+      "status": "PASS",
+      "elapsed_ms": 170.93,
+      "detail": "unit_id=24576, can_promote=False, available=0"
+    },
+    {
+      "group": "C",
+      "name": "save_turn_snapshot_mcp",
+      "status": "PASS",
+      "elapsed_ms": 6172.45,
+      "detail": "saved=turn2_live_smoke_mcp_20261203_132147.json, tiles=68"
+    },
+    {
+      "group": "C",
+      "name": "hot_switch_mock_and_back_to_live",
+      "status": "PASS",
+      "elapsed_ms": 184.23,
+      "detail": "MOCK(turn=2) <-> LIVE(db=Civ5AgentBridge-1.db)"
+    },
+    {
+      "group": "D",
+      "name": "confirm_guard_purchase_city_asset",
+      "status": "PASS",
+      "elapsed_ms": 403.43,
+      "detail": "token=tok_1ba98c62..., ttl=60.0s"
+    },
+    {
+      "group": "D",
+      "name": "confirm_guard_end_turn",
+      "status": "PASS",
+      "elapsed_ms": 199.1,
+      "detail": "token=tok_c7c002ff..., summary=提交结束当前回合（can_end_turn_now=False, blocking=ENDTURN_BLOCKING_PRODUCTION, auto_skip=False）"
+    },
+    {
+      "group": "D",
+      "name": "confirm_guard_declare_war",
+      "status": "PASS",
+      "elapsed_ms": 203.95,
+      "detail": "token=tok_d86e11a4..., unit_id=24576"
+    },
+    {
+      "group": "D",
+      "name": "confirm_guard_unit_mission_delete",
+      "status": "PASS",
+      "elapsed_ms": 248.81,
+      "detail": "token=tok_172c840e..., risk=UNIT_MISSION_HIGH_RISK"
+    },
+    {
+      "group": "D",
+      "name": "confirm_guard_city_destructive",
+      "status": "PASS",
+      "elapsed_ms": 184.69,
+      "detail": "token=tok_2ea3709c..., risk=CITY_DESTRUCTIVE"
+    },
+    {
+      "group": "D",
+      "name": "confirm_guard_ideology_revolution",
+      "status": "PASS",
+      "elapsed_ms": 200.86,
+      "detail": "token=tok_5f6fa420..., risk=IDEOLOGY_REVOLUTION"
+    },
+    {
+      "group": "D",
+      "name": "confirm_guard_diplomacy_high_risk",
+      "status": "PASS",
+      "elapsed_ms": 1.53,
+      "detail": "token=tok_a90a5a5b..., risk=DIPLOMACY_HIGH_RISK"
+    },
+    {
+      "group": "D",
+      "name": "confirm_guard_espionage_coup",
+      "status": "PASS",
+      "elapsed_ms": 181.72,
+      "detail": "token=tok_9013ec9b..., risk=ESPIONAGE_COUP"
+    },
+    {
+      "group": "D",
+      "name": "protocol_error_missing_unit_id",
+      "status": "PASS",
+      "elapsed_ms": 1.31,
+      "detail": "code=INVALID_PARAMS, tool=get_progression_options"
+    },
+    {
+      "group": "D",
+      "name": "protocol_error_invalid_action",
+      "status": "PASS",
+      "elapsed_ms": 1.21,
+      "detail": "code=INVALID_PARAMS, tool=execute_unit_step"
+    },
+    {
+      "group": "E",
+      "name": "execute_unit_step",
+      "status": "PASS",
+      "elapsed_ms": 528.36,
+      "detail": "unit_id=24576, action=MOVE_STEP -> (22,16)"
+    },
+    {
+      "group": "E",
+      "name": "execute_city_attack",
+      "status": "SKIPPED",
+      "elapsed_ms": 0.0,
+      "detail": "当前城市射程内无可炮击目标"
+    },
+    {
+      "group": "E",
+      "name": "purchase_city_asset_two_step",
+      "status": "PASS",
+      "elapsed_ms": 1134.43,
+      "detail": "BUILDING:BUILDING_PAPER_MAKER, paid=300"
+    },
+    {
+      "group": "E",
+      "name": "set_city_production",
+      "status": "PASS",
+      "elapsed_ms": 264.73,
+      "detail": "city_id=8192, BUILDING:BUILDING_LIGHTHOUSE"
+    },
+    {
+      "group": "E",
+      "name": "set_research_tech",
+      "status": "PASS",
+      "elapsed_ms": 293.07,
+      "detail": "tech=TECH_ARCHERY"
+    },
+    {
+      "group": "E",
+      "name": "adopt_policy",
+      "status": "SKIPPED",
+      "elapsed_ms": 0.0,
+      "detail": "当前文化不足或无可采纳政策/分支"
+    },
+    {
+      "group": "E",
+      "name": "promote_unit",
+      "status": "SKIPPED",
+      "elapsed_ms": 0.0,
+      "detail": "当前无单位达到晋升条件"
+    },
+    {
+      "group": "E",
+      "name": "manage_city_citizens_reset",
+      "status": "PASS",
+      "elapsed_ms": 324.77,
+      "detail": "city_id=8192, op=RESET_CITIZENS, applied=True"
+    },
+    {
+      "group": "E",
+      "name": "set_faith_purchase_preference",
+      "status": "PASS",
+      "elapsed_ms": 321.57,
+      "detail": "applied=True"
+    },
+    {
+      "group": "E",
+      "name": "allow_declare_war_two_step",
+      "status": "SKIPPED",
+      "elapsed_ms": 0.0,
+      "detail": "未传入 --allow-declare-war-test，跳过高危宣战核销测试"
+    },
+    {
+      "group": "E",
+      "name": "end_turn_two_step_with_auto_skip",
+      "status": "PASS",
+      "elapsed_ms": 1034.22,
+      "detail": "ended_turn=2, status=WAITING_NEXT_TURN, auto_skipped=[24576, 40963, 49156, 114693, 65542, 73735, 81928, 90121, 106507]"
+    },
+    {
+      "group": "E",
+      "name": "wait_for_next_turn_sync",
+      "status": "PASS",
+      "elapsed_ms": 1323.38,
+      "detail": "turn=2->3, seq=1->2, diplo_prompts_handled=0, waited=1320ms"
+    }
+  ]
+}
