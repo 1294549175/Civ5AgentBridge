@@ -1,0 +1,1856 @@
+{
+  "ok": true,
+  "buffered_count": 30,
+  "matched_count": 30,
+  "latest_seq": 79,
+  "events": [
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        }
+      ],
+      "eta_turns": 1,
+      "tick": 115500,
+      "node_count": 2,
+      "destination": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "seq": 50,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        }
+      ],
+      "eta_turns": 1,
+      "tick": 115588,
+      "node_count": 2,
+      "destination": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "seq": 51,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        }
+      ],
+      "eta_turns": 1,
+      "tick": 115668,
+      "node_count": 2,
+      "destination": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "seq": 52,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        }
+      ],
+      "eta_turns": 1,
+      "tick": 115777,
+      "node_count": 2,
+      "destination": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "seq": 53,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        {
+          "y": 13,
+          "x": 32,
+          "index": 3,
+          "turn": 2
+        }
+      ],
+      "eta_turns": 2,
+      "tick": 115792,
+      "node_count": 3,
+      "destination": {
+        "y": 13,
+        "x": 32,
+        "index": 3,
+        "turn": 2
+      },
+      "seq": 54,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 33,
+          "index": 3,
+          "turn": 2
+        }
+      ],
+      "eta_turns": 2,
+      "tick": 115817,
+      "node_count": 3,
+      "destination": {
+        "y": 12,
+        "x": 33,
+        "index": 3,
+        "turn": 2
+      },
+      "seq": 55,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        }
+      ],
+      "eta_turns": 1,
+      "tick": 115822,
+      "node_count": 2,
+      "destination": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "seq": 56,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        }
+      ],
+      "eta_turns": 1,
+      "tick": 115980,
+      "node_count": 2,
+      "destination": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "seq": 57,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": null,
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        }
+      ],
+      "eta_turns": 1,
+      "tick": 115984,
+      "node_count": 1,
+      "destination": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      },
+      "seq": 58,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": null,
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        }
+      ],
+      "eta_turns": 1,
+      "tick": 116580,
+      "node_count": 1,
+      "destination": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      },
+      "seq": 59,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 13,
+        "x": 31,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 13,
+        "x": 31,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 13,
+          "x": 31,
+          "index": 2,
+          "turn": 1
+        }
+      ],
+      "eta_turns": 1,
+      "tick": 116594,
+      "node_count": 2,
+      "destination": {
+        "y": 13,
+        "x": 31,
+        "index": 2,
+        "turn": 1
+      },
+      "seq": 60,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        {
+          "y": 13,
+          "x": 32,
+          "index": 3,
+          "turn": 2
+        }
+      ],
+      "eta_turns": 2,
+      "tick": 116611,
+      "node_count": 3,
+      "destination": {
+        "y": 13,
+        "x": 32,
+        "index": 3,
+        "turn": 2
+      },
+      "seq": 61,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        {
+          "y": 13,
+          "x": 32,
+          "index": 3,
+          "turn": 2
+        },
+        {
+          "y": 13,
+          "x": 33,
+          "index": 4,
+          "turn": 3
+        }
+      ],
+      "eta_turns": 3,
+      "tick": 116628,
+      "node_count": 4,
+      "destination": {
+        "y": 13,
+        "x": 33,
+        "index": 4,
+        "turn": 3
+      },
+      "seq": 62,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 13,
+        "x": 30,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 13,
+        "x": 30,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 13,
+          "x": 30,
+          "index": 2,
+          "turn": 1
+        },
+        {
+          "y": 14,
+          "x": 30,
+          "index": 3,
+          "turn": 2
+        },
+        {
+          "y": 15,
+          "x": 29,
+          "index": 4,
+          "turn": 3
+        },
+        {
+          "y": 15,
+          "x": 30,
+          "index": 5,
+          "turn": 4
+        },
+        {
+          "y": 15,
+          "x": 31,
+          "index": 6,
+          "turn": 5
+        },
+        {
+          "y": 15,
+          "x": 32,
+          "index": 7,
+          "turn": 6
+        },
+        {
+          "y": 15,
+          "x": 33,
+          "index": 8,
+          "turn": 7
+        },
+        {
+          "y": 14,
+          "x": 34,
+          "index": 9,
+          "turn": 8
+        },
+        {
+          "y": 13,
+          "x": 34,
+          "index": 10,
+          "turn": 9
+        }
+      ],
+      "eta_turns": 9,
+      "tick": 116641,
+      "node_count": 10,
+      "destination": {
+        "y": 13,
+        "x": 34,
+        "index": 10,
+        "turn": 9
+      },
+      "seq": 63,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 33,
+          "index": 3,
+          "turn": 2
+        },
+        {
+          "y": 12,
+          "x": 34,
+          "index": 4,
+          "turn": 3
+        },
+        {
+          "y": 12,
+          "x": 35,
+          "index": 5,
+          "turn": 4
+        }
+      ],
+      "eta_turns": 4,
+      "tick": 116652,
+      "node_count": 5,
+      "destination": {
+        "y": 12,
+        "x": 35,
+        "index": 5,
+        "turn": 4
+      },
+      "seq": 64,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 33,
+          "index": 3,
+          "turn": 2
+        },
+        {
+          "y": 12,
+          "x": 34,
+          "index": 4,
+          "turn": 3
+        },
+        {
+          "y": 12,
+          "x": 35,
+          "index": 5,
+          "turn": 4
+        },
+        {
+          "y": 12,
+          "x": 36,
+          "index": 6,
+          "turn": 5
+        }
+      ],
+      "eta_turns": 5,
+      "tick": 116659,
+      "node_count": 6,
+      "destination": {
+        "y": 12,
+        "x": 36,
+        "index": 6,
+        "turn": 5
+      },
+      "seq": 65,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 33,
+          "index": 3,
+          "turn": 2
+        },
+        {
+          "y": 12,
+          "x": 34,
+          "index": 4,
+          "turn": 3
+        },
+        {
+          "y": 12,
+          "x": 35,
+          "index": 5,
+          "turn": 4
+        },
+        {
+          "y": 12,
+          "x": 36,
+          "index": 6,
+          "turn": 5
+        },
+        {
+          "y": 12,
+          "x": 37,
+          "index": 7,
+          "turn": 6
+        }
+      ],
+      "eta_turns": 6,
+      "tick": 116744,
+      "node_count": 7,
+      "destination": {
+        "y": 12,
+        "x": 37,
+        "index": 7,
+        "turn": 6
+      },
+      "seq": 66,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 33,
+          "index": 3,
+          "turn": 2
+        },
+        {
+          "y": 12,
+          "x": 34,
+          "index": 4,
+          "turn": 3
+        },
+        {
+          "y": 12,
+          "x": 35,
+          "index": 5,
+          "turn": 4
+        },
+        {
+          "y": 12,
+          "x": 36,
+          "index": 6,
+          "turn": 5
+        },
+        {
+          "y": 12,
+          "x": 37,
+          "index": 7,
+          "turn": 6
+        },
+        {
+          "y": 12,
+          "x": 38,
+          "index": 8,
+          "turn": 7
+        }
+      ],
+      "eta_turns": 7,
+      "tick": 116750,
+      "node_count": 8,
+      "destination": {
+        "y": 12,
+        "x": 38,
+        "index": 8,
+        "turn": 7
+      },
+      "seq": 67,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 33,
+          "index": 3,
+          "turn": 2
+        },
+        {
+          "y": 12,
+          "x": 34,
+          "index": 4,
+          "turn": 3
+        },
+        {
+          "y": 12,
+          "x": 35,
+          "index": 5,
+          "turn": 4
+        },
+        {
+          "y": 12,
+          "x": 36,
+          "index": 6,
+          "turn": 5
+        },
+        {
+          "y": 12,
+          "x": 37,
+          "index": 7,
+          "turn": 6
+        }
+      ],
+      "eta_turns": 6,
+      "tick": 116917,
+      "node_count": 7,
+      "destination": {
+        "y": 12,
+        "x": 37,
+        "index": 7,
+        "turn": 6
+      },
+      "seq": 68,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 33,
+          "index": 3,
+          "turn": 2
+        },
+        {
+          "y": 12,
+          "x": 34,
+          "index": 4,
+          "turn": 3
+        },
+        {
+          "y": 12,
+          "x": 35,
+          "index": 5,
+          "turn": 4
+        },
+        {
+          "y": 12,
+          "x": 36,
+          "index": 6,
+          "turn": 5
+        }
+      ],
+      "eta_turns": 5,
+      "tick": 116919,
+      "node_count": 6,
+      "destination": {
+        "y": 12,
+        "x": 36,
+        "index": 6,
+        "turn": 5
+      },
+      "seq": 69,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 33,
+          "index": 3,
+          "turn": 2
+        },
+        {
+          "y": 12,
+          "x": 34,
+          "index": 4,
+          "turn": 3
+        },
+        {
+          "y": 12,
+          "x": 35,
+          "index": 5,
+          "turn": 4
+        }
+      ],
+      "eta_turns": 4,
+      "tick": 116920,
+      "node_count": 5,
+      "destination": {
+        "y": 12,
+        "x": 35,
+        "index": 5,
+        "turn": 4
+      },
+      "seq": 70,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 33,
+          "index": 3,
+          "turn": 2
+        },
+        {
+          "y": 12,
+          "x": 34,
+          "index": 4,
+          "turn": 3
+        }
+      ],
+      "eta_turns": 3,
+      "tick": 116921,
+      "node_count": 4,
+      "destination": {
+        "y": 12,
+        "x": 34,
+        "index": 4,
+        "turn": 3
+      },
+      "seq": 71,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 33,
+          "index": 3,
+          "turn": 2
+        }
+      ],
+      "eta_turns": 2,
+      "tick": 116922,
+      "node_count": 3,
+      "destination": {
+        "y": 12,
+        "x": 33,
+        "index": 3,
+        "turn": 2
+      },
+      "seq": 72,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        }
+      ],
+      "eta_turns": 1,
+      "tick": 116924,
+      "node_count": 2,
+      "destination": {
+        "y": 12,
+        "x": 32,
+        "index": 2,
+        "turn": 1
+      },
+      "seq": 73,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 31,
+        "unit_type": "UNIT_SETTLER",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 114693
+      },
+      "next_step": null,
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        }
+      ],
+      "eta_turns": 1,
+      "tick": 116939,
+      "node_count": 1,
+      "destination": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      },
+      "seq": 74,
+      "origin": {
+        "y": 12,
+        "x": 31,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 11,
+        "x": 28,
+        "index": 2,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 28,
+        "unit_type": "UNIT_MUSICIAN",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 120,
+        "unit_id": 73735
+      },
+      "next_step": {
+        "y": 11,
+        "x": 28,
+        "index": 2,
+        "turn": 1
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 28,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 11,
+          "x": 28,
+          "index": 2,
+          "turn": 1
+        }
+      ],
+      "eta_turns": 1,
+      "tick": 118275,
+      "node_count": 2,
+      "destination": {
+        "y": 11,
+        "x": 28,
+        "index": 2,
+        "turn": 1
+      },
+      "seq": 75,
+      "origin": {
+        "y": 12,
+        "x": 28,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 29,
+        "index": 1,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 29,
+        "unit_type": "UNIT_ARTIST",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 0,
+        "unit_id": 98314
+      },
+      "next_step": null,
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 29,
+          "index": 1,
+          "turn": 1
+        }
+      ],
+      "eta_turns": 1,
+      "tick": 118335,
+      "node_count": 1,
+      "destination": {
+        "y": 12,
+        "x": 29,
+        "index": 1,
+        "turn": 1
+      },
+      "seq": 76,
+      "origin": {
+        "y": 12,
+        "x": 29,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 29,
+        "index": 1,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 29,
+        "unit_type": "UNIT_ARTIST",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 0,
+        "unit_id": 98314
+      },
+      "next_step": {
+        "y": 12,
+        "x": 28,
+        "index": 2,
+        "turn": 2
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 29,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 28,
+          "index": 2,
+          "turn": 2
+        }
+      ],
+      "eta_turns": 2,
+      "tick": 118343,
+      "node_count": 2,
+      "destination": {
+        "y": 12,
+        "x": 28,
+        "index": 2,
+        "turn": 2
+      },
+      "seq": 77,
+      "origin": {
+        "y": 12,
+        "x": 29,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 29,
+        "index": 1,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 29,
+        "unit_type": "UNIT_ARTIST",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 0,
+        "unit_id": 98314
+      },
+      "next_step": {
+        "y": 12,
+        "x": 28,
+        "index": 2,
+        "turn": 2
+      },
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 29,
+          "index": 1,
+          "turn": 1
+        },
+        {
+          "y": 12,
+          "x": 28,
+          "index": 2,
+          "turn": 2
+        },
+        {
+          "y": 13,
+          "x": 27,
+          "index": 3,
+          "turn": 3
+        }
+      ],
+      "eta_turns": 3,
+      "tick": 118346,
+      "node_count": 3,
+      "destination": {
+        "y": 13,
+        "x": 27,
+        "index": 3,
+        "turn": 3
+      },
+      "seq": 78,
+      "origin": {
+        "y": 12,
+        "x": 29,
+        "index": 1,
+        "turn": 1
+      }
+    },
+    {
+      "turn1_end": {
+        "y": 12,
+        "x": 29,
+        "index": 1,
+        "turn": 1
+      },
+      "selected_unit": {
+        "y": 12,
+        "x": 29,
+        "unit_type": "UNIT_ARTIST",
+        "max_moves": 120,
+        "owner": 0,
+        "moves": 0,
+        "unit_id": 98314
+      },
+      "next_step": null,
+      "turn": 2,
+      "nodes": [
+        {
+          "y": 12,
+          "x": 29,
+          "index": 1,
+          "turn": 1
+        }
+      ],
+      "eta_turns": 1,
+      "tick": 118548,
+      "node_count": 1,
+      "destination": {
+        "y": 12,
+        "x": 29,
+        "index": 1,
+        "turn": 1
+      },
+      "seq": 79,
+      "origin": {
+        "y": 12,
+        "x": 29,
+        "index": 1,
+        "turn": 1
+      }
+    }
+  ],
+  "_rtt_ms": 122.18
+}

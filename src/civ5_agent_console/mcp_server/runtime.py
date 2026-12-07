@@ -67,6 +67,7 @@ from civ5_agent_console.schemas import (
     PingResultDTO,
     PolicyOptionsDTO,
     PolicyTargetCategoryLiteral,
+    PreviewUnitPathResultDTO,
     ProgressionOptionsDTO,
     ProgressionScopeLiteral,
     PromoteUnitResultDTO,
@@ -170,6 +171,7 @@ from ._runtime_v2_world_unit import (
     rt_get_game_metadata,
     rt_get_notifications,
     rt_get_tech_tree,
+    rt_preview_unit_path,
 )
 from .config import McpServerConfig
 from .errors import (
@@ -1636,6 +1638,21 @@ class Civ5BridgeRuntime:
             allow_declare_war=allow_declare_war,
             settle_delay_sec=settle_delay_sec,
             confirm_token=confirm_token,
+        )
+
+    async def preview_unit_path(
+        self,
+        *,
+        unit_id: int,
+        targets: Any,
+        ignore_friendly_blocking: bool = True,
+    ) -> PreviewUnitPathResultDTO:
+        """双模只读预览单单位理想路线与到达回合数（委托 `_runtime_v2_world_unit`，`--read-only` 可用）。"""
+        return await rt_preview_unit_path(
+            self,
+            unit_id=unit_id,
+            targets=targets,
+            ignore_friendly_blocking=ignore_friendly_blocking,
         )
 
     # -----------------------------------------------------------------------

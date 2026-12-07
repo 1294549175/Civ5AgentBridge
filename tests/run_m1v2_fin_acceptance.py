@@ -37,7 +37,7 @@ MOD_SRC_DIR = PROJECT_ROOT / "mod"
 MOD_LUA_DIR = MOD_SRC_DIR / "Lua"
 MOD_DEPLOY_DIR = WORKSPACE_ROOT / "MODS" / "Civ5AgentBridge"
 
-# 全部 11 套既有离线回归测试脚本（按自底向上演进顺序排列）
+# 全部 12 套既有离线回归测试脚本（按自底向上演进顺序排列）
 OFFLINE_SUITES: list[tuple[str, str]] = [
     ("M1Sub1", "run_m1sub1_tests.py"),
     ("M1Sub2", "run_m1sub2_tests.py"),
@@ -50,10 +50,11 @@ OFFLINE_SUITES: list[tuple[str, str]] = [
     ("WP-D", "run_m1v2_wpd_tests.py"),
     ("WP-E", "run_m1v2_wpe_tests.py"),
     ("WP-F", "run_m1v2_wpf_tests.py"),
+    ("M4P1-M1", "run_m4p1_m1_tests.py"),
 ]
 
-# M1-V2 封板基线期望计数
-EXPECTED_RPC_COUNT = 57
+# M1-V2 + M4-P1 封板基线期望计数（第 58 项只读 IPC：preview_unit_path，默认限玩家活动回合）
+EXPECTED_RPC_COUNT = 58
 EXPECTED_WHITELIST_COUNT = 28
 EXPECTED_SETTLEMENT_HANDLERS = 27
 EXPECTED_VFS_FILES = 26

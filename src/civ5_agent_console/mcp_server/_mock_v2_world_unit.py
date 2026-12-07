@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 import copy
 import math
 from typing import Any
@@ -37,16 +38,27 @@ from civ5_agent_console.schemas import (
     GameMetadataDTO,
     NotificationItemDTO,
     NotificationsDTO,
+    PathPreviewTargetSpecDTO,
     PlotImprovementStateDTO,
+    PreviewUnitPathResultDTO,
     RiverEdgeLiteral,
     TechTreeDTO,
     TechTreeNodeDTO,
     TechUnlocksDTO,
     UnitMissionCategoryLiteral,
     UnitMissionResultDTO,
+    UnitSummaryDTO,
 )
 
 from .errors import LuaRpcError
+from .path_planner import (
+    MapGridMeta,
+    PathPlannerInput,
+    ROAD_BASE_RAW_COST,
+    ROAD_MACHINERY_RAW_COST,
+    UnitMovementProfile,
+    plan_unit_paths,
+)
 
 _TARGETED_MISSIONS: frozenset[str] = frozenset(
     {
@@ -313,6 +325,7 @@ def mock_get_explored_map(
     x2: int | None = None,
     y2: int | None = None,
     only_visible: bool = False,
+    for_path_preview: bool = False,
 ) -> ExploredMapDTO:
     """按分页与可选矩形窗口返回沙盘中已探索地块（严守战争迷雾红线 `M2-R02`）。
 
@@ -374,7 +387,8 @@ def mock_get_explored_map(
     for (cx, cy), is_vis in matched_coords[start_idx:end_idx]:
         meta = sandbox._ensure_tile_meta(cx, cy)
         terrain = str(meta.get("terrain", "TERRAIN_GRASS"))
-        feature = meta.get("feature")
+        path_fog = for_path_preview and not is_vis
+        feature = None if path_fog else meta.get("feature")
         is_hills = bool(meta.get("is_hills", False))
         is_water = bool(meta.get("is_water", terrain in ("TERRAIN_COAST", "TERRAIN_OCEAN")))
         is_lake = bool(meta.get("is_lake", False))
@@ -392,7 +406,7 @@ def mock_get_explored_map(
         )
 
         owner_raw = (
-            meta.get("revealed_owner_id", meta.get("owner_id", -1))
+            meta.get("revealed_owner_id", -1 if path_fog else meta.get("owner_id", -1))
             if not is_vis
             else meta.get("owner_id", -1)
         )
@@ -403,12 +417,12 @@ def mock_get_explored_map(
         )
         imp_val = imp_raw if isinstance(imp_raw, str) else None
         route_raw = (
-            meta.get("revealed_route_type", meta.get("route_type"))
+            meta.get("revealed_route_type", None if path_fog else meta.get("route_type"))
             if not is_vis
             else meta.get("route_type")
         )
         route_val = route_raw if isinstance(route_raw, str) else None
-        city_dto = _build_mock_explored_tile_city(
+        city_dto = None if path_fog else _build_mock_explored_tile_city(
             sandbox,
             cx,
             cy,
@@ -443,9 +457,9 @@ def mock_get_explored_map(
             "improvement": imp_val,
             "is_pillaged": bool(meta.get("is_pillaged", False)) if imp_val is not None else False,
             "route_type": route_val,
-            "is_route_pillaged": bool(meta.get("is_route_pillaged", False))
-            if route_val is not None
-            else False,
+            "is_route_pillaged": None if path_fog else (
+                bool(meta.get("is_route_pillaged", False)) if route_val is not None else False
+            ),
             "has_goody_hut": bool(meta.get("has_goody_hut", False)),
             "city": city_dto,
         }
@@ -1057,10 +1071,196 @@ def mock_execute_unit_mission(
     raise LuaRpcError(f"不支持的单位任务类别: {cat}", code="INVALID_PARAMS")
 
 
+def _coerce_mock_preview_targets(
+    targets: Sequence[PathPreviewTargetSpecDTO | Mapping[str, Any]],
+) -> list[PathPreviewTargetSpecDTO]:
+    """校验并规范化离线沙盘 `preview_unit_path` 的 1~16 个目标格规格。
+
+    为什么要这样做：
+        防止沙盘被直接调用（绕过运行时层）时出现空目标、超限目标或布尔坐标错配，
+        确保 MOCK 与 LIVE 在参数契约边界上保持完全一致。
+    """
+    if isinstance(targets, (str, bytes, Mapping)) or not isinstance(targets, Sequence):
+        raise LuaRpcError(
+            "参数 targets 必须为包含 1~16 个目标对象的数组",
+            code="INVALID_PARAMS",
+            details={"param": "targets"},
+        )
+    if len(targets) < 1 or len(targets) > 16:
+        raise LuaRpcError(
+            f"参数 targets 长度必须位于 [1, 16]，收到 {len(targets)}",
+            code="INVALID_PARAMS",
+            details={"param": "targets", "count": len(targets)},
+        )
+
+    specs: list[PathPreviewTargetSpecDTO] = []
+    for idx, item in enumerate(targets):
+        if isinstance(item, PathPreviewTargetSpecDTO):
+            specs.append(item)
+            continue
+        if not isinstance(item, Mapping):
+            raise LuaRpcError(
+                f"targets[{idx}] 必须为对象映射，收到 {type(item).__name__}",
+                code="INVALID_PARAMS",
+                details={"param": f"targets[{idx}]"},
+            )
+        tx = item.get("target_x")
+        ty = item.get("target_y")
+        label = item.get("label")
+        if isinstance(tx, bool) or not isinstance(tx, int):
+            raise LuaRpcError(
+                f"targets[{idx}].target_x 必须为整数，收到 {tx!r}",
+                code="INVALID_PARAMS",
+                details={"param": f"targets[{idx}].target_x", "value": repr(tx)},
+            )
+        if isinstance(ty, bool) or not isinstance(ty, int):
+            raise LuaRpcError(
+                f"targets[{idx}].target_y 必须为整数，收到 {ty!r}",
+                code="INVALID_PARAMS",
+                details={"param": f"targets[{idx}].target_y", "value": repr(ty)},
+            )
+        if label is not None and not isinstance(label, str):
+            raise LuaRpcError(
+                f"targets[{idx}].label 必须为字符串或 None，收到 {type(label).__name__}",
+                code="INVALID_PARAMS",
+                details={"param": f"targets[{idx}].label", "value": repr(label)},
+            )
+        specs.append(PathPreviewTargetSpecDTO(target_x=tx, target_y=ty, label=label))
+    return specs
+
+
+def _build_mock_unit_movement_profile(sandbox: Any, unit: UnitSummaryDTO) -> UnitMovementProfile:
+    """为离线沙盘单位构建权威移动能力画像（支持快照扩展覆写与默认科技/晋升推导）。
+
+    为什么要这样做：
+        既允许测试用例通过 `v2_extensions["unit_movement_profiles"]` 精确注入登船/进洋/
+        平地消耗等复杂能力，也能对标准快照单位自动结合已研发科技与已有晋升构造合理画像。
+    """
+    ext_profiles = sandbox._v2_extensions.get("unit_movement_profiles")
+    if isinstance(ext_profiles, Mapping):
+        raw_override = ext_profiles.get(unit.unit_id)
+        if raw_override is None:
+            raw_override = ext_profiles.get(str(unit.unit_id))
+        if isinstance(raw_override, Mapping):
+            merged_raw = dict(raw_override)
+            merged_raw.setdefault("unit_type", unit.unit_type)
+            merged_raw.setdefault("domain", unit.domain)
+            merged_raw.setdefault("is_combat_unit", unit.combat_str > 0 or unit.ranged_str > 0)
+            denom = max(1, int(merged_raw.get("move_denominator", 60)))
+            merged_raw.setdefault("raw_moves_left", max(0, int(round(unit.moves_left * denom))))
+            merged_raw.setdefault("raw_max_moves", max(0, int(round(unit.max_moves * denom))))
+            return UnitMovementProfile.from_raw_profile(merged_raw)
+
+    promo_dto = getattr(sandbox, "_unit_promotions", {}).get(unit.unit_id)
+    active_promos: list[str] = []
+    if promo_dto is not None and hasattr(promo_dto, "current_promotions"):
+        active_promos = [str(p) for p in promo_dto.current_promotions if isinstance(p, str)]
+
+    researched_techs = set(getattr(sandbox._research_options, "researched_techs", ()))
+    is_land = unit.domain == "LAND"
+    can_embark = is_land and (
+        "TECH_OPTICS" in researched_techs or "PROMOTION_EMBARKATION" in active_promos
+    )
+    can_enter_ocean = (
+        "TECH_ASTRONOMY" in researched_techs
+        or "PROMOTION_ALLWATER_EMBARKATION" in active_promos
+        or "PROMOTION_OCEAN_IMPASSABLE" not in active_promos
+        and unit.domain == "SEA"
+        and "TECH_ASTRONOMY" in researched_techs
+    )
+    ignore_terrain = (
+        unit.unit_type == "UNIT_SCOUT"
+        or "PROMOTION_IGNORE_TERRAIN_COST" in active_promos
+    )
+
+    return UnitMovementProfile.from_unit_summary(
+        unit,
+        can_embark=can_embark,
+        can_enter_ocean=can_enter_ocean,
+        ignore_terrain_cost=ignore_terrain,
+        active_promotions=active_promos,
+    )
+
+
+def mock_preview_unit_path(
+    sandbox: Any,
+    *,
+    unit_id: int,
+    targets: Sequence[PathPreviewTargetSpecDTO | Mapping[str, Any]],
+    ignore_friendly_blocking: bool = True,
+) -> PreviewUnitPathResultDTO:
+    """在离线沙盘中预览单单位理想路线与到达回合数（M4-P1 双模同构实现）。
+
+    为什么要这样做：
+        严格复用 `mock_get_explored_map` 提供的玩家已知地块（严守战争迷雾红线），
+        并直接调用共享规划器 `plan_unit_paths`；按《M4-P1工作计划》契约，MOCK 复用
+        Python 规划器算出的字段来源仍标注为 `PYTHON_ESTIMATE`。
+    """
+    target_specs = _coerce_mock_preview_targets(targets)
+    unit = sandbox._get_alive_unit_or_raise(unit_id)
+
+    meta = mock_get_game_metadata(sandbox)
+    total_revealed = max(1, len(sandbox._revealed_coords))
+    explored_map = mock_get_explored_map(
+        sandbox,
+        page=1,
+        page_size=total_revealed,
+        only_visible=False,
+        for_path_preview=True,
+    )
+    explored_tiles: dict[tuple[int, int], ExploredTileDTO] = {
+        (tile.x, tile.y): tile for tile in explored_map.tiles
+    }
+
+    researched_techs = set(getattr(sandbox._research_options, "researched_techs", ()))
+    road_cost = (
+        ROAD_MACHINERY_RAW_COST
+        if "TECH_MACHINERY" in researched_techs
+        else ROAD_BASE_RAW_COST
+    )
+    has_river_bridge = "TECH_ENGINEERING" in researched_techs
+
+    map_meta = MapGridMeta(
+        map_width=meta.map_width,
+        map_height=meta.map_height,
+        is_wrap_x=meta.is_wrap_x,
+        is_wrap_y=meta.is_wrap_y,
+        active_player_id=int(getattr(sandbox, "_active_player_id", 0)),
+        road_raw_cost=road_cost,
+        has_river_bridge=has_river_bridge,
+    )
+    profile = _build_mock_unit_movement_profile(sandbox, unit)
+    planner_input = PathPlannerInput(
+        unit_id=unit.unit_id,
+        origin_x=unit.x,
+        origin_y=unit.y,
+        profile=profile,
+        map_meta=map_meta,
+        explored_tiles=explored_tiles,
+        ignore_friendly_blocking=bool(ignore_friendly_blocking),
+    )
+
+    results = plan_unit_paths(
+        planner_input,
+        target_specs,
+        estimate_source="PYTHON_ESTIMATE",
+    )
+    return PreviewUnitPathResultDTO(
+        unit_id=unit.unit_id,
+        origin_x=unit.x,
+        origin_y=unit.y,
+        moves_left=unit.moves_left,
+        max_moves=unit.max_moves,
+        ignore_friendly_blocking=bool(ignore_friendly_blocking),
+        results=results,
+    )
+
+
 __all__ = [
     "mock_execute_unit_mission",
     "mock_get_explored_map",
     "mock_get_game_metadata",
     "mock_get_notifications",
     "mock_get_tech_tree",
+    "mock_preview_unit_path",
 ]

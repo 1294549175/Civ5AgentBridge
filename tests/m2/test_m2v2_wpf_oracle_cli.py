@@ -136,7 +136,7 @@ def test_wpf_schema_exports_and_normalizer_dev05() -> None:
 
 
 def test_wpf_anti_cheat_mcp_zero_oracle_exposure() -> None:
-    """验证 MCP Server 永久固定 54 Tools 且绝对零 Oracle 暴露，`mcp_server/__init__.py` 零泄露。"""
+    """验证 MCP Server 精确注册 55 Tools 且绝对零 Oracle 暴露，`mcp_server/__init__.py` 零泄露。"""
     cfg = McpServerConfig.from_env_and_args(
         cli_overrides={"mock_snapshot_path": str(resolve_default_mock_snapshot_path())},
         env={},
@@ -146,7 +146,7 @@ def test_wpf_anti_cheat_mcp_zero_oracle_exposure() -> None:
     tools = asyncio.run(server.list_tools())
     tool_names = {tool.name for tool in tools}
 
-    assert len(tools) == 54
+    assert len(tools) == 55
     assert "get_oracle_eval_snapshot" not in tool_names
     assert not any("oracle" in name.lower() for name in tool_names)
     assert "_oracle_cli" not in getattr(mcp_server_pkg, "__all__", [])

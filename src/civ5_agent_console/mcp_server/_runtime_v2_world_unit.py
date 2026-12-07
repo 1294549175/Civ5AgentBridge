@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 import logging
 import math
 from typing import Any, get_args
@@ -20,8 +22,11 @@ from typing import Any, get_args
 from civ5_agent_console.schemas import (
     ConfirmRequiredDTO,
     ExploredMapDTO,
+    ExploredTileDTO,
     GameMetadataDTO,
     NotificationsDTO,
+    PathPreviewTargetSpecDTO,
+    PreviewUnitPathResultDTO,
     ReadOnlyBlockedDTO,
     RiskCategoryLiteral,
     TechTreeDTO,
@@ -29,7 +34,15 @@ from civ5_agent_console.schemas import (
     UnitMissionResultDTO,
 )
 
-from .errors import LuaRpcError
+from .errors import Civ5McpError, LuaRpcError
+from .path_planner import (
+    MapGridMeta,
+    PathPlannerInput,
+    ROAD_BASE_RAW_COST,
+    ROAD_MACHINERY_RAW_COST,
+    UnitMovementProfile,
+    merge_preview_unit_path_result,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -360,10 +373,267 @@ async def rt_execute_unit_mission(
     )
 
 
+def _validate_preview_targets(targets: Any) -> list[PathPreviewTargetSpecDTO]:
+    """严格校验 `preview_unit_path` 的目标数组参数（1~16 个目标格）。
+
+    为什么要这样做：
+        在进入 MOCK 沙盘或发送 LIVE IPC 前统一拦截空列表、超限列表、非整数或布尔坐标、
+        非法 `label` 类型，确保双模均返回标准 `LuaRpcError(code='INVALID_PARAMS')`。
+    """
+    if isinstance(targets, (str, bytes, Mapping)) or not isinstance(targets, Sequence):
+        raise LuaRpcError(
+            "参数 targets 必须为包含 1~16 个目标对象的数组",
+            code="INVALID_PARAMS",
+            details={"param": "targets", "type": type(targets).__name__},
+        )
+    if len(targets) < 1 or len(targets) > 16:
+        raise LuaRpcError(
+            f"参数 targets 长度必须位于 [1, 16]，收到 {len(targets)}",
+            code="INVALID_PARAMS",
+            details={"param": "targets", "count": len(targets)},
+        )
+
+    specs: list[PathPreviewTargetSpecDTO] = []
+    for idx, item in enumerate(targets):
+        if isinstance(item, PathPreviewTargetSpecDTO):
+            specs.append(item)
+            continue
+        if not isinstance(item, Mapping):
+            raise LuaRpcError(
+                f"targets[{idx}] 必须为对象映射，收到 {type(item).__name__}",
+                code="INVALID_PARAMS",
+                details={"param": f"targets[{idx}]", "type": type(item).__name__},
+            )
+        tx = _require_strict_int(item.get("target_x"), f"targets[{idx}].target_x")
+        ty = _require_strict_int(item.get("target_y"), f"targets[{idx}].target_y")
+        label_raw = item.get("label")
+        if label_raw is not None and not isinstance(label_raw, str):
+            raise LuaRpcError(
+                f"targets[{idx}].label 必须为字符串或 None，收到 {type(label_raw).__name__}",
+                code="INVALID_PARAMS",
+                details={"param": f"targets[{idx}].label", "value": repr(label_raw)},
+            )
+        specs.append(PathPreviewTargetSpecDTO(target_x=tx, target_y=ty, label=label_raw))
+    return specs
+
+
+def _needs_python_path_planning(native_dto: PreviewUnitPathResultDTO) -> bool:
+    """判断原生回执是否需要拉取地图并调用 Python 规划器补齐或核验。"""
+    for item in native_dto.results:
+        if item.next_step is not None or item.waypoints:
+            return True
+        if item.destination_visibility == "UNEXPLORED":
+            continue
+        src = item.sources
+        if "UNKNOWN" in (
+            src.reachability,
+            src.next_step,
+            src.turn1_end,
+            src.estimated_turns,
+            src.waypoints,
+        ):
+            return True
+    return False
+
+
+async def _fetch_all_live_explored_tiles(
+    runtime: Any,
+    ipc: Any,
+    meta: GameMetadataDTO,
+) -> dict[tuple[int, int], ExploredTileDTO] | None:
+    """按地图面积与有效页大小核验完整性，防止缺页被规划器当作黑雾。"""
+    page_size = min(400, max(1, int(runtime.config.explored_map_max_page_size)))
+    map_area = meta.map_width * meta.map_height
+    if map_area <= 0:
+        return None
+    explored_tiles: dict[tuple[int, int], ExploredTileDTO] = {}
+    page = 1
+    matched_total: int | None = None
+
+    while True:
+        raw_page = await ipc.send_request(
+            "get_explored_map",
+            {
+                "page": page,
+                "page_size": page_size,
+                "only_visible": False,
+                "for_path_preview": True,
+            },
+        )
+        emap = runtime.normalizer.normalize_explored_map(raw_page)
+        has_path_fog = isinstance(raw_page, Mapping) and raw_page.get("for_path_preview") is True
+        if matched_total is None:
+            matched_total = emap.matched_total
+        expected_pages = (matched_total + emap.page_size - 1) // emap.page_size
+        expected_count = min(emap.page_size, max(0, matched_total - (page - 1) * emap.page_size))
+        if (
+            emap.page != page
+            or emap.page_size != page_size
+            or (emap.map_width, emap.map_height) != (meta.map_width, meta.map_height)
+            or emap.total_plots != map_area
+            or emap.matched_total != matched_total
+            or emap.revealed_total != matched_total
+            or matched_total > map_area
+            or emap.total_pages != expected_pages
+            or page > max(1, expected_pages)
+            or emap.has_more != (page < expected_pages)
+            or len(emap.tiles) != expected_count
+        ):
+            return None
+
+        for tile in emap.tiles:
+            coord = (tile.x, tile.y)
+            if coord in explored_tiles or not (0 <= tile.x < meta.map_width and 0 <= tile.y < meta.map_height):
+                return None
+            if tile.visibility == "REVEALED_FOG":
+                # 旧版 Mod 也能提供地图。P1 丢弃无法证实为按队伍揭盲的实时字段。
+                tile = tile.model_copy(update={
+                    "feature": None,
+                    "city": None,
+                    "owner_id": tile.owner_id if has_path_fog else -1,
+                    "route_type": tile.route_type if has_path_fog else None,
+                    "is_route_pillaged": None,
+                })
+            explored_tiles[coord] = tile
+        if not emap.has_more:
+            return explored_tiles
+        page += 1
+
+
+async def rt_preview_unit_path(
+    runtime: Any,
+    *,
+    unit_id: int,
+    targets: Any,
+    ignore_friendly_blocking: bool = True,
+) -> PreviewUnitPathResultDTO:
+    """双模只读预览单单位理想路线与到达回合数（M4-P1，支持 `--read-only`）。
+
+    为什么要这样编排：
+        1. `MOCK` 模式下在 `_mode_lock` 内调用离线沙盘，复用共享 Python 规划器并返回同构 DTO；
+        2. `LIVE` 模式下先调用第 58 项只读 IPC `preview_unit_path`（受 Lua 活动回合门控），
+           经 `LivePayloadNormalizer` 完成 DEV-05 归一化并提取 `unit_movement_profile`，
+           再按需拉取 `get_game_metadata` 与全量分页 `get_explored_map` 组装 `PathPlannerInput`，
+           最终经 `merge_preview_unit_path_result` 合并已证实 `NATIVE` 字段与 `PYTHON_ESTIMATE`
+           估算字段，彻底裁剪内部辅助字段。
+    """
+    uid = _require_strict_int(unit_id, "unit_id")
+    ignore_fb = _require_bool(ignore_friendly_blocking, "ignore_friendly_blocking")
+    target_specs = _validate_preview_targets(targets)
+
+    mode, _sandbox, ipc_client, _, _ = await runtime._snapshot_backend()
+    if mode == "MOCK":
+        async with runtime._mode_lock:
+            sb = runtime._require_sandbox(runtime._sandbox)
+            return sb.preview_unit_path(
+                unit_id=uid,
+                targets=target_specs,
+                ignore_friendly_blocking=ignore_fb,
+            )
+
+    ipc = runtime._require_ipc(ipc_client)
+    serialized_targets: list[dict[str, Any]] = []
+    for spec in target_specs:
+        entry: dict[str, Any] = {
+            "target_x": spec.target_x,
+            "target_y": spec.target_y,
+        }
+        if spec.label is not None:
+            entry["label"] = spec.label
+        serialized_targets.append(entry)
+
+    raw_native = await ipc.send_request(
+        "preview_unit_path",
+        {
+            "unit_id": uid,
+            "targets": serialized_targets,
+            "ignore_friendly_blocking": ignore_fb,
+        },
+    )
+    native_dto, raw_profile = runtime.normalizer.normalize_preview_unit_path_native_payload(
+        raw_native
+    )
+
+    planner_input: PathPlannerInput | None = None
+    explored_tiles: dict[tuple[int, int], ExploredTileDTO] | None = None
+    needs_planning = _needs_python_path_planning(native_dto) and raw_profile is not None
+    if needs_planning:
+        try:
+            raw_meta = await ipc.send_request("get_game_metadata", None)
+            meta = runtime.normalizer.normalize_game_metadata(raw_meta)
+            explored_tiles = await _fetch_all_live_explored_tiles(runtime, ipc, meta)
+        except Civ5McpError as exc:
+            logger.debug("preview_unit_path 地图分页读取失败: %s", exc)
+            explored_tiles = None
+
+    if explored_tiles is not None and raw_profile is not None:
+        road_cost = ROAD_BASE_RAW_COST
+        has_river_bridge = False
+        researched_techs: set[str] = set()
+        try:
+            raw_research = await ipc.send_request("get_research_options", None)
+            research_dto = runtime.normalizer.normalize_research_options(raw_research)
+            researched_techs = set(research_dto.researched_techs)
+            if "TECH_MACHINERY" in researched_techs:
+                road_cost = ROAD_MACHINERY_RAW_COST
+            if "TECH_ENGINEERING" in researched_techs:
+                has_river_bridge = True
+        except Exception as exc:  # noqa: BLE001 - best-effort 科技规则探测失败保守降级
+            logger.debug("preview_unit_path 科技移动规则探测降级: %s", exc)
+
+        map_meta = MapGridMeta(
+            map_width=meta.map_width,
+            map_height=meta.map_height,
+            is_wrap_x=meta.is_wrap_x,
+            is_wrap_y=meta.is_wrap_y,
+            active_player_id=None,
+            road_raw_cost=road_cost,
+            has_river_bridge=has_river_bridge,
+        )
+        profile = UnitMovementProfile.from_raw_profile(raw_profile)
+        if profile.domain == "LAND":
+            # BNW 的能力查询可能返回 false 或缺失。标准科技、己方晋升与已登船状态可补足能力。
+            profile = replace(
+                profile,
+                can_embark=(
+                    profile.can_embark or profile.is_embarked
+                    or profile.has_promotion("PROMOTION_EMBARKATION")
+                    or "TECH_OPTICS" in researched_techs
+                ),
+                can_enter_ocean=(
+                    profile.can_enter_ocean
+                    or profile.has_promotion("PROMOTION_ALLWATER_EMBARKATION")
+                    or "TECH_ASTRONOMY" in researched_techs
+                ),
+            )
+        planner_input = PathPlannerInput(
+            unit_id=native_dto.unit_id,
+            origin_x=native_dto.origin_x,
+            origin_y=native_dto.origin_y,
+            profile=profile,
+            map_meta=map_meta,
+            explored_tiles=explored_tiles,
+            ignore_friendly_blocking=ignore_fb,
+        )
+
+    if needs_planning and explored_tiles is None:
+        for item in native_dto.results:
+            if item.blocked_reason == "NATIVE_PATHFINDER_UNAVAILABLE":
+                item.blocked_reason = "INCOMPLETE_EXPLORED_MAP"
+
+    return merge_preview_unit_path_result(
+        native_dto.model_dump(mode="python"),
+        planner_input,
+        target_specs,
+        estimate_source="PYTHON_ESTIMATE",
+    )
+
+
 __all__ = [
     "rt_execute_unit_mission",
     "rt_get_explored_map",
     "rt_get_game_metadata",
     "rt_get_notifications",
     "rt_get_tech_tree",
+    "rt_preview_unit_path",
 ]

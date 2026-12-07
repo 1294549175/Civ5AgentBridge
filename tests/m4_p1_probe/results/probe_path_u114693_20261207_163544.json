@@ -1,0 +1,288 @@
+{
+  "unit_id": 114693,
+  "flag_variants": [
+    0
+  ],
+  "scenario_count": 2,
+  "entries": [
+    {
+      "label": "adj_forest",
+      "target_x": 30,
+      "target_y": 12,
+      "native_probe": {
+        "ok": true,
+        "after_state": {
+          "unit_state": {
+            "y": 12,
+            "x": 31,
+            "moves": 120,
+            "activity_type": 0,
+            "max_moves": 120,
+            "path_end_turn_plot": {
+              "y": 11,
+              "x": 30
+            },
+            "unit_id": 114693
+          },
+          "ui_path_seq": 0,
+          "selected_unit": {
+            "y": 12,
+            "x": 31,
+            "unit_type": "UNIT_SETTLER",
+            "owner": 0,
+            "unit_id": 114693
+          }
+        },
+        "before_state": {
+          "unit_state": {
+            "y": 12,
+            "x": 31,
+            "moves": 120,
+            "activity_type": 0,
+            "max_moves": 120,
+            "path_end_turn_plot": {
+              "y": 11,
+              "x": 30
+            },
+            "unit_id": 114693
+          },
+          "ui_path_seq": 0,
+          "selected_unit": {
+            "y": 12,
+            "x": 31,
+            "unit_type": "UNIT_SETTLER",
+            "owner": 0,
+            "unit_id": 114693
+          }
+        },
+        "side_effects": {
+          "unit_pos_changed": false,
+          "activity_changed": false,
+          "selection_changed": false,
+          "mission_queue_changed": false,
+          "any_unexpected_side_effect": false,
+          "ui_path_event_fired": false,
+          "unit_moves_changed": false
+        },
+        "turn": 2,
+        "adjacent_movement_costs": [],
+        "generate_path_trials": [
+          {
+            "args": [],
+            "end_turn_plot": {
+              "ok": true,
+              "plot": {
+                "y": 11,
+                "x": 30,
+                "dist_from_target": 1,
+                "is_revealed": true,
+                "dist_from_origin": 1,
+                "is_visible": true
+              }
+            },
+            "result": {
+              "ok": true,
+              "skipped_generate": true
+            },
+            "variant": "end_turn_only_no_generate"
+          }
+        ],
+        "move_denominator": 60,
+        "origin_plot": {
+          "river_edges": [],
+          "terrain": "TERRAIN_PLAINS",
+          "units": [
+            {
+              "unit_type": "UNIT_SETTLER",
+              "owner": 0,
+              "domain": 2,
+              "unit_id": 114693
+            }
+          ],
+          "is_water": false,
+          "y": 12,
+          "x": 31,
+          "is_impassable": false,
+          "plot_type": 2,
+          "is_route_pillaged": false,
+          "is_revealed": true,
+          "feature": "FEATURE_JUNGLE",
+          "is_visible": true
+        },
+        "target_plot": {
+          "river_edges": [],
+          "terrain": "TERRAIN_PLAINS",
+          "units": [],
+          "is_water": false,
+          "y": 12,
+          "x": 30,
+          "is_impassable": false,
+          "plot_type": 2,
+          "is_route_pillaged": false,
+          "is_revealed": true,
+          "feature": "FEATURE_JUNGLE",
+          "is_visible": true
+        },
+        "mode": "end_turn_only",
+        "unit": {
+          "is_embarked": false,
+          "ignore_terrain_cost": false,
+          "domain": 2,
+          "unit_id": 114693,
+          "y": 12,
+          "x": 31,
+          "unit_type": "UNIT_SETTLER",
+          "flat_movement_cost": false,
+          "max_moves": 120,
+          "moves": 120
+        },
+        "hex_distance": 1,
+        "_rtt_ms": 88.81
+      },
+      "matched_ui_path": null
+    },
+    {
+      "label": "beijing",
+      "target_x": 27,
+      "target_y": 13,
+      "native_probe": {
+        "ok": true,
+        "after_state": {
+          "unit_state": {
+            "y": 12,
+            "x": 31,
+            "moves": 120,
+            "activity_type": 0,
+            "max_moves": 120,
+            "path_end_turn_plot": {
+              "y": 11,
+              "x": 30
+            },
+            "unit_id": 114693
+          },
+          "ui_path_seq": 0,
+          "selected_unit": {
+            "y": 12,
+            "x": 31,
+            "unit_type": "UNIT_SETTLER",
+            "owner": 0,
+            "unit_id": 114693
+          }
+        },
+        "before_state": {
+          "unit_state": {
+            "y": 12,
+            "x": 31,
+            "moves": 120,
+            "activity_type": 0,
+            "max_moves": 120,
+            "path_end_turn_plot": {
+              "y": 11,
+              "x": 30
+            },
+            "unit_id": 114693
+          },
+          "ui_path_seq": 0,
+          "selected_unit": {
+            "y": 12,
+            "x": 31,
+            "unit_type": "UNIT_SETTLER",
+            "owner": 0,
+            "unit_id": 114693
+          }
+        },
+        "side_effects": {
+          "unit_pos_changed": false,
+          "activity_changed": false,
+          "selection_changed": false,
+          "mission_queue_changed": false,
+          "any_unexpected_side_effect": false,
+          "ui_path_event_fired": false,
+          "unit_moves_changed": false
+        },
+        "turn": 2,
+        "adjacent_movement_costs": [],
+        "generate_path_trials": [
+          {
+            "args": [],
+            "end_turn_plot": {
+              "ok": true,
+              "plot": {
+                "y": 11,
+                "x": 30,
+                "dist_from_target": 4,
+                "is_revealed": true,
+                "dist_from_origin": 1,
+                "is_visible": true
+              }
+            },
+            "result": {
+              "ok": true,
+              "skipped_generate": true
+            },
+            "variant": "end_turn_only_no_generate"
+          }
+        ],
+        "move_denominator": 60,
+        "origin_plot": {
+          "river_edges": [],
+          "terrain": "TERRAIN_PLAINS",
+          "units": [
+            {
+              "unit_type": "UNIT_SETTLER",
+              "owner": 0,
+              "domain": 2,
+              "unit_id": 114693
+            }
+          ],
+          "is_water": false,
+          "y": 12,
+          "x": 31,
+          "is_impassable": false,
+          "plot_type": 2,
+          "is_route_pillaged": false,
+          "is_revealed": true,
+          "feature": "FEATURE_JUNGLE",
+          "is_visible": true
+        },
+        "target_plot": {
+          "route": "ROUTE_ROAD",
+          "river_edges": [],
+          "terrain": "TERRAIN_PLAINS",
+          "units": [
+            {
+              "unit_type": "UNIT_CARAVAN",
+              "owner": 0,
+              "domain": 2,
+              "unit_id": 40963
+            }
+          ],
+          "is_water": false,
+          "y": 13,
+          "x": 27,
+          "is_impassable": false,
+          "plot_type": 2,
+          "is_route_pillaged": false,
+          "is_revealed": true,
+          "is_visible": true
+        },
+        "mode": "end_turn_only",
+        "unit": {
+          "is_embarked": false,
+          "ignore_terrain_cost": false,
+          "domain": 2,
+          "unit_id": 114693,
+          "y": 12,
+          "x": 31,
+          "unit_type": "UNIT_SETTLER",
+          "flat_movement_cost": false,
+          "max_moves": 120,
+          "moves": 120
+        },
+        "hex_distance": 4,
+        "_rtt_ms": 77.83
+      },
+      "matched_ui_path": null
+    }
+  ]
+}

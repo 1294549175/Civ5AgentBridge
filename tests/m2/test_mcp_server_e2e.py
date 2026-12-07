@@ -178,6 +178,11 @@ EXPECTED_18_TOOL_CONTRACTS: dict[str, tuple[list[str], list[str], dict[str, Any]
     ),
     "get_notifications": ([], [], {}),
     "get_tech_tree": ([], [], {}),
+    "preview_unit_path": (
+        ["unit_id", "targets", "ignore_friendly_blocking"],
+        ["unit_id", "targets"],
+        {"ignore_friendly_blocking": True},
+    ),
     "execute_unit_mission": (
         [
             "unit_id",

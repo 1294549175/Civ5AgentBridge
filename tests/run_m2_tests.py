@@ -100,6 +100,8 @@ EXPECTED_TOOL_NAMES: frozenset[str] = frozenset(
         "get_notifications",
         "get_tech_tree",
         "execute_unit_mission",
+        # M4-P1（+1 项，单单位理想路线预览）
+        "preview_unit_path",
         # M2V2-WPB（+7 项，累计 30 项）
         "get_city_production_options",
         "get_city_citizens",
@@ -202,7 +204,7 @@ def _is_allowed_server_import(module_name: str, *, is_relative: bool = False) ->
 def _is_allowed_runtime_domain_import(module_name: str, *, is_relative: bool = False) -> bool:
     """校验 `_runtime_v2_*.py` 导入白名单（禁止 `mcp`/`sqlite3`/`server`/`cli`/`_oracle_cli`）。"""
     if is_relative:
-        return module_name in {"config", "errors", "normalizer", "safety_guard"}
+        return module_name in {"config", "errors", "normalizer", "path_planner", "safety_guard"}
     root = module_name.split(".")[0]
     if root in _COMMON_FORBIDDEN_ROOTS or root == "mcp":
         return False
@@ -214,6 +216,7 @@ def _is_allowed_runtime_domain_import(module_name: str, *, is_relative: bool = F
         "civ5_agent_console.mcp_server.config",
         "civ5_agent_console.mcp_server.errors",
         "civ5_agent_console.mcp_server.normalizer",
+        "civ5_agent_console.mcp_server.path_planner",
         "civ5_agent_console.mcp_server.safety_guard",
     }
 
@@ -221,7 +224,7 @@ def _is_allowed_runtime_domain_import(module_name: str, *, is_relative: bool = F
 def _is_allowed_mock_domain_import(module_name: str, *, is_relative: bool = False) -> bool:
     """校验 `_mock_v2_*.py` 导入白名单（禁止 `mcp`/`sqlite3`/`asyncio`/`pydantic`/`runtime`/`server`/`cli`）。"""
     if is_relative:
-        return module_name in {"errors", "snapshot_store"}
+        return module_name in {"errors", "path_planner", "snapshot_store"}
     root = module_name.split(".")[0]
     if root in _COMMON_FORBIDDEN_ROOTS or root in {"mcp", "asyncio", "pydantic"}:
         return False
@@ -231,6 +234,7 @@ def _is_allowed_mock_domain_import(module_name: str, *, is_relative: bool = Fals
         return True
     return module_name in {
         "civ5_agent_console.mcp_server.errors",
+        "civ5_agent_console.mcp_server.path_planner",
         "civ5_agent_console.mcp_server.snapshot_store",
     }
 

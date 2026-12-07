@@ -1199,7 +1199,41 @@ end
 -- 输入：pPlot（已确认为 IsRevealed 的 Plot）、activePlayerID、activeTeam、pActiveTeam、isVis（boolean）。
 -- 输出：ExploredPlotDTO（带 __is_object = true）。
 -- -----------------------------------------------------------------------------
-local function serializeExploredPlot(pPlot, activePlayerID, activeTeam, pActiveTeam, isVis)
+-- 只读队伍留下的道路和归属。接口缺失时保持 nil，避免读取迷雾里的最新状态。
+local function getPathRevealedOwnerAndRoute(pPlot, activeTeam)
+    local okOwner, owner = safeCallMethod(pPlot, "GetRevealedOwner", activeTeam, false)
+    local okRoute, route = safeCallMethod(pPlot, "GetRevealedRouteType", activeTeam, false)
+    local routeType = nil
+    local routes = GameInfo and GameInfo.Routes
+    if okRoute and isInteger(route) and route >= 0 and (type(routes) == "table" or type(routes) == "userdata") then
+        routeType = resolveRowType(routes, route)
+    end
+    return okOwner and isInteger(owner) and owner or nil, routeType
+end
+
+local function serializeExploredPlot(pPlot, activePlayerID, activeTeam, pActiveTeam, isVis, forPathPreview)
+    if forPathPreview and not isVis then
+        -- 路径使用已揭盲道路和归属。实时地貌、城市和掠夺状态缺少可验证的按队伍接口。
+        local owner, routeType = getPathRevealedOwnerAndRoute(pPlot, activeTeam)
+        local terrainId = pPlot:GetTerrainType()
+        local okHills, isHills = safeCallMethod(pPlot, "IsHills")
+        local okMountain, isMountain = safeCallMethod(pPlot, "IsMountain")
+        local riverEdges = collectRiverEdges(pPlot)
+        return {
+            __is_object = true,
+            x = pPlot:GetX(),
+            y = pPlot:GetY(),
+            visibility = "REVEALED_FOG",
+            terrain = resolveRowType(GameInfo and GameInfo.Terrains, terrainId) or "UNKNOWN",
+            is_hills = okHills and isHills == true,
+            is_mountain = okMountain and isMountain == true,
+            is_water = pPlot:IsWater() == true,
+            owner_id = owner,
+            route_type = routeType,
+            river_edges = riverEdges,
+        }
+    end
+
     local terrainId = pPlot:GetTerrainType()
     local featureId = pPlot:GetFeatureType()
     local terrainStr = resolveRowType(GameInfo and GameInfo.Terrains, terrainId) or "UNKNOWN"
@@ -1378,7 +1412,9 @@ function CAB_Collector.GetExploredMapSnapshot(activePlayerID, queryParams)
         end
         matchedTotal = matchedTotal + 1
         if matchedTotal >= startItem and matchedTotal <= endItem then
-            table.insert(tiles, serializeExploredPlot(pPlot, activePlayerID, activeTeam, pActiveTeam, isVis))
+            table.insert(tiles, serializeExploredPlot(
+                pPlot, activePlayerID, activeTeam, pActiveTeam, isVis, qp.for_path_preview == true
+            ))
         end
     end
 
@@ -1420,6 +1456,7 @@ function CAB_Collector.GetExploredMapSnapshot(activePlayerID, queryParams)
         page_size = pageSize,
         total_pages = totalPages,
         has_more = hasMore,
+        for_path_preview = (qp.for_path_preview == true) and true or nil,
         rect = rect,
         tiles = tiles,
     }
@@ -1638,4 +1675,550 @@ function CAB_Collector.GetTechTree(activePlayerID)
         techs = techs,
     }
 end
+
+-- -----------------------------------------------------------------------------
+-- 第 6 节：M4-P1 单单位理想路线只读采集接口（PreviewUnitPath）
+-- -----------------------------------------------------------------------------
+
+-- 单次批量路径预览允许的最大目标数量（对齐《M4-P1工作计划》契约）
+local MAX_PATH_PREVIEW_TARGETS = 16
+
+-- -----------------------------------------------------------------------------
+-- 函数：validatePreviewTargets(rawTargets)
+-- 做什么：校验并规范化 preview_unit_path 的 targets 数组（1~16 项、连续数组、整数坐标、
+--         可选字符串 label）。
+-- 为什么：在采集层与调度层执行双重入参防御，拦截稀疏表、越界数量或非法坐标，防止异常输入
+--         污染回执或导致越界访问。
+-- 输入：rawTargets（任意 Lua 值）。
+-- 输出：(normalizedTargets, nil) 或 (nil, errMsg)。
+-- -----------------------------------------------------------------------------
+local function validatePreviewTargets(rawTargets)
+    if type(rawTargets) ~= "table" then
+        return nil, "Invalid or missing 'targets': expected non-empty array of 1..16 targets"
+    end
+
+    local count = #rawTargets
+    if count < 1 or count > MAX_PATH_PREVIEW_TARGETS then
+        return nil, "Invalid 'targets' length: expected 1..16 targets, got " .. tostring(count)
+    end
+
+    -- 检查是否存在非连续键或非整数索引，拒绝稀疏/字典畸形输入
+    local totalKeys = 0
+    for k, _ in pairs(rawTargets) do
+        if not isInteger(k) or k < 1 or k > count then
+            return nil, "Invalid 'targets': expected dense 1-based array"
+        end
+        totalKeys = totalKeys + 1
+    end
+    if totalKeys ~= count then
+        return nil, "Invalid 'targets': array must not contain holes"
+    end
+
+    local normalized = {}
+    for idx = 1, count do
+        local item = rawTargets[idx]
+        if type(item) ~= "table" then
+            return nil, "Invalid targets[" .. tostring(idx) .. "]: expected object table"
+        end
+        if not isInteger(item.target_x) then
+            return nil, "Invalid targets[" .. tostring(idx) .. "].target_x: expected finite integer"
+        end
+        if not isInteger(item.target_y) then
+            return nil, "Invalid targets[" .. tostring(idx) .. "].target_y: expected finite integer"
+        end
+        if item.label ~= nil and type(item.label) ~= "string" then
+            return nil, "Invalid targets[" .. tostring(idx) .. "].label: expected string or nil"
+        end
+        normalized[idx] = {
+            target_x = item.target_x,
+            target_y = item.target_y,
+            label = item.label,
+        }
+    end
+
+    return normalized, nil
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：collectAdjacentPlots(originX, originY)
+-- 做什么：收集指定坐标周围全部有效相邻地块（最多 6 格）。
+-- 为什么：真实 BNW 优先经 Map.PlotDirection（原生支持 X 轴地图卷绕）；离线测试桩若未实现
+--         PlotDirection，则安全回退为周围坐标扫描 + Map.PlotDistance == 1 过滤。
+-- 输入：originX, originY（整数坐标）。
+-- 输出：Plot 对象数组。
+-- -----------------------------------------------------------------------------
+local function collectAdjacentPlots(originX, originY)
+    local plots = {}
+    if Map == nil then
+        return plots
+    end
+
+    if type(Map.PlotDirection) == "function" then
+        local numDirs = (DirectionTypes ~= nil and isInteger(DirectionTypes.NUM_DIRECTION_TYPES))
+            and DirectionTypes.NUM_DIRECTION_TYPES or 6
+        local seen = {}
+        for dir = 0, numDirs - 1 do
+            local okD, pAdj = pcall(Map.PlotDirection, originX, originY, dir)
+            if okD and pAdj ~= nil then
+                local ax = pAdj:GetX()
+                local ay = pAdj:GetY()
+                local key = tostring(ax) .. ":" .. tostring(ay)
+                if not seen[key] then
+                    seen[key] = true
+                    table.insert(plots, pAdj)
+                end
+            end
+        end
+        return plots
+    end
+
+    -- 兼容离线测试桩回退路径
+    if type(Map.GetPlot) == "function" and type(Map.PlotDistance) == "function" then
+        local mapW, mapH = 0, 0
+        if type(Map.GetGridSize) == "function" then
+            local okG, w, h = pcall(Map.GetGridSize)
+            if okG then
+                mapW = isInteger(w) and w or 0
+                mapH = isInteger(h) and h or 0
+            end
+        end
+        local wrapX = (type(Map.IsWrapX) == "function" and Map.IsWrapX() == true) or false
+        local seen = {}
+        for dy = -1, 1 do
+            for dx = -1, 1 do
+                if dx ~= 0 or dy ~= 0 then
+                    local nx = originX + dx
+                    local ny = originY + dy
+                    if wrapX and mapW > 0 then
+                        nx = ((nx % mapW) + mapW) % mapW
+                    end
+                    if (mapH <= 0 or (ny >= 0 and ny < mapH)) and (mapW <= 0 or (nx >= 0 and nx < mapW)) then
+                        local pAdj = Map.GetPlot(nx, ny)
+                        if pAdj ~= nil and Map.PlotDistance(originX, originY, nx, ny) == 1 then
+                            local key = tostring(nx) .. ":" .. tostring(ny)
+                            if not seen[key] then
+                                seen[key] = true
+                                table.insert(plots, pAdj)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return plots
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：collectUnitMovementProfile(pPlayer, pUnit, activePlayerID, activeTeam, pActiveTeam)
+-- 做什么：采集单位的权威只读移动能力元数据与实时可见邻格的原生合法性信号。
+-- 为什么：实机探针证实 BNW 无安全无头多回合寻路 API（GeneratePath="NYI"、Plot:MovementCost CTD、
+--         GetPathEndTurnPlot 为陈旧缓存），故 M1 通过本函数输出完整只读移动能力画像供 M2 Python
+--         规划器做玩家视野确定性推演。严禁调用 Plot:MovementCost / GeneratePath / GetPathEndTurnPlot。
+-- 输入：玩家对象、存活单位对象、玩家 ID、队伍 ID、队伍对象。
+-- 输出：UnitMovementProfile 表（带 __is_object = true）。
+-- -----------------------------------------------------------------------------
+local function collectUnitMovementProfile(pPlayer, pUnit, activePlayerID, activeTeam, pActiveTeam)
+    local unitTypeId = pUnit:GetUnitType()
+    local unitTypeStr = resolveUnitTypeStr(unitTypeId)
+    local domainStr = "LAND"
+    local dType = pUnit:GetDomainType()
+    if DomainTypes ~= nil then
+        if dType == DomainTypes.DOMAIN_AIR then
+            domainStr = "AIR"
+        elseif dType == DomainTypes.DOMAIN_SEA then
+            domainStr = "SEA"
+        end
+    end
+
+    local denom = getMoveDenominator()
+    local rawMovesLeft = pUnit:MovesLeft() or 0
+    local rawMaxMoves = pUnit:MaxMoves() or 0
+    local selfIsCombat = (pUnit.IsCombatUnit ~= nil and pUnit:IsCombatUnit() == true) or false
+
+    local okEmb, isEmbarked = safeCallMethod(pUnit, "IsEmbarked")
+    local okFlat, flatMoveCost = safeCallMethod(pUnit, "FlatMovementCost")
+    local okIgn, ignoreTerrainCost = safeCallMethod(pUnit, "IgnoreTerrainCost")
+    local okImp, canMoveImpassable = safeCallMethod(pUnit, "CanMoveImpassable")
+    local okAll, canMoveAllTerrain = safeCallMethod(pUnit, "CanMoveAllTerrain")
+
+    -- 判定陆军登船能力与进洋能力（全部使用纯只读队伍/单位查询）
+    local canEmbark = false
+    if domainStr == "LAND" then
+        local okTeamEmb, teamEmb = safeCallMethod(pActiveTeam, "IsAllowEmbarking")
+        if okTeamEmb and teamEmb == true then
+            canEmbark = true
+        else
+            local okUnitEmb, unitEmb = safeCallMethod(pUnit, "CanEmbark")
+            canEmbark = (okUnitEmb and unitEmb == true) or false
+        end
+    end
+
+    local canEnterOcean = false
+    if domainStr == "SEA" then
+        canEnterOcean = true
+        local okHasOceanImp, hasOceanImp = false, false
+        if GameInfo ~= nil and GameInfo.UnitPromotions ~= nil then
+            local promoRow = GameInfo.UnitPromotions["PROMOTION_OCEAN_IMPASSABLE"]
+            if promoRow ~= nil and isInteger(promoRow.ID) then
+                okHasOceanImp, hasOceanImp = safeCallMethod(pUnit, "IsHasPromotion", promoRow.ID)
+            end
+        end
+        if okHasOceanImp and hasOceanImp == true then
+            canEnterOcean = false
+        end
+    elseif domainStr == "LAND" and canEmbark then
+        local okOceanEmb, oceanEmb = safeCallMethod(pActiveTeam, "IsEmbarkAllWaterPassage")
+        canEnterOcean = (okOceanEmb and oceanEmb == true) or false
+    elseif domainStr == "AIR" then
+        canEnterOcean = true
+    end
+
+    -- 采集单位已持有的全部晋升 Type（供 Python 规划器识别林地/山地/跨河/移动力等规则）
+    local activePromotions = {}
+    if GameInfo ~= nil and type(GameInfo.UnitPromotions) == "table" and type(pUnit.IsHasPromotion) == "function" then
+        local okIter, iterFn = pcall(function() return GameInfo.UnitPromotions() end)
+        if okIter and type(iterFn) == "function" then
+            for promo in iterFn do
+                if promo ~= nil and isInteger(promo.ID) and type(promo.Type) == "string" then
+                    local okHas, hasPromo = safeCallMethod(pUnit, "IsHasPromotion", promo.ID)
+                    if okHas and hasPromo == true then
+                        table.insert(activePromotions, promo.Type)
+                    end
+                end
+            end
+        end
+    end
+
+    -- 仅对实时可见（IsVisible == true）的相邻格采集原生单步合法性，绝不对迷雾/黑雾格探测（Fog-Safe 红线）
+    local originX = pUnit:GetX()
+    local originY = pUnit:GetY()
+    local pOriginPlot = (Map ~= nil and type(Map.GetPlot) == "function") and Map.GetPlot(originX, originY) or nil
+    local adjacentLegality = {}
+    local adjPlots = collectAdjacentPlots(originX, originY)
+    for _, pAdj in ipairs(adjPlots) do
+        local isVis = (activeTeam ~= nil and pAdj.IsVisible ~= nil and pAdj:IsVisible(activeTeam, false) == true) or false
+        if isVis then
+            local _, enemyDto = CAB_Collector.InspectPlotUnits(pAdj, activePlayerID)
+            local canMoveThrough = CAB_Collector.CanUnitMoveThrough(pUnit, pAdj)
+            local hasSameClassFriendly = CAB_Collector.HasSameClassFriendlyUnit(pAdj, activePlayerID, selfIsCombat)
+
+            local canEmbarkOnto = false
+            local canDisembarkOnto = false
+            if pOriginPlot ~= nil then
+                local okCE, ceRes = safeCallMethod(pUnit, "CanEmbarkOnto", pOriginPlot, pAdj)
+                canEmbarkOnto = (okCE and ceRes == true) or false
+                local okCD, cdRes = safeCallMethod(pUnit, "CanDisembarkOnto", pOriginPlot, pAdj)
+                canDisembarkOnto = (okCD and cdRes == true) or false
+            end
+
+            table.insert(adjacentLegality, {
+                __is_object = true,
+                x = pAdj:GetX(),
+                y = pAdj:GetY(),
+                can_move_through = canMoveThrough,
+                has_same_class_friendly = hasSameClassFriendly,
+                has_visible_enemy = (enemyDto ~= nil),
+                can_embark_onto = canEmbarkOnto,
+                can_disembark_onto = canDisembarkOnto,
+            })
+        end
+    end
+
+    return {
+        __is_object = true,
+        unit_type = unitTypeStr,
+        domain = domainStr,
+        is_combat_unit = selfIsCombat,
+        move_denominator = denom,
+        raw_moves_left = rawMovesLeft,
+        raw_max_moves = rawMaxMoves,
+        is_embarked = (okEmb and isEmbarked == true) or false,
+        can_embark = canEmbark,
+        can_enter_ocean = canEnterOcean,
+        flat_movement_cost = (okFlat and flatMoveCost == true) or false,
+        ignore_terrain_cost = (okIgn and ignoreTerrainCost == true) or false,
+        can_move_impassable = (okImp and canMoveImpassable == true) or false,
+        can_move_all_terrain = (okAll and canMoveAllTerrain == true) or false,
+        active_promotions = activePromotions,
+        adjacent_step_legality = adjacentLegality,
+    }
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：collectTargetKnownPlotSummary(pPlot, activeTeam, isVis)
+-- 做什么：采集已探明目标格中严格符合迷雾红线的玩家已知地块属性。
+-- 为什么：核查迷雾可变字段口径——REVEALED_FOG 下仅取引擎按队伍保存的 GetRevealedOwner /
+--         GetRevealedRouteType（缺失不回退实时接口，按未知 nil 处理）；IsRoutePillaged() 无按队伍
+--         查询版本，因此在迷雾下固定返回 nil，防止泄露隐藏敌军掠夺动向。
+-- 输入：pPlot（已探明 Plot 对象）、activeTeam（队伍 ID）、isVis（boolean，是否实时可见）。
+-- 输出：KnownPlotSummary 表（带 __is_object = true）。
+-- -----------------------------------------------------------------------------
+local function collectTargetKnownPlotSummary(pPlot, activeTeam, isVis)
+    local isWater = (pPlot.IsWater ~= nil and pPlot:IsWater() == true) or false
+    local isHills = (pPlot.IsHills ~= nil and pPlot:IsHills() == true) or false
+    local okMtn, mtnRes = safeCallMethod(pPlot, "IsMountain")
+    local isMountain = (okMtn and mtnRes == true) or false
+    local isImpassable = nil
+    if isVis then
+        local okImp, impRes = safeCallMethod(pPlot, "IsImpassable")
+        if okImp then
+            isImpassable = (impRes == true)
+        end
+    end
+
+    local ownerId = nil
+    local routeType = nil
+    local isRoutePillaged = nil
+
+    if isVis then
+        local okOwner, valOwner = safeCallMethod(pPlot, "GetOwner")
+        if okOwner and isInteger(valOwner) then
+            ownerId = valOwner
+        end
+        local okRoute, valRoute = safeCallMethod(pPlot, "GetRouteType")
+        local routes = GameInfo and GameInfo.Routes
+        if okRoute and isInteger(valRoute) and valRoute >= 0 and (type(routes) == "table" or type(routes) == "userdata") then
+            routeType = resolveRowType(routes, valRoute)
+        end
+        if routeType ~= nil then
+            local okPil, valPil = safeCallMethod(pPlot, "IsRoutePillaged")
+            isRoutePillaged = (okPil and valPil == true) or false
+        else
+            isRoutePillaged = false
+        end
+    else
+        -- REVEALED_FOG 严格迷雾口径：仅读 GetRevealed*，缺失按 nil（未知）处理，绝不回退实时接口
+        if activeTeam ~= nil then
+            ownerId, routeType = getPathRevealedOwnerAndRoute(pPlot, activeTeam)
+        end
+        -- Plot:IsRoutePillaged() 为实时全局接口，迷雾格固定留空（nil）表示未知
+        isRoutePillaged = nil
+    end
+
+    return {
+        __is_object = true,
+        is_water = isWater,
+        is_hills = isHills,
+        is_mountain = isMountain,
+        is_impassable = isImpassable,
+        owner_id = ownerId,
+        route_type = routeType,
+        is_route_pillaged = isRoutePillaged,
+    }
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：buildSingleTargetPreview(originX, originY, rawMovesLeft, activeTeam, targetSpec)
+-- 做什么：为单个目标坐标构造符合 M4-P1 契约的原生回执项与逐字段 sources 标注。
+-- 为什么：严格对齐会话 1 实机探针锁定结论——仅输出实机证实安全的原生字段（黑雾/越界/原地/
+--         零移动力 turn1_end），其余多回合路线与 ETA 字段留空标 UNKNOWN 交由 M2 Python 规划器补齐。
+-- 输入：起点坐标、单位原始剩余移动力、队伍 ID、单目标规格 { target_x, target_y, label }。
+-- 输出：SingleTargetPathPreview 表（带 __is_object = true）。
+-- -----------------------------------------------------------------------------
+local function buildSingleTargetPreview(originX, originY, rawMovesLeft, activeTeam, targetSpec)
+    local tx = targetSpec.target_x
+    local ty = targetSpec.target_y
+    local label = targetSpec.label
+
+    local pPlot = (Map ~= nil and type(Map.GetPlot) == "function") and Map.GetPlot(tx, ty) or nil
+
+    -- 分支 1：越界目标格
+    if pPlot == nil then
+        return {
+            __is_object = true,
+            target_x = tx,
+            target_y = ty,
+            label = label,
+            destination_visibility = "UNEXPLORED",
+            reachability = "UNREACHABLE",
+            next_step = nil,
+            turn1_end = nil,
+            estimated_turns = nil,
+            waypoints = {},
+            blocked_reason = "TARGET_OUT_OF_BOUNDS",
+            sources = {
+                __is_object = true,
+                reachability = "NATIVE",
+                next_step = "UNKNOWN",
+                turn1_end = "UNKNOWN",
+                estimated_turns = "UNKNOWN",
+                waypoints = "UNKNOWN",
+            },
+        }
+    end
+
+    -- 分支 2：未探索黑雾格（零地形/单位/道路读取，直接返回 UNKNOWN）
+    local isRev = (activeTeam ~= nil and pPlot.IsRevealed ~= nil and pPlot:IsRevealed(activeTeam, false) == true) or false
+    if not isRev then
+        return {
+            __is_object = true,
+            target_x = tx,
+            target_y = ty,
+            label = label,
+            destination_visibility = "UNEXPLORED",
+            reachability = "UNKNOWN",
+            next_step = nil,
+            turn1_end = nil,
+            estimated_turns = nil,
+            waypoints = {},
+            blocked_reason = "TARGET_UNEXPLORED",
+            sources = {
+                __is_object = true,
+                reachability = "NATIVE",
+                next_step = "UNKNOWN",
+                turn1_end = "UNKNOWN",
+                estimated_turns = "UNKNOWN",
+                waypoints = "UNKNOWN",
+            },
+        }
+    end
+
+    local isVis = (activeTeam ~= nil and pPlot.IsVisible ~= nil and pPlot:IsVisible(activeTeam, false) == true) or false
+    local destVisibility = isVis and "VISIBLE" or "REVEALED_FOG"
+    local knownPlot = collectTargetKnownPlotSummary(pPlot, activeTeam, isVis)
+
+    -- 分支 3：原地同格目标（契约约定已在目标格 ETA=0，next_step=null，turn1_end=起点）
+    if tx == originX and ty == originY then
+        return {
+            __is_object = true,
+            target_x = tx,
+            target_y = ty,
+            label = label,
+            destination_visibility = destVisibility,
+            reachability = "REACHABLE",
+            next_step = nil,
+            turn1_end = {
+                __is_object = true,
+                x = originX,
+                y = originY,
+            },
+            estimated_turns = 0,
+            waypoints = {},
+            blocked_reason = nil,
+            target_known = knownPlot,
+            sources = {
+                __is_object = true,
+                reachability = "NATIVE",
+                next_step = "NATIVE",
+                turn1_end = "NATIVE",
+                estimated_turns = "NATIVE",
+                waypoints = "NATIVE",
+            },
+        }
+    end
+
+    -- 分支 4：非原地已探明目标（纯 Lua 无安全无头多回合寻路，仅当 moves_left==0 时原生确定 turn1_end=起点）
+    local turn1End = nil
+    local turn1EndSource = "UNKNOWN"
+    if rawMovesLeft <= 0 then
+        turn1End = {
+            __is_object = true,
+            x = originX,
+            y = originY,
+        }
+        turn1EndSource = "NATIVE"
+    end
+
+    return {
+        __is_object = true,
+        target_x = tx,
+        target_y = ty,
+        label = label,
+        destination_visibility = destVisibility,
+        reachability = "UNKNOWN",
+        next_step = nil,
+        turn1_end = turn1End,
+        estimated_turns = nil,
+        waypoints = {},
+        blocked_reason = "NATIVE_PATHFINDER_UNAVAILABLE",
+        target_known = knownPlot,
+        sources = {
+            __is_object = true,
+            reachability = "UNKNOWN",
+            next_step = "UNKNOWN",
+            turn1_end = turn1EndSource,
+            estimated_turns = "UNKNOWN",
+            waypoints = "UNKNOWN",
+        },
+    }
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：CAB_Collector.PreviewUnitPath(activePlayerID, params)
+-- 做什么：M4-P1 第 58 项只读 IPC 采集入口，校验玩家、单位归属与存活态及 1~16 个目标参数，
+--         回传单位权威移动能力元数据（unit_movement_profile）与逐目标原生安全预览结果。
+-- 为什么：严格遵守会话 1 BNW 实机探针红线（严禁调用 Plot:MovementCost / Unit:GeneratePath /
+--         Unit:GetPathEndTurnPlot）及战争迷雾防泄露红线，为 M2 path_planner.py 提供权威单位
+--         移动能力与已证实原生字段。
+-- 输入：
+--   activePlayerID (int) - 当前活动玩家 ID
+--   params (table)       - { unit_id: int, targets: list[{target_x, target_y, label?}], ignore_friendly_blocking?: bool }
+-- 输出：UnitPathPreviewNativeDTO（带 __is_object = true）；非法入参返回 makeErrorDto(errMsg)。
+-- -----------------------------------------------------------------------------
+function CAB_Collector.PreviewUnitPath(activePlayerID, params)
+    local pPlayer, errMsg = isValidAlivePlayer(activePlayerID)
+    if pPlayer == nil then
+        return makeErrorDto(errMsg)
+    end
+    if Map == nil then
+        return makeErrorDto("Map global is unavailable")
+    end
+    if type(params) ~= "table" then
+        return makeErrorDto("Invalid params: expected object table")
+    end
+
+    local unitId = params.unit_id
+    if not isInteger(unitId) then
+        return makeErrorDto("Invalid or missing 'unit_id': expected finite integer")
+    end
+
+    if params.ignore_friendly_blocking ~= nil and type(params.ignore_friendly_blocking) ~= "boolean" then
+        return makeErrorDto("Invalid 'ignore_friendly_blocking': expected boolean")
+    end
+    local ignoreFriendlyBlocking = (params.ignore_friendly_blocking ~= false)
+
+    local targets, targetErr = validatePreviewTargets(params.targets)
+    if targets == nil then
+        return makeErrorDto(targetErr)
+    end
+
+    local pUnit = pPlayer:GetUnitByID(unitId)
+    if not isUnitAlive(pUnit) then
+        return makeErrorDto("Unit not found or not alive: " .. tostring(unitId))
+    end
+    if pUnit:GetOwner() ~= activePlayerID then
+        return makeErrorDto("Unit does not belong to active player: " .. tostring(unitId))
+    end
+
+    local activeTeam = pPlayer:GetTeam()
+    local pActiveTeam = (Teams ~= nil and activeTeam ~= nil and activeTeam >= 0) and Teams[activeTeam] or nil
+
+    local originX = pUnit:GetX()
+    local originY = pUnit:GetY()
+    local denom = getMoveDenominator()
+    local rawMovesLeft = pUnit:MovesLeft() or 0
+    local rawMaxMoves = pUnit:MaxMoves() or 0
+
+    local movementProfile = collectUnitMovementProfile(pPlayer, pUnit, activePlayerID, activeTeam, pActiveTeam)
+
+    local results = {}
+    for idx = 1, #targets do
+        results[idx] = buildSingleTargetPreview(originX, originY, rawMovesLeft, activeTeam, targets[idx])
+    end
+
+    return {
+        __is_object = true,
+        unit_id = pUnit:GetID(),
+        origin_x = originX,
+        origin_y = originY,
+        moves_left = trunc2(rawMovesLeft / denom),
+        max_moves = trunc2(rawMaxMoves / denom),
+        ignore_friendly_blocking = ignoreFriendlyBlocking,
+        unit_movement_profile = movementProfile,
+        results = results,
+    }
+end
+
 

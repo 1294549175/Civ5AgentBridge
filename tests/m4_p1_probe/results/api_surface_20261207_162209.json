@@ -1,0 +1,63 @@
+{
+  "ok": true,
+  "events_ui_pathfinder_update": "table",
+  "ui_api": {
+    "GetInterfaceMode": "function",
+    "SendPathfinderUpdate": "function",
+    "GetHeadSelectedUnit": "function",
+    "SelectUnit": "function",
+    "GetMouseOverHex": "function"
+  },
+  "unit_api": {
+    "GetPathFirstPlot": "nil",
+    "CanEmbarkOnto": "function",
+    "FlatMovementCost": "function",
+    "CanMoveInto": "nil",
+    "IsRoughTerrainEndsTurn": "nil",
+    "GetLengthMissionQueue": "nil",
+    "CanStartMission": "function",
+    "MovementCost": "nil",
+    "GetActivityType": "function",
+    "IgnoreTerrainCost": "function",
+    "GetMoves": "function",
+    "GetPathLastPlot": "nil",
+    "CanDisembarkOnto": "function",
+    "GetLastPath": "nil",
+    "GeneratePath": "function",
+    "MaxMoves": "function",
+    "GetPathEndTurnPlot": "function",
+    "TurnsToReachTarget": "nil",
+    "CanMoveOrAttackInto": "function"
+  },
+  "plot_api": {
+    "IsRoughGround": "function",
+    "IsImpassable": "function",
+    "GetMovementCost": "nil",
+    "IsRiverCrossing": "function",
+    "GetRevealedOwner": "function",
+    "MovementCost": "function",
+    "IsWOfRiver": "function",
+    "IsMountain": "function",
+    "IsRiverCrossingToPlot": "function",
+    "GetRevealedImprovementType": "function",
+    "IsRoutePillaged": "function",
+    "GetRevealedRouteType": "function",
+    "IsHills": "function",
+    "IsRevealed": "function",
+    "IsWater": "function",
+    "IsVisible": "function",
+    "IsNEOfRiver": "function",
+    "IsNWOfRiver": "function"
+  },
+  "map_api": {
+    "GetPlotXY": "function",
+    "PlotDistance": "function",
+    "PlotDirection": "function",
+    "IsWrapY": "function",
+    "GetPlot": "function",
+    "GetGridSize": "function",
+    "IsWrapX": "function"
+  },
+  "sample_unit_id": 24576,
+  "_rtt_ms": 62.43
+}

@@ -420,11 +420,11 @@ def test_wpe_live_ipc_integration_and_54_tools_contract(tmp_path: Path) -> None:
                 )
                 assert isinstance(r4, ManageGreatWorksResultDTO) and r4.applied is True
 
-                # MCP Server 54 Tools 永久契约与零 Oracle 暴露校验
+                # MCP Server 55 Tools 契约与零 Oracle 暴露校验
                 server = create_civ5_mcp_server(rt)
                 tools = await server.list_tools()
                 tool_names = {t.name for t in tools}
-                assert len(tool_names) == 54
+                assert len(tool_names) == 55
                 assert "get_oracle_eval_snapshot" not in tool_names
                 assert all("oracle" not in name.lower() for name in tool_names)
             finally:

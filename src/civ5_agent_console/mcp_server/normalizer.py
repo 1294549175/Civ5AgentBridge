@@ -63,6 +63,7 @@ from civ5_agent_console.schemas import (
     PendingDiploPromptDTO,
     PingResultDTO,
     PolicyOptionsDTO,
+    PreviewUnitPathResultDTO,
     PromoteUnitResultDTO,
     ProposeDealResultDTO,
     PurchaseItemResultDTO,
@@ -404,6 +405,50 @@ class LivePayloadNormalizer:
     def normalize_unit_mission_result(self, raw: Any) -> UnitMissionResultDTO:
         """归一化 `execute_unit_mission` 全量 31 类单位任务异步结算载荷为 `UnitMissionResultDTO`。"""
         return self._normalize(UnitMissionResultDTO, raw)
+
+    # -----------------------------------------------------------------------
+    # M4-P1：单单位理想路线预览（第 58 项只读 IPC / 第 55 个 MCP 工具）
+    # -----------------------------------------------------------------------
+
+    @staticmethod
+    def _sanitize_unit_movement_profile(raw_profile: Any) -> dict[str, Any] | None:
+        """无副作用深拷贝并清洗原生 `unit_movement_profile` 中的 Lua 5.1 空表二义性。
+
+        为什么要这样做：
+            `PreviewUnitPathResultDTO` 遵循对外最小暴露原则会自动裁剪内部画像字段，
+            但 LIVE 路径规划合并阶段仍需消费 `unit_movement_profile`；且 Lua 5.1 会将空列表
+            `active_promotions` / `adjacent_step_legality` 序列化为空字典 `{}`，须定向转为 `[]`。
+        """
+        if not isinstance(raw_profile, Mapping) or len(raw_profile) == 0:
+            return None
+        profile_copy: dict[str, Any] = _clone_plain(raw_profile)
+        for list_key in ("active_promotions", "adjacent_step_legality"):
+            val = profile_copy.get(list_key)
+            if isinstance(val, Mapping) and len(val) == 0:
+                profile_copy[list_key] = []
+        return profile_copy
+
+    def normalize_preview_unit_path_result(self, raw: Any) -> PreviewUnitPathResultDTO:
+        """归一化 `preview_unit_path` 公开路径预览载荷为 `PreviewUnitPathResultDTO`。
+
+        按 DEV-05 规则清洗 `results` / `waypoints` 的空表 `{}` 为 `[]`，清洗可空嵌套对象
+        `next_step` / `turn1_end` 的空容器为 `None`，并自动裁剪内部辅助字段。
+        """
+        return self._normalize(PreviewUnitPathResultDTO, raw)
+
+    def normalize_preview_unit_path_native_payload(
+        self, raw: Any
+    ) -> tuple[PreviewUnitPathResultDTO, dict[str, Any] | None]:
+        """归一化原生 `preview_unit_path` IPC 载荷，同时提取清洗后的 `unit_movement_profile`。
+
+        返回：
+            `(normalized_dto, sanitized_profile_dict)` 二元组，供 LIVE 运行时与 Python 规划器合并。
+        """
+        normalized_dto = self.normalize_preview_unit_path_result(raw)
+        # `_normalize` 已确保 raw 为 Mapping，此处安全提取内部画像而不修改调用方输入
+        raw_profile = raw.get("unit_movement_profile") if isinstance(raw, Mapping) else None
+        sanitized_profile = self._sanitize_unit_movement_profile(raw_profile)
+        return normalized_dto, sanitized_profile
 
     # -----------------------------------------------------------------------
     # M2V2-WPB：完整城市治理、攻城占领弹窗与市民/专家微操（7 项）

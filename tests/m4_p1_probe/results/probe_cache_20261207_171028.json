@@ -1,0 +1,276 @@
+{
+  "ok": true,
+  "pre_global": {
+    "unit_state": null,
+    "ui_path_seq": 79,
+    "selected_unit": {
+      "y": 12,
+      "x": 29,
+      "unit_type": "UNIT_ARTIST",
+      "owner": 0,
+      "unit_id": 98314
+    }
+  },
+  "turn": 2,
+  "arg_mode": "plot",
+  "post_cache_recall": {
+    "65542": {
+      "ok": true,
+      "plot": {
+        "y": 10,
+        "x": 28,
+        "dist_from_target": 2,
+        "is_revealed": true,
+        "dist_from_origin": 2,
+        "is_visible": true
+      }
+    },
+    "98314": {
+      "ok": true,
+      "plot": {
+        "y": 12,
+        "x": 29,
+        "dist_from_target": 0,
+        "is_revealed": true,
+        "dist_from_origin": 0,
+        "is_visible": true
+      }
+    },
+    "16385": {
+      "ok": true,
+      "plot": {
+        "y": 12,
+        "x": 28,
+        "dist_from_target": 1,
+        "is_revealed": true,
+        "dist_from_origin": 1,
+        "is_visible": true
+      }
+    },
+    "114693": {
+      "ok": true,
+      "plot": {
+        "y": 12,
+        "x": 32,
+        "dist_from_target": 1,
+        "is_revealed": true,
+        "dist_from_origin": 1,
+        "is_visible": true
+      }
+    }
+  },
+  "post_unit_states": {
+    "65542": {
+      "y": 12,
+      "x": 27,
+      "moves": 120,
+      "activity_type": 0,
+      "max_moves": 120,
+      "path_end_turn_plot": {
+        "y": 10,
+        "x": 28
+      },
+      "unit_id": 65542
+    },
+    "98314": {
+      "y": 12,
+      "x": 29,
+      "moves": 0,
+      "activity_type": 0,
+      "max_moves": 120,
+      "path_end_turn_plot": {
+        "y": 12,
+        "x": 29
+      },
+      "unit_id": 98314
+    },
+    "16385": {
+      "y": 13,
+      "x": 28,
+      "moves": 120,
+      "activity_type": 4,
+      "max_moves": 120,
+      "path_end_turn_plot": {
+        "y": 12,
+        "x": 28
+      },
+      "unit_id": 16385
+    },
+    "114693": {
+      "y": 12,
+      "x": 31,
+      "moves": 120,
+      "activity_type": 0,
+      "max_moves": 120,
+      "path_end_turn_plot": {
+        "y": 12,
+        "x": 32
+      },
+      "unit_id": 114693
+    }
+  },
+  "sequence_logs": [
+    {
+      "flags": 0,
+      "arg_mode": "plot",
+      "generate_result": {
+        "ok": false,
+        "error": "NYI"
+      },
+      "target": {
+        "y": 13,
+        "x": 27
+      },
+      "immediate_end_turn_plot": {
+        "ok": true,
+        "plot": {
+          "y": 12,
+          "x": 32,
+          "dist_from_target": 5,
+          "is_revealed": true,
+          "dist_from_origin": 1,
+          "is_visible": true
+        }
+      },
+      "step": 1,
+      "unit_id": 114693
+    },
+    {
+      "flags": 0,
+      "arg_mode": "plot",
+      "generate_result": {
+        "ok": false,
+        "error": "NYI"
+      },
+      "target": {
+        "y": 12,
+        "x": 31
+      },
+      "immediate_end_turn_plot": {
+        "ok": true,
+        "plot": {
+          "y": 12,
+          "x": 28,
+          "dist_from_target": 3,
+          "is_revealed": true,
+          "dist_from_origin": 1,
+          "is_visible": true
+        }
+      },
+      "step": 2,
+      "unit_id": 16385
+    },
+    {
+      "flags": 0,
+      "arg_mode": "plot",
+      "generate_result": {
+        "ok": false,
+        "error": "NYI"
+      },
+      "target": {
+        "y": 13,
+        "x": 27
+      },
+      "immediate_end_turn_plot": {
+        "ok": true,
+        "plot": {
+          "y": 12,
+          "x": 29,
+          "dist_from_target": 2,
+          "is_revealed": true,
+          "dist_from_origin": 0,
+          "is_visible": true
+        }
+      },
+      "step": 3,
+      "unit_id": 98314
+    },
+    {
+      "flags": 0,
+      "arg_mode": "plot",
+      "generate_result": {
+        "ok": false,
+        "error": "NYI"
+      },
+      "target": {
+        "y": 12,
+        "x": 30
+      },
+      "immediate_end_turn_plot": {
+        "ok": true,
+        "plot": {
+          "y": 10,
+          "x": 28,
+          "dist_from_target": 3,
+          "is_revealed": true,
+          "dist_from_origin": 2,
+          "is_visible": true
+        }
+      },
+      "step": 4,
+      "unit_id": 65542
+    }
+  ],
+  "pre_unit_states": {
+    "65542": {
+      "y": 12,
+      "x": 27,
+      "moves": 120,
+      "activity_type": 0,
+      "max_moves": 120,
+      "path_end_turn_plot": {
+        "y": 10,
+        "x": 28
+      },
+      "unit_id": 65542
+    },
+    "98314": {
+      "y": 12,
+      "x": 29,
+      "moves": 0,
+      "activity_type": 0,
+      "max_moves": 120,
+      "path_end_turn_plot": {
+        "y": 12,
+        "x": 29
+      },
+      "unit_id": 98314
+    },
+    "16385": {
+      "y": 13,
+      "x": 28,
+      "moves": 120,
+      "activity_type": 4,
+      "max_moves": 120,
+      "path_end_turn_plot": {
+        "y": 12,
+        "x": 28
+      },
+      "unit_id": 16385
+    },
+    "114693": {
+      "y": 12,
+      "x": 31,
+      "moves": 120,
+      "activity_type": 0,
+      "max_moves": 120,
+      "path_end_turn_plot": {
+        "y": 12,
+        "x": 32
+      },
+      "unit_id": 114693
+    }
+  },
+  "post_global": {
+    "unit_state": null,
+    "ui_path_seq": 79,
+    "selected_unit": {
+      "y": 12,
+      "x": 29,
+      "unit_type": "UNIT_ARTIST",
+      "owner": 0,
+      "unit_id": 98314
+    }
+  },
+  "_rtt_ms": 63.27
+}

@@ -73,6 +73,7 @@ from civ5_agent_console.schemas import (
     OracleAuditRecordDTO,
     PendingCityCaptureDTO,
     PendingDiploPromptDTO,
+    PreviewUnitPathResultDTO,
     ProgressionOptionsDTO,
     PromoteUnitResultDTO,
     ProposeDealResultDTO,
@@ -111,6 +112,7 @@ HUMAN_GUI_PARITY_ZONES: dict[str, tuple[str, ...]] = {
     ),
     "UI-2_单位选中与战术面板": (
         "get_unit_context_and_candidates",
+        "preview_unit_path",
         "execute_unit_step",
         "promote_unit",
         "execute_unit_mission",
@@ -268,10 +270,10 @@ async def _call_two_step_confirm(
 
 
 def test_human_gui_parity_manifest_covers_exact_54_tools_and_zero_oracle() -> None:
-    """自检 7 大人类 GUI 界面分区清单精确覆盖全部 54 个标准 MCP Tools，无重复且无 Oracle。"""
+    """自检 7 大人类 GUI 界面分区清单精确覆盖全部 55 个标准 MCP Tools，无重复且无 Oracle。"""
     flat = [name for group in HUMAN_GUI_PARITY_ZONES.values() for name in group]
-    assert len(flat) == 54, f"清单工具总数应为 54，实际 {len(flat)}"
-    assert len(set(flat)) == 54, "清单存在重复工具名"
+    assert len(flat) == 55, f"清单工具总数应为 55，实际 {len(flat)}"
+    assert len(set(flat)) == 55, "清单存在重复工具名"
     assert not any("oracle" in name.lower() for name in flat)
 
 
@@ -438,6 +440,21 @@ async def test_human_gui_parity_all_tools_in_mock_stdio(tmp_path: Path) -> None:
                 )
             )
             assert confirm_del.risk_category == "UNIT_MISSION_HIGH_RISK"
+
+            path_preview = PreviewUnitPathResultDTO.model_validate(
+                await _call_json(
+                    session,
+                    called,
+                    "preview_unit_path",
+                    {
+                        "unit_id": first_unit_id,
+                        "targets": [{"target_x": u_ctx.unit.x, "target_y": u_ctx.unit.y, "label": "self"}],
+                    },
+                )
+            )
+            assert path_preview.unit_id == first_unit_id
+            assert len(path_preview.results) == 1
+            assert path_preview.results[0].estimated_turns == 0
 
             # ---------- UI-3：城市界面与攻城占领弹窗 ----------
             c_detail = CityDetailDTO.model_validate(
@@ -970,6 +987,18 @@ async def test_human_gui_parity_all_54_tools_in_simulated_live_stdio(tmp_path: P
                         {"unit_id": uid, "radius": 3},
                     )
                 )
+                live_path = PreviewUnitPathResultDTO.model_validate(
+                    await _call_json(
+                        session,
+                        called,
+                        "preview_unit_path",
+                        {
+                            "unit_id": uid,
+                            "targets": [{"target_x": uctx.unit.x, "target_y": uctx.unit.y, "label": "origin"}],
+                        },
+                    )
+                )
+                assert live_path.unit_id == uid and len(live_path.results) == 1
                 ActionExecutionResultDTO.model_validate(
                     await _call_json(
                         session,

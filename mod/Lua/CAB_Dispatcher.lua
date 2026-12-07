@@ -136,7 +136,7 @@ local REQUIRED_CONFIG_SPEC = {
     { key = "ENABLE_DEBUG_LOG",        kind = "boolean" },
 }
 
--- CAB_Collector 28 个对外只读主查询接口（原 7 项 + WP5 3 项 + WP-A 4 项 + WP-B 3 项 + WP-C 2 项 + WP-D 3 项 + WP-E 5 项 + WP-F 1 项）
+-- CAB_Collector 29 个对外只读主查询接口（原 7 项 + WP5 3 项 + WP-A 4 项 + WP-B 3 项 + WP-C 2 项 + WP-D 3 项 + WP-E 5 项 + WP-F 1 项 + M4-P1 1 项）
 local REQUIRED_COLLECTOR_FUNCS = {
     "GetEmpireEconomy",
     "GetVisibilitySummary",
@@ -144,6 +144,7 @@ local REQUIRED_COLLECTOR_FUNCS = {
     "GetEndTurnStatus",
     "BuildTurnOverview",
     "BuildUnitContextAndCandidates",
+    "PreviewUnitPath",
     "GetCityDetail",
     "GetResearchOptions",
     "GetPolicyOptions",
@@ -1199,6 +1200,7 @@ RPC_HANDLERS.get_explored_map = function(reqId, params, activePlayerID)
         x2 = x2,
         y2 = y2,
         only_visible = (params.only_visible == true),
+        for_path_preview = (params.for_path_preview == true),
     }
     sendCollectorResult(reqId, CAB_Collector.GetExploredMapSnapshot(activePlayerID, queryParams))
 end
@@ -2044,6 +2046,81 @@ RPC_HANDLERS.get_oracle_eval_snapshot = function(reqId, params, activePlayerID)
         end
     end
     sendCollectorResult(reqId, CAB_Collector.GetOracleEvalSnapshot(activePlayerID, opts))
+end
+
+-- -----------------------------------------------------------------------------
+-- 函数：parsePathPreviewTargets(params)
+-- 做什么：校验 preview_unit_path 的 targets 数组参数（1~16 项、连续 1-based 数组、
+--         整数坐标 target_x/target_y 与可选字符串 label）。
+-- 为什么：在调度层尽早拦截畸形请求，避免非法入参进入采集层，同时保持报错信息清晰一致。
+-- 输入：params（table）。
+-- 输出：(normalizedTargets, nil) 或 (nil, errMsg)。
+-- -----------------------------------------------------------------------------
+local function parsePathPreviewTargets(params)
+    local rawTargets = params.targets
+    if type(rawTargets) ~= "table" then
+        return nil, "Invalid or missing 'targets': expected non-empty array of 1..16 targets"
+    end
+    local count = #rawTargets
+    if count < 1 or count > 16 then
+        return nil, "Invalid 'targets' length: expected 1..16 targets, got " .. tostring(count)
+    end
+    local totalKeys = 0
+    for k, _ in pairs(rawTargets) do
+        if not isFiniteInteger(k) or k < 1 or k > count then
+            return nil, "Invalid 'targets': expected dense 1-based array"
+        end
+        totalKeys = totalKeys + 1
+    end
+    if totalKeys ~= count then
+        return nil, "Invalid 'targets': array must not contain holes"
+    end
+    local normalized = {}
+    for idx = 1, count do
+        local item = rawTargets[idx]
+        if type(item) ~= "table" then
+            return nil, "Invalid targets[" .. tostring(idx) .. "]: expected object table"
+        end
+        if not isFiniteInteger(item.target_x) then
+            return nil, "Invalid targets[" .. tostring(idx) .. "].target_x: expected finite integer"
+        end
+        if not isFiniteInteger(item.target_y) then
+            return nil, "Invalid targets[" .. tostring(idx) .. "].target_y: expected finite integer"
+        end
+        if item.label ~= nil and type(item.label) ~= "string" then
+            return nil, "Invalid targets[" .. tostring(idx) .. "].label: expected string or nil"
+        end
+        normalized[idx] = {
+            target_x = item.target_x,
+            target_y = item.target_y,
+            label = item.label,
+        }
+    end
+    return normalized, nil
+end
+
+-- M4-P1 第 58 项只读 IPC：单单位理想路线与到达回合数原生采集（默认限玩家活动回合）
+RPC_HANDLERS.preview_unit_path = function(reqId, params, activePlayerID)
+    local unitId, errUnit = parseRequiredInt(params, "unit_id")
+    if errUnit ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errUnit, false)
+        return
+    end
+    local targets, errTargets = parsePathPreviewTargets(params)
+    if errTargets ~= nil then
+        safeSendRpcResponse(reqId, false, nil, errTargets, false)
+        return
+    end
+    if params.ignore_friendly_blocking ~= nil and type(params.ignore_friendly_blocking) ~= "boolean" then
+        safeSendRpcResponse(reqId, false, nil, "Invalid 'ignore_friendly_blocking': expected boolean", false)
+        return
+    end
+    local ignoreFriendlyBlocking = (params.ignore_friendly_blocking ~= false)
+    sendCollectorResult(reqId, CAB_Collector.PreviewUnitPath(activePlayerID, {
+        unit_id = unitId,
+        targets = targets,
+        ignore_friendly_blocking = ignoreFriendlyBlocking,
+    }))
 end
 
 -- -----------------------------------------------------------------------------

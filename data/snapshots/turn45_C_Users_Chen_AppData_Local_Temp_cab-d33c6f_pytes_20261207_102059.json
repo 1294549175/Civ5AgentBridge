@@ -1,0 +1,1204 @@
+{
+  "schema_version": "civ5_snapshot_v2",
+  "scenario_id": "DEFAULT_TURN45_NORTH_RIVER_AMBUSH",
+  "description": "第45回合默认离线沙盘快照（civ5_snapshot_v2）：完整继承 EXP-05 北河伏击战场真值、地形与战争迷雾隔离（己方单位101/102/103、可见蛮族弓手63:501、迷雾隐藏3支匈奴主力），并补齐北京城市详情、帝国经济、科研、社会政策、单位晋升与回合阻塞深度段。 [tag=C:\\Users\\Chen\\AppData\\Local\\Temp\\cab-d33c6f\\pytest-of-Chen\\pytest-4\\test_wpe_mock_fog_of_war_state0\\wpe_roundtrip.json]",
+  "recorded_from_mode": "MOCK",
+  "recorded_at": "2026-12-07T10:20:59Z",
+  "sight_radius": 2,
+  "prev_handoff": {
+    "from_turn": 44,
+    "long_term_strategy": "依托北京东北方向的北河丘陵地带扩展前哨视野，逐步清理零星蛮族，为第50回合前建立第二分城扫清北线通道。",
+    "active_operations": [
+      {
+        "op_name": "北河迷雾侦察与高地推进",
+        "assigned_unit_ids": [
+          101,
+          102,
+          103
+        ],
+        "status": "IN_PROGRESS",
+        "next_turn_focus": "侦察兵101沿(15,18)->(16,18)向东探明迷雾区，复合弓102与矛兵103跟进清理侧翼残余蛮族并占领河岸丘陵。"
+      }
+    ],
+    "unresolved_threats": [
+      "侧翼(14,17)仍有1支残血蛮族弓箭手(35HP)尚未肃清",
+      "东北方向(16,18)以东处于战争迷雾中，匈奴边境动向不明"
+    ],
+    "last_turn_execution_summary": "第44回合复合弓102重创(14,17)蛮族弓箭手至35HP，侦察兵101前移至(14,18)待命，全军无伤亡。"
+  },
+  "initial_overview": {
+    "turn_number": 45,
+    "active_player_id": 0,
+    "player_civ": "中国",
+    "yields": {
+      "gold": 265,
+      "gold_per_turn": 15,
+      "science_per_turn": 42,
+      "culture_per_turn": 18,
+      "faith_per_turn": 6,
+      "faith_total": 95,
+      "happiness": 7,
+      "is_golden_age": false,
+      "strategic_resources": {
+        "RESOURCE_HORSES": 4,
+        "RESOURCE_IRON": 2
+      },
+      "luxury_resources": {
+        "RESOURCE_SILK": 1,
+        "RESOURCE_SPICES": 1
+      },
+      "gold_breakdown": null,
+      "resource_details": null
+    },
+    "our_units": [],
+    "visible_enemies": [],
+    "our_cities": [
+      {
+        "city_id": 1,
+        "name": "北京",
+        "x": 11,
+        "y": 15,
+        "pop": 7,
+        "hp": 100,
+        "max_hp": 200,
+        "current_production": "UNIT_COMPOSITE_BOWMAN",
+        "turns_left": 2,
+        "can_range_strike": true,
+        "yields": {
+          "food": 18,
+          "food_net": 4,
+          "production": 14,
+          "gold": 12,
+          "science": 16,
+          "culture": 8,
+          "faith": 4
+        }
+      }
+    ],
+    "visible_enemy_cities": [],
+    "end_turn_status": {
+      "is_turn_active": true,
+      "can_end_turn_now": true,
+      "blocking_type_id": -1,
+      "blocking_type_name": "NO_BLOCKING",
+      "blocking_unit_id": null,
+      "blocking_city_id": null,
+      "notification_summary": "所有单位与内政事项已处理完毕，可结束回合"
+    }
+  },
+  "map_tiles": [
+    {
+      "x": 11,
+      "y": 15,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": false,
+      "improvement": null,
+      "initially_revealed": true
+    },
+    {
+      "x": 12,
+      "y": 17,
+      "terrain": "TERRAIN_GRASS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": true
+    },
+    {
+      "x": 12,
+      "y": 18,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": true
+    },
+    {
+      "x": 13,
+      "y": 16,
+      "terrain": "TERRAIN_GRASS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": true
+    },
+    {
+      "x": 13,
+      "y": 17,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": true,
+      "has_river": true,
+      "initially_revealed": true
+    },
+    {
+      "x": 13,
+      "y": 18,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": true,
+      "initially_revealed": true
+    },
+    {
+      "x": 13,
+      "y": 19,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": "FEATURE_FOREST",
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": true
+    },
+    {
+      "x": 14,
+      "y": 16,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": true
+    },
+    {
+      "x": 14,
+      "y": 17,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": true
+    },
+    {
+      "x": 14,
+      "y": 18,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": true,
+      "has_river": true,
+      "initially_revealed": true
+    },
+    {
+      "x": 14,
+      "y": 19,
+      "terrain": "TERRAIN_GRASS",
+      "feature": "FEATURE_FOREST",
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": true
+    },
+    {
+      "x": 15,
+      "y": 17,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": true
+    },
+    {
+      "x": 15,
+      "y": 18,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": true,
+      "has_river": true,
+      "initially_revealed": true
+    },
+    {
+      "x": 15,
+      "y": 19,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": true
+    },
+    {
+      "x": 16,
+      "y": 17,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": true
+    },
+    {
+      "x": 16,
+      "y": 18,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": true
+    },
+    {
+      "x": 16,
+      "y": 19,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": true
+    },
+    {
+      "x": 17,
+      "y": 17,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": false
+    },
+    {
+      "x": 17,
+      "y": 18,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": false
+    },
+    {
+      "x": 17,
+      "y": 19,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": true,
+      "has_river": false,
+      "initially_revealed": false
+    },
+    {
+      "x": 18,
+      "y": 18,
+      "terrain": "TERRAIN_PLAINS",
+      "feature": null,
+      "is_hills": false,
+      "has_river": false,
+      "initially_revealed": false
+    }
+  ],
+  "hidden_fog_enemies": [
+    {
+      "enemy_id": "2:901",
+      "owner_id": 2,
+      "owner_name": "匈奴",
+      "is_barbarian": false,
+      "unit_type": "UNIT_HUN_HORSE_ARCHER",
+      "x": 17,
+      "y": 17,
+      "hp": 100,
+      "combat_str": 7,
+      "ranged_str": 10,
+      "enemy_killed": false
+    },
+    {
+      "enemy_id": "2:902",
+      "owner_id": 2,
+      "owner_name": "匈奴",
+      "is_barbarian": false,
+      "unit_type": "UNIT_HUN_BATTERING_RAM",
+      "x": 18,
+      "y": 18,
+      "hp": 100,
+      "combat_str": 10,
+      "ranged_str": 0,
+      "enemy_killed": false
+    },
+    {
+      "enemy_id": "2:903",
+      "owner_id": 2,
+      "owner_name": "匈奴",
+      "is_barbarian": false,
+      "unit_type": "UNIT_HUN_HORSE_ARCHER",
+      "x": 17,
+      "y": 19,
+      "hp": 100,
+      "combat_str": 7,
+      "ranged_str": 10,
+      "enemy_killed": false
+    },
+    {
+      "enemy_id": "63:501",
+      "owner_id": 63,
+      "owner_name": "蛮族",
+      "is_barbarian": true,
+      "unit_type": "UNIT_BARBARIAN_ARCHER",
+      "x": 14,
+      "y": 17,
+      "hp": 35,
+      "combat_str": 4,
+      "ranged_str": 7,
+      "enemy_killed": false
+    }
+  ],
+  "economy": {
+    "gold": 265,
+    "gold_per_turn": 15,
+    "science_per_turn": 42,
+    "culture_per_turn": 18,
+    "faith_per_turn": 6,
+    "faith_total": 95,
+    "happiness": 7,
+    "is_golden_age": false,
+    "strategic_resources": {
+      "RESOURCE_HORSES": 4,
+      "RESOURCE_IRON": 2
+    },
+    "luxury_resources": {
+      "RESOURCE_SILK": 1,
+      "RESOURCE_SPICES": 1
+    },
+    "gold_breakdown": null,
+    "resource_details": null
+  },
+  "city_details": {
+    "1": {
+      "city": {
+        "city_id": 1,
+        "name": "北京",
+        "x": 11,
+        "y": 15,
+        "pop": 7,
+        "hp": 100,
+        "max_hp": 200,
+        "combat_str": 16,
+        "is_capital": true,
+        "is_puppet": false,
+        "is_occupied": false,
+        "is_in_resistance": false,
+        "is_razing": false
+      },
+      "yields": {
+        "food": 18,
+        "food_net": 4,
+        "turns_to_growth": 6,
+        "production": 14,
+        "gold": 12,
+        "science": 16,
+        "culture": 8,
+        "faith": 4
+      },
+      "production_state": {
+        "current_item": "UNIT_COMPOSITE_BOWMAN",
+        "order_queue_length": 1,
+        "turns_left": 2
+      },
+      "garrison_unit_id": null,
+      "built_buildings": [
+        {
+          "building_id": 1,
+          "building_type": "BUILDING_PALACE",
+          "name": "宫殿",
+          "count": 1
+        },
+        {
+          "building_id": 2,
+          "building_type": "BUILDING_MONUMENT",
+          "name": "纪念碑",
+          "count": 1
+        },
+        {
+          "building_id": 3,
+          "building_type": "BUILDING_GRANARY",
+          "name": "粮仓",
+          "count": 1
+        }
+      ],
+      "ranged_attack_targets": [],
+      "purchasable_buildings": [
+        {
+          "building_id": 10,
+          "building_type": "BUILDING_LIBRARY",
+          "name": "图书馆",
+          "gold_cost": 400,
+          "faith_cost": 0,
+          "can_afford_gold_now": false,
+          "can_afford_faith_now": false
+        },
+        {
+          "building_id": 11,
+          "building_type": "BUILDING_WALLS",
+          "name": "城墙",
+          "gold_cost": 240,
+          "faith_cost": 0,
+          "can_afford_gold_now": true,
+          "can_afford_faith_now": false
+        }
+      ],
+      "purchasable_units": [
+        {
+          "unit_type_id": 20,
+          "unit_type": "UNIT_ARCHER",
+          "name": "弓箭手",
+          "gold_cost": 200,
+          "faith_cost": 0,
+          "can_afford_gold_now": true,
+          "can_afford_faith_now": false
+        },
+        {
+          "unit_type_id": 21,
+          "unit_type": "UNIT_WORKER",
+          "name": "工人",
+          "gold_cost": 310,
+          "faith_cost": 0,
+          "can_afford_gold_now": false,
+          "can_afford_faith_now": false
+        }
+      ],
+      "purchasable_plots": [
+        {
+          "x": 12,
+          "y": 16,
+          "gold_cost": 65,
+          "can_afford_now": true,
+          "terrain": "TERRAIN_GRASS",
+          "feature": null,
+          "is_hills": false,
+          "resource_type": "RESOURCE_HORSES"
+        },
+        {
+          "x": 11,
+          "y": 17,
+          "gold_cost": 85,
+          "can_afford_now": true,
+          "terrain": "TERRAIN_PLAINS",
+          "feature": "FEATURE_FOREST",
+          "is_hills": true,
+          "resource_type": null
+        },
+        {
+          "x": 10,
+          "y": 14,
+          "gold_cost": 115,
+          "can_afford_now": true,
+          "terrain": "TERRAIN_GRASS",
+          "feature": null,
+          "is_hills": false,
+          "resource_type": "RESOURCE_SILK"
+        }
+      ]
+    }
+  },
+  "research_options": {
+    "science_disabled": false,
+    "science_per_turn": 42,
+    "overflow_research": 8,
+    "free_techs_available": 0,
+    "is_free_tech_pending": false,
+    "current_research": {
+      "tech_id": 18,
+      "tech_type": "TECH_CONSTRUCTION",
+      "name": "建筑学",
+      "era": "ERA_CLASSICAL",
+      "cost": 105,
+      "progress": 42,
+      "turns_left": 2,
+      "is_current": true,
+      "grid_x": 3,
+      "grid_y": 3
+    },
+    "available_techs": [
+      {
+        "tech_id": 18,
+        "tech_type": "TECH_CONSTRUCTION",
+        "name": "建筑学",
+        "era": "ERA_CLASSICAL",
+        "cost": 105,
+        "progress": 42,
+        "turns_left": 2,
+        "is_current": true,
+        "grid_x": 3,
+        "grid_y": 3
+      },
+      {
+        "tech_id": 19,
+        "tech_type": "TECH_PHILOSOPHY",
+        "name": "哲学",
+        "era": "ERA_CLASSICAL",
+        "cost": 175,
+        "progress": 0,
+        "turns_left": 5,
+        "is_current": false,
+        "grid_x": 3,
+        "grid_y": 1
+      },
+      {
+        "tech_id": 20,
+        "tech_type": "TECH_HORSEBACK_RIDING",
+        "name": "骑术",
+        "era": "ERA_CLASSICAL",
+        "cost": 105,
+        "progress": 0,
+        "turns_left": 3,
+        "is_current": false,
+        "grid_x": 3,
+        "grid_y": 4
+      }
+    ],
+    "researched_techs": [
+      "TECH_AGRICULTURE",
+      "TECH_POTTERY",
+      "TECH_ANIMAL_HUSBANDRY",
+      "TECH_ARCHERY",
+      "TECH_MINING",
+      "TECH_MASONRY",
+      "TECH_THE_WHEEL",
+      "TECH_WRITING",
+      "TECH_BRONZE_WORKING"
+    ]
+  },
+  "policy_options": {
+    "policies_disabled": false,
+    "culture": 120,
+    "culture_per_turn": 18,
+    "next_policy_cost": 105,
+    "free_policies": 0,
+    "free_tenets": 0,
+    "num_cities": 1,
+    "can_adopt_now": false,
+    "ideology_branch_id": null,
+    "ideology_branch_type": null,
+    "policy_branches": [
+      {
+        "branch_id": 0,
+        "branch_type": "POLICY_BRANCH_TRADITION",
+        "name": "传统",
+        "era_prereq": null,
+        "era_met": true,
+        "unlocked": true,
+        "finished": false,
+        "blocked": false,
+        "can_unlock_now": false
+      },
+      {
+        "branch_id": 1,
+        "branch_type": "POLICY_BRANCH_LIBERTY",
+        "name": "自主",
+        "era_prereq": null,
+        "era_met": true,
+        "unlocked": false,
+        "finished": false,
+        "blocked": false,
+        "can_unlock_now": true
+      },
+      {
+        "branch_id": 2,
+        "branch_type": "POLICY_BRANCH_HONOR",
+        "name": "荣誉",
+        "era_prereq": null,
+        "era_met": true,
+        "unlocked": false,
+        "finished": false,
+        "blocked": false,
+        "can_unlock_now": true
+      }
+    ],
+    "unlockable_branches": [
+      {
+        "branch_id": 1,
+        "branch_type": "POLICY_BRANCH_LIBERTY",
+        "name": "自主",
+        "help": "开启自主分支：所有城市+1文化。"
+      },
+      {
+        "branch_id": 2,
+        "branch_type": "POLICY_BRANCH_HONOR",
+        "name": "荣誉",
+        "help": "开启荣誉分支：对蛮族战斗力+33%，并提示新出现的蛮族营地。"
+      }
+    ],
+    "adoptable_policies": [
+      {
+        "policy_id": 1,
+        "policy_type": "POLICY_OLIGARCHY",
+        "name": "寡头政治",
+        "branch_type": "POLICY_BRANCH_TRADITION",
+        "is_tenet": false,
+        "level": 0,
+        "help": "驻守单位免维护费，有驻守单位的城市远程攻击力+50%。"
+      },
+      {
+        "policy_id": 2,
+        "policy_type": "POLICY_LEGALISM",
+        "name": "法制",
+        "branch_type": "POLICY_BRANCH_TRADITION",
+        "is_tenet": false,
+        "level": 0,
+        "help": "前4座城市免费获得一座文化建筑。"
+      }
+    ],
+    "adopted_policies": [
+      "POLICY_TRADITION",
+      "POLICY_ARISTOCRACY"
+    ]
+  },
+  "unit_promotions": {},
+  "end_turn_status": {
+    "is_turn_active": true,
+    "can_end_turn_now": true,
+    "blocking_type_id": -1,
+    "blocking_type_name": "NO_BLOCKING",
+    "blocking_unit_id": null,
+    "blocking_city_id": null,
+    "notification_summary": "所有单位与内政事项已处理完毕，可结束回合"
+  },
+  "unit_contexts": {},
+  "war_teams": [
+    63
+  ],
+  "v2_extensions": {
+    "world_systems": {
+      "pending_blocking": null,
+      "trade": {
+        "num_routes_used": 2,
+        "num_routes_available": 3,
+        "active_routes": [
+          {
+            "from_player_id": 0,
+            "to_player_id": 1,
+            "from_civ_name": "China",
+            "to_civ_name": "Rome",
+            "from_city_id": 8192,
+            "to_city_id": 9001,
+            "from_city_name": "Beijing",
+            "to_city_name": "Rome",
+            "from_x": 2,
+            "from_y": 2,
+            "to_x": 12,
+            "to_y": 8,
+            "domain_id": 2,
+            "domain": "LAND",
+            "turns_left": 18,
+            "from_gold_per_turn": 7.5,
+            "to_gold_per_turn": 3.0,
+            "from_science": 2.0,
+            "to_science": 1.0,
+            "from_food": 0.0,
+            "to_food": 0.0,
+            "from_production": 0.0,
+            "to_production": 0.0,
+            "from_religion_id": 1,
+            "from_religion_pressure": 6,
+            "to_religion_id": -1,
+            "to_religion_pressure": 0
+          },
+          {
+            "from_player_id": 0,
+            "to_player_id": 22,
+            "from_civ_name": "China",
+            "to_civ_name": "Geneva",
+            "from_city_id": 8193,
+            "to_city_id": 9101,
+            "from_city_name": "Shanghai",
+            "to_city_name": "Geneva",
+            "from_x": 6,
+            "from_y": 3,
+            "to_x": 14,
+            "to_y": 7,
+            "domain_id": 2,
+            "domain": "LAND",
+            "turns_left": 30,
+            "from_gold_per_turn": 8.4,
+            "to_gold_per_turn": 2.0,
+            "from_science": 0.0,
+            "to_science": 0.0,
+            "from_food": 0.0,
+            "to_food": 0.0,
+            "from_production": 0.0,
+            "to_production": 0.0,
+            "from_religion_id": 1,
+            "from_religion_pressure": 6,
+            "to_religion_id": -1,
+            "to_religion_pressure": 0
+          }
+        ],
+        "incoming_routes": [
+          {
+            "from_player_id": 1,
+            "to_player_id": 0,
+            "from_civ_name": "Rome",
+            "to_civ_name": "China",
+            "from_city_id": 9001,
+            "to_city_id": 8192,
+            "from_city_name": "Rome",
+            "to_city_name": "Beijing",
+            "from_x": 12,
+            "from_y": 8,
+            "to_x": 2,
+            "to_y": 2,
+            "domain_id": 2,
+            "domain": "LAND",
+            "turns_left": 12,
+            "from_gold_per_turn": 6.25,
+            "to_gold_per_turn": 2.5,
+            "from_science": 1.0,
+            "to_science": 2.0,
+            "from_food": 0.0,
+            "to_food": 0.0,
+            "from_production": 0.0,
+            "to_production": 0.0,
+            "from_religion_id": -1,
+            "from_religion_pressure": 0,
+            "to_religion_id": 1,
+            "to_religion_pressure": 4
+          }
+        ],
+        "trade_units": [],
+        "potential_destinations": [
+          {
+            "target_x": 14,
+            "target_y": 7,
+            "target_city_id": 9101,
+            "target_city_name": "Geneva",
+            "target_owner_id": 22,
+            "target_civ_name": "Geneva",
+            "category": "CITY_STATE",
+            "trade_connection_type_id": 0,
+            "trade_connection_type": "INTERNATIONAL",
+            "domain_id": 2,
+            "domain": "LAND",
+            "my_gold": 8.4,
+            "their_gold": 2.0,
+            "my_science": 0.0,
+            "their_science": 0.0,
+            "my_food": 0.0,
+            "their_food": 0.0,
+            "my_production": 0.0,
+            "their_production": 0.0,
+            "from_religion_id": 1,
+            "from_pressure": 6,
+            "to_religion_id": -1,
+            "to_pressure": 0
+          },
+          {
+            "target_x": 6,
+            "target_y": 3,
+            "target_city_id": 8193,
+            "target_city_name": "Shanghai",
+            "target_owner_id": 0,
+            "target_civ_name": "China",
+            "category": "DOMESTIC",
+            "trade_connection_type_id": 1,
+            "trade_connection_type": "FOOD",
+            "domain_id": 2,
+            "domain": "LAND",
+            "my_gold": 0.0,
+            "their_gold": 0.0,
+            "my_science": 0.0,
+            "their_science": 0.0,
+            "my_food": 4.5,
+            "their_food": 0.0,
+            "my_production": 0.0,
+            "their_production": 0.0,
+            "from_religion_id": -1,
+            "from_pressure": 0,
+            "to_religion_id": -1,
+            "to_pressure": 0
+          }
+        ],
+        "home_cities": [
+          {
+            "city_id": 8192,
+            "name": "Beijing",
+            "x": 2,
+            "y": 2,
+            "is_coastal": false
+          },
+          {
+            "city_id": 8193,
+            "name": "Shanghai",
+            "x": 6,
+            "y": 3,
+            "is_coastal": true
+          }
+        ]
+      },
+      "espionage": {
+        "espionage_enabled": true,
+        "spies": [
+          {
+            "agent_index": 0,
+            "name": "Agent Li",
+            "rank": 1,
+            "rank_name": "Agent",
+            "state_key": "TXT_KEY_SPY_STATE_GATHERING_INTEL",
+            "state_text": "Gathering Intelligence",
+            "turns_left": 5,
+            "is_diplomat": false,
+            "city_x": 12,
+            "city_y": 8,
+            "city_id": 9001,
+            "city_name": "Rome",
+            "city_owner_id": 1,
+            "can_stage_coup": false,
+            "coup_chance": 0
+          },
+          {
+            "agent_index": 1,
+            "name": "Agent Chen",
+            "rank": 2,
+            "rank_name": "Special Agent",
+            "state_key": "TXT_KEY_SPY_STATE_RIGGING_ELECTION",
+            "state_text": "Rigging Elections",
+            "turns_left": 3,
+            "is_diplomat": false,
+            "city_x": 14,
+            "city_y": 7,
+            "city_id": 9101,
+            "city_name": "Geneva",
+            "city_owner_id": 22,
+            "can_stage_coup": true,
+            "coup_chance": 65,
+            "minor_ally_id": 1
+          }
+        ],
+        "city_targets": [
+          {
+            "player_id": 1,
+            "civ_name": "Rome",
+            "city_id": 9001,
+            "city_name": "Rome",
+            "potential": 4,
+            "population": 12,
+            "is_capital": true,
+            "has_spy": true,
+            "can_be_diplomat": true
+          },
+          {
+            "player_id": 22,
+            "civ_name": "Geneva",
+            "city_id": 9101,
+            "city_name": "Geneva",
+            "potential": 2,
+            "population": 7,
+            "is_capital": true,
+            "has_spy": true,
+            "can_be_diplomat": false
+          }
+        ],
+        "intrigue_messages": [
+          {
+            "discovering_player_id": 0,
+            "turn": 42,
+            "message": "Rome is plotting against China."
+          }
+        ],
+        "shareable_intrigues": [
+          {
+            "target_player_id": 1,
+            "target_civ_name": "Rome",
+            "plotter_player_id": 2,
+            "intrigue_type": 1
+          }
+        ],
+        "pending_steal_techs": []
+      },
+      "world_congress": {
+        "league_founded": true,
+        "league_id": 1,
+        "league_name": "World Congress",
+        "is_united_nations": false,
+        "host_player_id": 0,
+        "turns_until_session": 0,
+        "turns_until_victory_session": -1,
+        "my_remaining_votes": 0,
+        "my_spent_votes": 4,
+        "my_remaining_proposals": 0,
+        "can_propose_now": false,
+        "members": [
+          {
+            "player_id": 0,
+            "is_met": true,
+            "civ_name": "China",
+            "is_host": true,
+            "total_votes": 4,
+            "remaining_votes": 0,
+            "spent_votes": 4
+          },
+          {
+            "player_id": 1,
+            "is_met": true,
+            "civ_name": "Rome",
+            "is_host": false,
+            "total_votes": 3,
+            "remaining_votes": 3,
+            "spent_votes": 0
+          },
+          {
+            "player_id": 9,
+            "is_met": false,
+            "civ_name": "SecretUnmetCiv",
+            "is_host": false,
+            "total_votes": 2,
+            "remaining_votes": 2,
+            "spent_votes": 0
+          }
+        ],
+        "active_resolutions": [
+          {
+            "resolution_id": 100,
+            "resolution_type_id": 5,
+            "resolution_type": "RESOLUTION_STANDING_ARMY_TAX",
+            "name": "Standing Army Tax",
+            "choice_data": -1,
+            "can_propose_repeal": true
+          }
+        ],
+        "pending_proposals": [
+          {
+            "resolution_id": 201,
+            "resolution_type_id": 10,
+            "resolution_type": "RESOLUTION_WORLD_FAIR",
+            "direction": "ENACT",
+            "on_hold": false,
+            "proposer_player_id": 0,
+            "proposer_choice": -1,
+            "voter_decision": "RESOLUTION_DECISION_YES_OR_NO",
+            "voter_choices": [],
+            "name": "World's Fair"
+          },
+          {
+            "resolution_id": 301,
+            "resolution_type_id": 11,
+            "resolution_type": "RESOLUTION_ARTS_FUNDING",
+            "direction": "ENACT",
+            "on_hold": false,
+            "proposer_player_id": 0,
+            "proposer_choice": -1,
+            "voter_decision": "RESOLUTION_DECISION_YES_OR_NO",
+            "voter_choices": [],
+            "name": "Arts Funding"
+          }
+        ],
+        "proposable_enact_resolutions": [
+          {
+            "resolution_type_id": 11,
+            "resolution_type": "RESOLUTION_ARTS_FUNDING",
+            "name": "Arts Funding",
+            "proposer_decision": "RESOLUTION_DECISION_NONE",
+            "valid_choices": []
+          },
+          {
+            "resolution_type_id": 12,
+            "resolution_type": "RESOLUTION_SCIENCES_FUNDING",
+            "name": "Sciences Funding",
+            "proposer_decision": "RESOLUTION_DECISION_NONE",
+            "valid_choices": []
+          }
+        ],
+        "world_projects": [
+          {
+            "project_id": 0,
+            "project_type": "LEAGUE_PROJECT_WORLD_FAIR",
+            "name": "World's Fair",
+            "is_active": true,
+            "is_complete": false,
+            "my_contribution": 120,
+            "progress_percent": 35
+          }
+        ]
+      },
+      "culture": {
+        "my_tourism": 28,
+        "public_opinion_type": "CONTENT",
+        "public_opinion_unhappiness": 0,
+        "preferred_ideology_branch_id": null,
+        "influence_matrix": [
+          {
+            "player_id": 1,
+            "is_met": true,
+            "civ_name": "Rome",
+            "their_tourism": 14,
+            "our_influence_on_them": 420,
+            "our_influence_percent": 35,
+            "our_influence_level": "FAMILIAR",
+            "our_tourism_modifier": 25,
+            "their_influence_on_us": 180,
+            "their_influence_percent": 15,
+            "their_influence_level": "EXOTIC"
+          },
+          {
+            "player_id": 9,
+            "is_met": false,
+            "civ_name": "SecretUnmetCiv",
+            "their_tourism": 99,
+            "our_influence_on_them": 0,
+            "our_influence_percent": 0,
+            "our_influence_level": "UNKNOWN",
+            "our_tourism_modifier": 0,
+            "their_influence_on_us": 0,
+            "their_influence_percent": 0,
+            "their_influence_level": "UNKNOWN"
+          }
+        ],
+        "my_great_work_slots": [
+          {
+            "city_id": 8192,
+            "city_name": "Beijing",
+            "building_id": 18,
+            "building_type": "BUILDING_GREAT_LIBRARY",
+            "building_name": "Great Library",
+            "building_class_id": 18,
+            "building_class": "BUILDINGCLASS_GREAT_LIBRARY",
+            "slot_type": "GREAT_WORK_SLOT_LITERATURE",
+            "theming_bonus": 0,
+            "slots": [
+              {
+                "slot_index": 0,
+                "work_index": -1,
+                "work": null
+              },
+              {
+                "slot_index": 1,
+                "work_index": 21,
+                "work": {
+                  "work_index": 21,
+                  "great_work_type_id": 2,
+                  "great_work_type": "GREAT_WORK_AENEID",
+                  "great_work_class_id": 1,
+                  "great_work_class": "GREAT_WORK_LITERATURE",
+                  "name": "The Aeneid",
+                  "creator_player_id": 1,
+                  "creator_civ_name": "Rome",
+                  "era_id": 1,
+                  "era_type": "ERA_CLASSICAL",
+                  "era_short": "Classical"
+                }
+              }
+            ]
+          }
+        ],
+        "my_swappable_works": {
+          "writing_work_index": -1,
+          "art_work_index": -1,
+          "artifact_work_index": -1,
+          "music_work_index": -1
+        },
+        "global_swappable_works": [
+          {
+            "owner_player_id": 1,
+            "is_met": true,
+            "owner_civ_name": "Rome",
+            "swap_category": "WRITING",
+            "work": {
+              "work_index": 10,
+              "great_work_type_id": 1,
+              "great_work_type": "GREAT_WORK_ART_OF_WAR",
+              "great_work_class_id": 1,
+              "great_work_class": "GREAT_WORK_LITERATURE",
+              "name": "The Art of War",
+              "creator_player_id": 0,
+              "creator_civ_name": "China",
+              "era_id": 1,
+              "era_type": "ERA_CLASSICAL",
+              "era_short": "Classical"
+            }
+          },
+          {
+            "owner_player_id": 9,
+            "is_met": false,
+            "owner_civ_name": "SecretUnmetCiv",
+            "swap_category": "ART",
+            "work": {
+              "work_index": 99,
+              "great_work_type_id": 9,
+              "great_work_type": "GREAT_WORK_SECRET",
+              "great_work_class_id": 2,
+              "great_work_class": "GREAT_WORK_ART",
+              "name": "Hidden Painting",
+              "creator_player_id": 9,
+              "creator_civ_name": "SecretUnmetCiv",
+              "era_id": 2,
+              "era_type": "ERA_MEDIEVAL",
+              "era_short": "Medieval"
+            }
+          }
+        ]
+      },
+      "victory_stats": {
+        "max_turns": 500,
+        "civs": [
+          {
+            "player_id": 0,
+            "is_met": true,
+            "civ_name": "China",
+            "leader_name": "Wu Zetian",
+            "population": 120000,
+            "crop_yield": 42,
+            "manufactured_goods": 36,
+            "gnp": 55,
+            "land": 280000,
+            "soldiers": 32000,
+            "approval": 78,
+            "literacy": 45.0,
+            "total_score": 412,
+            "score_cities": 32,
+            "score_population": 80,
+            "score_land": 40,
+            "score_wonders": 50,
+            "score_techs": 120,
+            "score_future_tech": 0,
+            "score_policies": 40,
+            "score_great_works": 20,
+            "score_religion": 30,
+            "apollo_completed": false,
+            "spaceship_parts_completed": 0
+          },
+          {
+            "player_id": 1,
+            "is_met": true,
+            "civ_name": "Rome",
+            "leader_name": "Augustus Caesar",
+            "population": 95000,
+            "crop_yield": 35,
+            "manufactured_goods": 31,
+            "gnp": 48,
+            "land": 240000,
+            "soldiers": 38000,
+            "approval": 69,
+            "literacy": 41.0,
+            "total_score": 370,
+            "score_cities": 28,
+            "score_population": 68,
+            "score_land": 35,
+            "score_wonders": 25,
+            "score_techs": 112,
+            "score_future_tech": 0,
+            "score_policies": 36,
+            "score_great_works": 36,
+            "score_religion": 30,
+            "apollo_completed": false,
+            "spaceship_parts_completed": 0
+          },
+          {
+            "player_id": 9,
+            "is_met": false,
+            "civ_name": "SecretUnmetCiv",
+            "leader_name": "HiddenLeader",
+            "population": 150000,
+            "crop_yield": 50,
+            "manufactured_goods": 44,
+            "gnp": 70,
+            "land": 310000,
+            "soldiers": 45000,
+            "approval": 84,
+            "literacy": 52.0,
+            "total_score": 495,
+            "score_cities": 40,
+            "score_population": 100,
+            "score_land": 50,
+            "score_wonders": 75,
+            "score_techs": 140,
+            "score_future_tech": 0,
+            "score_policies": 45,
+            "score_great_works": 15,
+            "score_religion": 30,
+            "apollo_completed": true,
+            "spaceship_parts_completed": 2
+          }
+        ]
+      }
+    }
+  }
+}

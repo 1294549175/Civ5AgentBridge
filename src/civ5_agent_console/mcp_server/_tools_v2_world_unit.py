@@ -17,9 +17,10 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Annotated, Any
 
 from mcp.server.mcpserver import MCPServer
+from pydantic import WithJsonSchema
 
 from civ5_agent_console.schemas import UnitMissionCategoryLiteral
 
@@ -134,6 +135,36 @@ def register_world_unit_tools(
                 allow_declare_war=allow_declare_war,
                 settle_delay_sec=settle_delay_sec,
                 confirm_token=confirm_token,
+            ),
+        )
+
+    @server.tool(name="preview_unit_path")
+    async def preview_unit_path(
+        unit_id: Annotated[Any, WithJsonSchema({"type": "integer"})],
+        targets: list[dict[str, Any]],
+        ignore_friendly_blocking: Annotated[Any, WithJsonSchema({"type": "boolean"})] = True,
+    ) -> Any:
+        """只读预览单个我方存活单位前往 1~16 个目标格的理想路线与到达回合数（ETA），支持 `--read-only`。
+
+        视野与口径约定：
+            1. 严格遵守战争迷雾，未探索黑雾目标返回 `destination_visibility="UNEXPLORED"`、`reachability="UNKNOWN"`；
+            2. 按输入顺序返回逐目标结果，含 `next_step`（与起点相邻）、`turn1_end`、`estimated_turns`
+               （已在目标格为 0，本回合可到为 1）、有序 `waypoints`、`blocked_reason` 及逐项 `sources`
+               （`NATIVE` / `PYTHON_ESTIMATE` / `MOCK` / `UNKNOWN`）；
+            3. LIVE 模式默认限玩家活动回合，AI 回合返回 `AI_TURN_LOCKED`。
+
+        参数：
+            unit_id: 己方存活单位 ID。
+            targets: 目标格数组（1~16 项），每项含必填整数 `target_x`、`target_y` 及可选字符串 `label`。
+            ignore_friendly_blocking: 理想路线估算中是否假设可让路的友军腾位（默认 True）。
+        """
+        # 保留请求原始类型，让运行时统一返回 INVALID_PARAMS，避免 SDK 提前把字符串等值强转。
+        return await invoke_dto_tool(
+            "preview_unit_path",
+            runtime.preview_unit_path(
+                unit_id=unit_id,
+                targets=targets,
+                ignore_friendly_blocking=ignore_friendly_blocking,
             ),
         )
 

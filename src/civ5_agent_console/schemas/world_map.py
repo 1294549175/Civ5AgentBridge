@@ -318,6 +318,109 @@ class UnitMissionResultDTO(Civ5BaseDTO):
     war_declared_target_team_id: int | None = None
 
 
+PathDestinationVisibilityLiteral = Literal["VISIBLE", "REVEALED_FOG", "UNEXPLORED"]
+"""单单位路径预览目标格的玩家可见性字面量（支持表达未探索黑雾或越界格）。"""
+
+PathReachabilityLiteral = Literal["REACHABLE", "UNREACHABLE", "UNKNOWN"]
+"""单单位路径预览可达性字面量（已确认可达 / 已证实不可达 / 迷雾或不支持规则导致的未知）。"""
+
+PathFieldSourceLiteral = Literal["NATIVE", "PYTHON_ESTIMATE", "MOCK", "UNKNOWN"]
+"""单单位路径预览核心输出字段的逐项数据来源字面量。"""
+
+
+class PathPreviewTargetSpecDTO(Civ5BaseDTO):
+    """`preview_unit_path` 单个目标格请求规格 DTO。
+
+    契约来源：《M4-P1工作计划》与 `CAB_Collector.PreviewUnitPath`。
+    """
+
+    target_x: int
+    target_y: int
+    label: str | None = None
+
+
+class PreviewUnitPathRequestDTO(Civ5BaseDTO):
+    """`preview_unit_path` 批量路径预览请求入参 DTO（限制 1~16 个目标）。
+
+    为什么要提供独立请求 DTO：
+        统一约束 LIVE IPC、MOCK 沙盘与上层编排器的批量入参校验边界，
+        防止空目标列表或超过 16 个目标的大批量查询拖慢单步决策。
+    """
+
+    unit_id: int
+    targets: list[PathPreviewTargetSpecDTO] = Field(min_length=1, max_length=16)
+    ignore_friendly_blocking: bool = True
+
+
+class PathPlotCoordDTO(Civ5BaseDTO):
+    """路径预览中的二维六边形格坐标 DTO（用于 `next_step` 与 `turn1_end`）。"""
+
+    x: int
+    y: int
+
+
+class PathWaypointDTO(Civ5BaseDTO):
+    """路径预览中的单个有序行进航点 DTO（不含起点，从首步开始排至目标格）。
+
+    口径约定：
+        - `turn` 以玩家移动回合计，本回合内落脚为 `1`，次回合为 `2`，依次递增；
+        - 原地同格场景 `waypoints` 为空列表 `[]`，不生成 `turn=0` 航点。
+    """
+
+    x: int
+    y: int
+    turn: int = Field(ge=1)
+
+
+class PathPreviewFieldSourcesDTO(Civ5BaseDTO):
+    """单个目标路径预览结果中 5 项核心字段的逐项来源标注 DTO。"""
+
+    reachability: PathFieldSourceLiteral = "UNKNOWN"
+    next_step: PathFieldSourceLiteral = "UNKNOWN"
+    turn1_end: PathFieldSourceLiteral = "UNKNOWN"
+    estimated_turns: PathFieldSourceLiteral = "UNKNOWN"
+    waypoints: PathFieldSourceLiteral = "UNKNOWN"
+
+
+class UnitPathTargetPreviewDTO(Civ5BaseDTO):
+    """单个目标格的对外公开路径预览结果 DTO（自动裁剪内部辅助字段 `target_known`）。
+
+    口径约定（对齐《M4-P1工作计划》与 BNW 实机校准基线 `#77`/`#78`）：
+        - 原地同格：`reachability="REACHABLE"`、`estimated_turns=0`、`next_step=None`、
+          `turn1_end=起点`、`waypoints=[]`；
+        - 非原地可达：`next_step` 与起点严格相邻，`waypoints` 按行进顺序从首步至目标格；
+        - `moves_left == 0` 时本回合停在起点（`turn1_end=起点`），次步从 `turn=2` 起算；
+        - 缺失的可空字段保留 `None`，缺失航点以 `[]` 表示。
+    """
+
+    target_x: int
+    target_y: int
+    label: str | None = None
+    destination_visibility: PathDestinationVisibilityLiteral
+    reachability: PathReachabilityLiteral
+    next_step: PathPlotCoordDTO | None = None
+    turn1_end: PathPlotCoordDTO | None = None
+    estimated_turns: int | None = Field(default=None, ge=0)
+    waypoints: list[PathWaypointDTO] = Field(default_factory=list)
+    blocked_reason: str | None = None
+    sources: PathPreviewFieldSourcesDTO = Field(default_factory=PathPreviewFieldSourcesDTO)
+
+
+class PreviewUnitPathResultDTO(Civ5BaseDTO):
+    """`preview_unit_path` 顶层对外公开回执 DTO（自动裁剪内部辅助字段 `unit_movement_profile`）。
+
+    契约来源：`CAB_Collector.PreviewUnitPath` 与 `mcp_server/path_planner.py` 一致性合并输出。
+    """
+
+    unit_id: int
+    origin_x: int
+    origin_y: int
+    moves_left: float = Field(ge=0.0)
+    max_moves: float = Field(ge=0.0)
+    ignore_friendly_blocking: bool = True
+    results: list[UnitPathTargetPreviewDTO] = Field(default_factory=list)
+
+
 __all__ = [
     "CivTraitDTO",
     "ExploredMapDTO",
@@ -329,10 +432,20 @@ __all__ = [
     "GameMetadataDTO",
     "NotificationItemDTO",
     "NotificationsDTO",
+    "PathDestinationVisibilityLiteral",
+    "PathFieldSourceLiteral",
+    "PathPlotCoordDTO",
+    "PathPreviewFieldSourcesDTO",
+    "PathPreviewTargetSpecDTO",
+    "PathReachabilityLiteral",
+    "PathWaypointDTO",
     "PlotImprovementStateDTO",
+    "PreviewUnitPathRequestDTO",
+    "PreviewUnitPathResultDTO",
     "TechStatusLiteral",
     "TechTreeDTO",
     "TechTreeNodeDTO",
     "TechUnlocksDTO",
     "UnitMissionResultDTO",
+    "UnitPathTargetPreviewDTO",
 ]

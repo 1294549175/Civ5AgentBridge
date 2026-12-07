@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Civ5M4P1Probe.modinfo —— M4-P1 会话 1 独立隔离 BNW 寻路探针 Mod
+  做什么：完全隔离于正式 Civ5AgentBridge，注册单一 InGameUIAddin 空壳入口点，
+          实机核验 GeneratePath、GetPathEndTurnPlot、MovementCost、
+          Events.UIPathFinderUpdate 及战争迷雾防泄露红线。
+  为什么：严守零侵入原则，不修改正式 mod/；验证结束后可直接删除 MODS/Civ5M4P1Probe 零污染回滚。
+-->
+<Mod id="a4c7e921-5b83-4f19-b2d6-7e310489c5f1" version="1">
+  <Properties>
+    <Name>Civ5 M4-P1 Path Probe (BNW 寻路前置探针)</Name>
+    <Teaser>独立隔离的 BNW 单单位寻路探针，核验 GeneratePath/GetPathEndTurnPlot/MovementCost 与 UIPathFinderUpdate</Teaser>
+    <Description>Civ5 Agent Command M4-P1 阶段 A 专用临时探针，独立使用 ModUserData/Civ5M4P1Probe-1.db，不修改正式 Civ5AgentBridge。</Description>
+    <Authors>Civ5AgentBridge Team</Authors>
+    <AffectsSavedGames>0</AffectsSavedGames>
+    <SupportsSinglePlayer>1</SupportsSinglePlayer>
+    <SupportsMultiplayer>0</SupportsMultiplayer>
+  </Properties>
+  <Dependencies>
+    <Game minversion="1.0.3.279" maxversion="1.0.3.279" />
+  </Dependencies>
+  <Files>
+    <File import="1">Lua/M4P1_Json.lua</File>
+    <File import="1">Lua/M4P1_ProbeCore.lua</File>
+    <File import="1">Lua/M4P1_InGameUI.xml</File>
+    <File import="1">Lua/M4P1_InGameUI.lua</File>
+    <File import="1">Lua/M4P1_InGameLoader.xml</File>
+    <File import="1">Lua/M4P1_InGameLoader.lua</File>
+  </Files>
+  <EntryPoints>
+    <EntryPoint type="InGameUIAddin" file="Lua/M4P1_InGameLoader.lua">
+      <Name>Civ5M4P1InGameProbe</Name>
+      <Description>M4-P1 InGameUIAddin Path Probe Loader</Description>
+    </EntryPoint>
+  </EntryPoints>
+</Mod>

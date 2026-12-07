@@ -23,6 +23,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 import copy
 import logging
 import time
@@ -81,10 +82,12 @@ from civ5_agent_console.schemas import (
     NextTurnSyncResultDTO,
     NotificationsDTO,
     OrderCategoryLiteral,
+    PathPreviewTargetSpecDTO,
     PendingCityCaptureDTO,
     PendingDiploPromptDTO,
     PolicyOptionsDTO,
     PolicyTargetCategoryLiteral,
+    PreviewUnitPathResultDTO,
     ProductionStateDTO,
     PromoteUnitResultDTO,
     ProposeDealResultDTO,
@@ -167,6 +170,7 @@ from ._mock_v2_world_unit import (
     mock_get_game_metadata,
     mock_get_notifications,
     mock_get_tech_tree,
+    mock_preview_unit_path,
 )
 from .errors import LuaRpcError
 from .snapshot_store import SnapshotStore
@@ -3003,6 +3007,21 @@ class OfflineCiv5Sandbox:
             target_y=target_y,
             build_type=build_type,
             allow_declare_war=allow_declare_war,
+        )
+
+    def preview_unit_path(
+        self,
+        *,
+        unit_id: int,
+        targets: Sequence[PathPreviewTargetSpecDTO | Mapping[str, Any]],
+        ignore_friendly_blocking: bool = True,
+    ) -> PreviewUnitPathResultDTO:
+        """预览单单位理想路线与到达回合数（委托 `_mock_v2_world_unit`，严守迷雾红线）。"""
+        return mock_preview_unit_path(
+            self,
+            unit_id=unit_id,
+            targets=targets,
+            ignore_friendly_blocking=ignore_friendly_blocking,
         )
 
     # -----------------------------------------------------------------------

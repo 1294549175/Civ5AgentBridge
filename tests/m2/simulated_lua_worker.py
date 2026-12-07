@@ -1691,6 +1691,197 @@ class SimulatedLuaWorker:
             self._send_rpc_response(req_id, ok=True, data=resp_data)
             return
 
+        if method == "preview_unit_path":
+            unit_id = params.get("unit_id")
+            if not _is_int_strict(unit_id):
+                self._send_rpc_response(
+                    req_id,
+                    ok=False,
+                    error="Invalid or missing 'unit_id': expected finite integer",
+                )
+                return
+            if unit_id <= 0 or unit_id == 999999:
+                self._send_rpc_response(
+                    req_id,
+                    ok=False,
+                    error=f"Unit not found or not alive: {unit_id}",
+                )
+                return
+            ignore_fb = params.get("ignore_friendly_blocking", True)
+            if not isinstance(ignore_fb, bool):
+                self._send_rpc_response(
+                    req_id,
+                    ok=False,
+                    error="Invalid 'ignore_friendly_blocking': expected boolean",
+                )
+                return
+            raw_targets = params.get("targets")
+            if not isinstance(raw_targets, list) or not (1 <= len(raw_targets) <= 16):
+                self._send_rpc_response(
+                    req_id,
+                    ok=False,
+                    error="Invalid 'targets': expected list of 1..16 target objects",
+                )
+                return
+
+            origin_x, origin_y = 14, 18
+            raw_moves_left = 0 if unit_id == 102 else 120
+            raw_max_moves = 120
+            known_coords = {
+                (11, 15): "VISIBLE",
+                (14, 18): "VISIBLE",
+                (16, 20): "REVEALED_FOG",
+            }
+            preview_results: list[dict[str, Any]] = []
+            for item in raw_targets:
+                if not isinstance(item, dict):
+                    self._send_rpc_response(req_id, ok=False, error="Invalid target item")
+                    return
+                tx = item.get("target_x")
+                ty = item.get("target_y")
+                label = item.get("label")
+                if not _is_int_strict(tx) or not _is_int_strict(ty):
+                    self._send_rpc_response(req_id, ok=False, error="Invalid target_x/target_y")
+                    return
+                if tx < 0 or tx >= 40 or ty < 0 or ty >= 30:
+                    preview_results.append(
+                        {
+                            "__is_object": True,
+                            "target_x": tx,
+                            "target_y": ty,
+                            "label": label,
+                            "destination_visibility": "UNEXPLORED",
+                            "reachability": "UNREACHABLE",
+                            "next_step": None,
+                            "turn1_end": None,
+                            "estimated_turns": None,
+                            "waypoints": {},
+                            "blocked_reason": "TARGET_OUT_OF_BOUNDS",
+                            "sources": {
+                                "__is_object": True,
+                                "reachability": "NATIVE",
+                                "next_step": "UNKNOWN",
+                                "turn1_end": "UNKNOWN",
+                                "estimated_turns": "UNKNOWN",
+                                "waypoints": "UNKNOWN",
+                            },
+                        }
+                    )
+                elif (tx, ty) not in known_coords:
+                    preview_results.append(
+                        {
+                            "__is_object": True,
+                            "target_x": tx,
+                            "target_y": ty,
+                            "label": label,
+                            "destination_visibility": "UNEXPLORED",
+                            "reachability": "UNKNOWN",
+                            "next_step": None,
+                            "turn1_end": None,
+                            "estimated_turns": None,
+                            "waypoints": {},
+                            "blocked_reason": "TARGET_UNEXPLORED",
+                            "sources": {
+                                "__is_object": True,
+                                "reachability": "NATIVE",
+                                "next_step": "UNKNOWN",
+                                "turn1_end": "UNKNOWN",
+                                "estimated_turns": "UNKNOWN",
+                                "waypoints": "UNKNOWN",
+                            },
+                        }
+                    )
+                elif (tx, ty) == (origin_x, origin_y):
+                    preview_results.append(
+                        {
+                            "__is_object": True,
+                            "target_x": tx,
+                            "target_y": ty,
+                            "label": label,
+                            "destination_visibility": known_coords[(tx, ty)],
+                            "reachability": "REACHABLE",
+                            "next_step": None,
+                            "turn1_end": {"__is_object": True, "x": origin_x, "y": origin_y},
+                            "estimated_turns": 0,
+                            "waypoints": {},
+                            "blocked_reason": None,
+                            "target_known": {"__is_object": True, "is_hills": True},
+                            "sources": {
+                                "__is_object": True,
+                                "reachability": "NATIVE",
+                                "next_step": "NATIVE",
+                                "turn1_end": "NATIVE",
+                                "estimated_turns": "NATIVE",
+                                "waypoints": "NATIVE",
+                            },
+                        }
+                    )
+                else:
+                    t1_end = (
+                        {"__is_object": True, "x": origin_x, "y": origin_y}
+                        if raw_moves_left <= 0
+                        else None
+                    )
+                    t1_src = "NATIVE" if raw_moves_left <= 0 else "UNKNOWN"
+                    preview_results.append(
+                        {
+                            "__is_object": True,
+                            "target_x": tx,
+                            "target_y": ty,
+                            "label": label,
+                            "destination_visibility": known_coords[(tx, ty)],
+                            "reachability": "UNKNOWN",
+                            "next_step": None,
+                            "turn1_end": t1_end,
+                            "estimated_turns": None,
+                            "waypoints": {},
+                            "blocked_reason": "NATIVE_PATHFINDER_UNAVAILABLE",
+                            "target_known": {"__is_object": True, "is_hills": False},
+                            "sources": {
+                                "__is_object": True,
+                                "reachability": "UNKNOWN",
+                                "next_step": "UNKNOWN",
+                                "turn1_end": t1_src,
+                                "estimated_turns": "UNKNOWN",
+                                "waypoints": "UNKNOWN",
+                            },
+                        }
+                    )
+
+            self._send_rpc_response(
+                req_id,
+                ok=True,
+                data={
+                    "__is_object": True,
+                    "unit_id": unit_id,
+                    "origin_x": origin_x,
+                    "origin_y": origin_y,
+                    "moves_left": 0.0 if raw_moves_left <= 0 else 2.0,
+                    "max_moves": 2.0,
+                    "ignore_friendly_blocking": ignore_fb,
+                    "unit_movement_profile": {
+                        "__is_object": True,
+                        "unit_type": "UNIT_WARRIOR",
+                        "domain": "LAND",
+                        "is_combat_unit": True,
+                        "move_denominator": 60,
+                        "raw_moves_left": raw_moves_left,
+                        "raw_max_moves": raw_max_moves,
+                        "is_embarked": False,
+                        "can_embark": False,
+                        "can_enter_ocean": False,
+                        "flat_movement_cost": False,
+                        "ignore_terrain_cost": False,
+                        "can_move_impassable": False,
+                        "can_move_all_terrain": False,
+                        "active_promotions": {},
+                        "adjacent_step_legality": {},
+                    },
+                    "results": preview_results,
+                },
+            )
+            return
+
         # -------------------------------------------------------------------
         # M2V2-WPB：完整城市治理、攻城占领弹窗与市民/专家微操（7 项）
         # -------------------------------------------------------------------

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Context>
+  <Box Anchor="L,T" Offset="12,48" Size="290,26" Color="0,0,0,165">
+    <Label ID="M4P1StatusLabel" Anchor="C,C" Font="TwCenMT14" ColorSet="Beige_Black_Alpha" String="M4-P1 Path Probe: Init" />
+  </Box>
+</Context>

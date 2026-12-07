@@ -220,6 +220,8 @@ EXPECTED_54_TOOL_REQUIRED: dict[str, list[str]] = {
     "get_notifications": [],
     "get_tech_tree": [],
     "execute_unit_mission": ["unit_id", "mission_category"],
+    # M4-P1（+1 项）
+    "preview_unit_path": ["unit_id", "targets"],
     # M2V2-WPB（+7 项）
     "get_city_production_options": ["city_id"],
     "get_city_citizens": ["city_id"],
@@ -493,7 +495,7 @@ async def _run_group_a(session: ClientSession, recorder: SmokeRecorder) -> None:
             "oracle" in name.lower() for name in actual_names
         ):
             raise AssertionError(f"严重防作弊红线违规：tools/list 暴露了 Oracle 工具: {sorted(actual_names)}")
-        if len(tools_res.tools) != 54 or actual_names != expected_names:
+        if len(tools_res.tools) != 55 or actual_names != expected_names:
             raise AssertionError(
                 f"工具列表不匹配: count={len(tools_res.tools)}, "
                 f"missing={sorted(expected_names - actual_names)}, "
@@ -506,7 +508,7 @@ async def _run_group_a(session: ClientSession, recorder: SmokeRecorder) -> None:
                 raise AssertionError(
                     f"工具 {tool_name} required 不匹配: {actual_required!r} != {exp_required!r}"
                 )
-        return "54/54 标准工具名、必填 Schema 精确匹配且零 Oracle 暴露"
+        return "55/55 标准工具名、必填 Schema 精确匹配且零 Oracle 暴露"
 
     await _run_check(recorder, "A", "list_tools_54_contract_zero_oracle", _check_list_tools)
 

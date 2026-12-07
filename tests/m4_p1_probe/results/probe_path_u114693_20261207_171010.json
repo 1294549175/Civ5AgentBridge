@@ -1,0 +1,841 @@
+{
+  "unit_id": 114693,
+  "flag_variants": [
+    0
+  ],
+  "scenario_count": 5,
+  "entries": [
+    {
+      "label": "adj_jungle",
+      "target_x": 30,
+      "target_y": 12,
+      "native_probe": {
+        "ok": true,
+        "after_state": {
+          "unit_state": {
+            "y": 12,
+            "x": 31,
+            "moves": 120,
+            "activity_type": 0,
+            "max_moves": 120,
+            "path_end_turn_plot": {
+              "y": 12,
+              "x": 32
+            },
+            "unit_id": 114693
+          },
+          "ui_path_seq": 79,
+          "selected_unit": {
+            "y": 12,
+            "x": 29,
+            "unit_type": "UNIT_ARTIST",
+            "owner": 0,
+            "unit_id": 98314
+          }
+        },
+        "before_state": {
+          "unit_state": {
+            "y": 12,
+            "x": 31,
+            "moves": 120,
+            "activity_type": 0,
+            "max_moves": 120,
+            "path_end_turn_plot": {
+              "y": 12,
+              "x": 32
+            },
+            "unit_id": 114693
+          },
+          "ui_path_seq": 79,
+          "selected_unit": {
+            "y": 12,
+            "x": 29,
+            "unit_type": "UNIT_ARTIST",
+            "owner": 0,
+            "unit_id": 98314
+          }
+        },
+        "side_effects": {
+          "unit_pos_changed": false,
+          "activity_changed": false,
+          "selection_changed": false,
+          "mission_queue_changed": false,
+          "any_unexpected_side_effect": false,
+          "ui_path_event_fired": false,
+          "unit_moves_changed": false
+        },
+        "turn": 2,
+        "adjacent_movement_costs": [],
+        "generate_path_trials": [
+          {
+            "args": [
+              "Plot(30,12)",
+              0
+            ],
+            "end_turn_plot": {
+              "ok": true,
+              "plot": {
+                "y": 12,
+                "x": 32,
+                "dist_from_target": 2,
+                "is_revealed": true,
+                "dist_from_origin": 1,
+                "is_visible": true
+              }
+            },
+            "result": {
+              "ok": false,
+              "error": "NYI"
+            },
+            "variant": "plot_flags_0"
+          }
+        ],
+        "move_denominator": 60,
+        "origin_plot": {
+          "river_edges": [],
+          "terrain": "TERRAIN_PLAINS",
+          "units": [
+            {
+              "unit_type": "UNIT_SETTLER",
+              "owner": 0,
+              "domain": 2,
+              "unit_id": 114693
+            }
+          ],
+          "is_water": false,
+          "y": 12,
+          "x": 31,
+          "is_impassable": false,
+          "plot_type": 2,
+          "is_route_pillaged": false,
+          "is_revealed": true,
+          "feature": "FEATURE_JUNGLE",
+          "is_visible": true
+        },
+        "target_plot": {
+          "river_edges": [],
+          "terrain": "TERRAIN_PLAINS",
+          "units": [],
+          "is_water": false,
+          "y": 12,
+          "x": 30,
+          "is_impassable": false,
+          "plot_type": 2,
+          "is_route_pillaged": false,
+          "is_revealed": true,
+          "feature": "FEATURE_JUNGLE",
+          "is_visible": true
+        },
+        "mode": "generate_plot",
+        "unit": {
+          "is_embarked": false,
+          "ignore_terrain_cost": false,
+          "domain": 2,
+          "unit_id": 114693,
+          "y": 12,
+          "x": 31,
+          "unit_type": "UNIT_SETTLER",
+          "flat_movement_cost": false,
+          "max_moves": 120,
+          "moves": 120
+        },
+        "hex_distance": 1,
+        "_rtt_ms": 101.89
+      },
+      "matched_ui_path": null
+    },
+    {
+      "label": "beijing_road",
+      "target_x": 27,
+      "target_y": 13,
+      "native_probe": {
+        "ok": true,
+        "after_state": {
+          "unit_state": {
+            "y": 12,
+            "x": 31,
+            "moves": 120,
+            "activity_type": 0,
+            "max_moves": 120,
+            "path_end_turn_plot": {
+              "y": 12,
+              "x": 32
+            },
+            "unit_id": 114693
+          },
+          "ui_path_seq": 79,
+          "selected_unit": {
+            "y": 12,
+            "x": 29,
+            "unit_type": "UNIT_ARTIST",
+            "owner": 0,
+            "unit_id": 98314
+          }
+        },
+        "before_state": {
+          "unit_state": {
+            "y": 12,
+            "x": 31,
+            "moves": 120,
+            "activity_type": 0,
+            "max_moves": 120,
+            "path_end_turn_plot": {
+              "y": 12,
+              "x": 32
+            },
+            "unit_id": 114693
+          },
+          "ui_path_seq": 79,
+          "selected_unit": {
+            "y": 12,
+            "x": 29,
+            "unit_type": "UNIT_ARTIST",
+            "owner": 0,
+            "unit_id": 98314
+          }
+        },
+        "side_effects": {
+          "unit_pos_changed": false,
+          "activity_changed": false,
+          "selection_changed": false,
+          "mission_queue_changed": false,
+          "any_unexpected_side_effect": false,
+          "ui_path_event_fired": false,
+          "unit_moves_changed": false
+        },
+        "turn": 2,
+        "adjacent_movement_costs": [],
+        "generate_path_trials": [
+          {
+            "args": [
+              "Plot(27,13)",
+              0
+            ],
+            "end_turn_plot": {
+              "ok": true,
+              "plot": {
+                "y": 12,
+                "x": 32,
+                "dist_from_target": 5,
+                "is_revealed": true,
+                "dist_from_origin": 1,
+                "is_visible": true
+              }
+            },
+            "result": {
+              "ok": false,
+              "error": "NYI"
+            },
+            "variant": "plot_flags_0"
+          }
+        ],
+        "move_denominator": 60,
+        "origin_plot": {
+          "river_edges": [],
+          "terrain": "TERRAIN_PLAINS",
+          "units": [
+            {
+              "unit_type": "UNIT_SETTLER",
+              "owner": 0,
+              "domain": 2,
+              "unit_id": 114693
+            }
+          ],
+          "is_water": false,
+          "y": 12,
+          "x": 31,
+          "is_impassable": false,
+          "plot_type": 2,
+          "is_route_pillaged": false,
+          "is_revealed": true,
+          "feature": "FEATURE_JUNGLE",
+          "is_visible": true
+        },
+        "target_plot": {
+          "route": "ROUTE_ROAD",
+          "river_edges": [],
+          "terrain": "TERRAIN_PLAINS",
+          "units": [],
+          "is_water": false,
+          "y": 13,
+          "x": 27,
+          "is_impassable": false,
+          "plot_type": 2,
+          "is_route_pillaged": false,
+          "is_revealed": true,
+          "is_visible": true
+        },
+        "mode": "generate_plot",
+        "unit": {
+          "is_embarked": false,
+          "ignore_terrain_cost": false,
+          "domain": 2,
+          "unit_id": 114693,
+          "y": 12,
+          "x": 31,
+          "unit_type": "UNIT_SETTLER",
+          "flat_movement_cost": false,
+          "max_moves": 120,
+          "moves": 120
+        },
+        "hex_distance": 4,
+        "_rtt_ms": 108.3
+      },
+      "matched_ui_path": null
+    },
+    {
+      "label": "friendly_musician",
+      "target_x": 28,
+      "target_y": 12,
+      "native_probe": {
+        "ok": true,
+        "after_state": {
+          "unit_state": {
+            "y": 12,
+            "x": 31,
+            "moves": 120,
+            "activity_type": 0,
+            "max_moves": 120,
+            "path_end_turn_plot": {
+              "y": 12,
+              "x": 32
+            },
+            "unit_id": 114693
+          },
+          "ui_path_seq": 79,
+          "selected_unit": {
+            "y": 12,
+            "x": 29,
+            "unit_type": "UNIT_ARTIST",
+            "owner": 0,
+            "unit_id": 98314
+          }
+        },
+        "before_state": {
+          "unit_state": {
+            "y": 12,
+            "x": 31,
+            "moves": 120,
+            "activity_type": 0,
+            "max_moves": 120,
+            "path_end_turn_plot": {
+              "y": 12,
+              "x": 32
+            },
+            "unit_id": 114693
+          },
+          "ui_path_seq": 79,
+          "selected_unit": {
+            "y": 12,
+            "x": 29,
+            "unit_type": "UNIT_ARTIST",
+            "owner": 0,
+            "unit_id": 98314
+          }
+        },
+        "side_effects": {
+          "unit_pos_changed": false,
+          "activity_changed": false,
+          "selection_changed": false,
+          "mission_queue_changed": false,
+          "any_unexpected_side_effect": false,
+          "ui_path_event_fired": false,
+          "unit_moves_changed": false
+        },
+        "turn": 2,
+        "adjacent_movement_costs": [],
+        "generate_path_trials": [
+          {
+            "args": [
+              "Plot(28,12)",
+              0
+            ],
+            "end_turn_plot": {
+              "ok": true,
+              "plot": {
+                "y": 12,
+                "x": 32,
+                "dist_from_target": 4,
+                "is_revealed": true,
+                "dist_from_origin": 1,
+                "is_visible": true
+              }
+            },
+            "result": {
+              "ok": false,
+              "error": "NYI"
+            },
+            "variant": "plot_flags_0"
+          }
+        ],
+        "move_denominator": 60,
+        "origin_plot": {
+          "river_edges": [],
+          "terrain": "TERRAIN_PLAINS",
+          "units": [
+            {
+              "unit_type": "UNIT_SETTLER",
+              "owner": 0,
+              "domain": 2,
+              "unit_id": 114693
+            }
+          ],
+          "is_water": false,
+          "y": 12,
+          "x": 31,
+          "is_impassable": false,
+          "plot_type": 2,
+          "is_route_pillaged": false,
+          "is_revealed": true,
+          "feature": "FEATURE_JUNGLE",
+          "is_visible": true
+        },
+        "target_plot": {
+          "river_edges": [],
+          "terrain": "TERRAIN_PLAINS",
+          "units": [],
+          "is_water": false,
+          "y": 12,
+          "x": 28,
+          "is_impassable": false,
+          "plot_type": 2,
+          "is_route_pillaged": false,
+          "is_revealed": true,
+          "feature": "FEATURE_JUNGLE",
+          "is_visible": true
+        },
+        "mode": "generate_plot",
+        "unit": {
+          "is_embarked": false,
+          "ignore_terrain_cost": false,
+          "domain": 2,
+          "unit_id": 114693,
+          "y": 12,
+          "x": 31,
+          "unit_type": "UNIT_SETTLER",
+          "flat_movement_cost": false,
+          "max_moves": 120,
+          "moves": 120
+        },
+        "hex_distance": 3,
+        "_rtt_ms": 108.56
+      },
+      "matched_ui_path": null
+    },
+    {
+      "label": "same_tile",
+      "target_x": 31,
+      "target_y": 12,
+      "native_probe": {
+        "ok": true,
+        "after_state": {
+          "unit_state": {
+            "y": 12,
+            "x": 31,
+            "moves": 120,
+            "activity_type": 0,
+            "max_moves": 120,
+            "path_end_turn_plot": {
+              "y": 12,
+              "x": 32
+            },
+            "unit_id": 114693
+          },
+          "ui_path_seq": 79,
+          "selected_unit": {
+            "y": 12,
+            "x": 29,
+            "unit_type": "UNIT_ARTIST",
+            "owner": 0,
+            "unit_id": 98314
+          }
+        },
+        "before_state": {
+          "unit_state": {
+            "y": 12,
+            "x": 31,
+            "moves": 120,
+            "activity_type": 0,
+            "max_moves": 120,
+            "path_end_turn_plot": {
+              "y": 12,
+              "x": 32
+            },
+            "unit_id": 114693
+          },
+          "ui_path_seq": 79,
+          "selected_unit": {
+            "y": 12,
+            "x": 29,
+            "unit_type": "UNIT_ARTIST",
+            "owner": 0,
+            "unit_id": 98314
+          }
+        },
+        "side_effects": {
+          "unit_pos_changed": false,
+          "activity_changed": false,
+          "selection_changed": false,
+          "mission_queue_changed": false,
+          "any_unexpected_side_effect": false,
+          "ui_path_event_fired": false,
+          "unit_moves_changed": false
+        },
+        "turn": 2,
+        "adjacent_movement_costs": [],
+        "generate_path_trials": [
+          {
+            "args": [
+              "Plot(31,12)",
+              0
+            ],
+            "end_turn_plot": {
+              "ok": true,
+              "plot": {
+                "y": 12,
+                "x": 32,
+                "dist_from_target": 1,
+                "is_revealed": true,
+                "dist_from_origin": 1,
+                "is_visible": true
+              }
+            },
+            "result": {
+              "ok": false,
+              "error": "NYI"
+            },
+            "variant": "plot_flags_0"
+          }
+        ],
+        "move_denominator": 60,
+        "origin_plot": {
+          "river_edges": [],
+          "terrain": "TERRAIN_PLAINS",
+          "units": [
+            {
+              "unit_type": "UNIT_SETTLER",
+              "owner": 0,
+              "domain": 2,
+              "unit_id": 114693
+            }
+          ],
+          "is_water": false,
+          "y": 12,
+          "x": 31,
+          "is_impassable": false,
+          "plot_type": 2,
+          "is_route_pillaged": false,
+          "is_revealed": true,
+          "feature": "FEATURE_JUNGLE",
+          "is_visible": true
+        },
+        "target_plot": {
+          "river_edges": [],
+          "terrain": "TERRAIN_PLAINS",
+          "units": [
+            {
+              "unit_type": "UNIT_SETTLER",
+              "owner": 0,
+              "domain": 2,
+              "unit_id": 114693
+            }
+          ],
+          "is_water": false,
+          "y": 12,
+          "x": 31,
+          "is_impassable": false,
+          "plot_type": 2,
+          "is_route_pillaged": false,
+          "is_revealed": true,
+          "feature": "FEATURE_JUNGLE",
+          "is_visible": true
+        },
+        "mode": "generate_plot",
+        "unit": {
+          "is_embarked": false,
+          "ignore_terrain_cost": false,
+          "domain": 2,
+          "unit_id": 114693,
+          "y": 12,
+          "x": 31,
+          "unit_type": "UNIT_SETTLER",
+          "flat_movement_cost": false,
+          "max_moves": 120,
+          "moves": 120
+        },
+        "hex_distance": 0,
+        "_rtt_ms": 108.95
+      },
+      "matched_ui_path": {
+        "turn1_end": {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        "selected_unit": {
+          "y": 12,
+          "x": 31,
+          "unit_type": "UNIT_SETTLER",
+          "max_moves": 120,
+          "owner": 0,
+          "moves": 120,
+          "unit_id": 114693
+        },
+        "next_step": null,
+        "turn": 2,
+        "nodes": [
+          {
+            "y": 12,
+            "x": 31,
+            "index": 1,
+            "turn": 1
+          }
+        ],
+        "eta_turns": 1,
+        "tick": 116939,
+        "node_count": 1,
+        "destination": {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        },
+        "seq": 74,
+        "origin": {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        }
+      }
+    },
+    {
+      "label": "black_fog",
+      "target_x": 38,
+      "target_y": 12,
+      "native_probe": {
+        "ok": true,
+        "after_state": {
+          "unit_state": {
+            "y": 12,
+            "x": 31,
+            "moves": 120,
+            "activity_type": 0,
+            "max_moves": 120,
+            "path_end_turn_plot": {
+              "y": 12,
+              "x": 32
+            },
+            "unit_id": 114693
+          },
+          "ui_path_seq": 79,
+          "selected_unit": {
+            "y": 12,
+            "x": 29,
+            "unit_type": "UNIT_ARTIST",
+            "owner": 0,
+            "unit_id": 98314
+          }
+        },
+        "before_state": {
+          "unit_state": {
+            "y": 12,
+            "x": 31,
+            "moves": 120,
+            "activity_type": 0,
+            "max_moves": 120,
+            "path_end_turn_plot": {
+              "y": 12,
+              "x": 32
+            },
+            "unit_id": 114693
+          },
+          "ui_path_seq": 79,
+          "selected_unit": {
+            "y": 12,
+            "x": 29,
+            "unit_type": "UNIT_ARTIST",
+            "owner": 0,
+            "unit_id": 98314
+          }
+        },
+        "side_effects": {
+          "unit_pos_changed": false,
+          "activity_changed": false,
+          "selection_changed": false,
+          "mission_queue_changed": false,
+          "any_unexpected_side_effect": false,
+          "ui_path_event_fired": false,
+          "unit_moves_changed": false
+        },
+        "turn": 2,
+        "adjacent_movement_costs": [],
+        "generate_path_trials": [
+          {
+            "args": [
+              "Plot(38,12)",
+              0
+            ],
+            "end_turn_plot": {
+              "ok": true,
+              "plot": {
+                "y": 12,
+                "x": 32,
+                "dist_from_target": 6,
+                "is_revealed": true,
+                "dist_from_origin": 1,
+                "is_visible": true
+              }
+            },
+            "result": {
+              "ok": false,
+              "error": "NYI"
+            },
+            "variant": "plot_flags_0"
+          }
+        ],
+        "move_denominator": 60,
+        "origin_plot": {
+          "river_edges": [],
+          "terrain": "TERRAIN_PLAINS",
+          "units": [
+            {
+              "unit_type": "UNIT_SETTLER",
+              "owner": 0,
+              "domain": 2,
+              "unit_id": 114693
+            }
+          ],
+          "is_water": false,
+          "y": 12,
+          "x": 31,
+          "is_impassable": false,
+          "plot_type": 2,
+          "is_route_pillaged": false,
+          "is_revealed": true,
+          "feature": "FEATURE_JUNGLE",
+          "is_visible": true
+        },
+        "target_plot": {
+          "river_edges": [],
+          "terrain": "TERRAIN_OCEAN",
+          "units": [],
+          "is_water": true,
+          "y": 12,
+          "x": 38,
+          "is_impassable": false,
+          "plot_type": 3,
+          "is_route_pillaged": false,
+          "is_revealed": false,
+          "is_visible": false
+        },
+        "mode": "generate_plot",
+        "unit": {
+          "is_embarked": false,
+          "ignore_terrain_cost": false,
+          "domain": 2,
+          "unit_id": 114693,
+          "y": 12,
+          "x": 31,
+          "unit_type": "UNIT_SETTLER",
+          "flat_movement_cost": false,
+          "max_moves": 120,
+          "moves": 120
+        },
+        "hex_distance": 7,
+        "_rtt_ms": 110.19
+      },
+      "matched_ui_path": {
+        "turn1_end": {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        "selected_unit": {
+          "y": 12,
+          "x": 31,
+          "unit_type": "UNIT_SETTLER",
+          "max_moves": 120,
+          "owner": 0,
+          "moves": 120,
+          "unit_id": 114693
+        },
+        "next_step": {
+          "y": 12,
+          "x": 32,
+          "index": 2,
+          "turn": 1
+        },
+        "turn": 2,
+        "nodes": [
+          {
+            "y": 12,
+            "x": 31,
+            "index": 1,
+            "turn": 1
+          },
+          {
+            "y": 12,
+            "x": 32,
+            "index": 2,
+            "turn": 1
+          },
+          {
+            "y": 12,
+            "x": 33,
+            "index": 3,
+            "turn": 2
+          },
+          {
+            "y": 12,
+            "x": 34,
+            "index": 4,
+            "turn": 3
+          },
+          {
+            "y": 12,
+            "x": 35,
+            "index": 5,
+            "turn": 4
+          },
+          {
+            "y": 12,
+            "x": 36,
+            "index": 6,
+            "turn": 5
+          },
+          {
+            "y": 12,
+            "x": 37,
+            "index": 7,
+            "turn": 6
+          },
+          {
+            "y": 12,
+            "x": 38,
+            "index": 8,
+            "turn": 7
+          }
+        ],
+        "eta_turns": 7,
+        "tick": 116750,
+        "node_count": 8,
+        "destination": {
+          "y": 12,
+          "x": 38,
+          "index": 8,
+          "turn": 7
+        },
+        "seq": 67,
+        "origin": {
+          "y": 12,
+          "x": 31,
+          "index": 1,
+          "turn": 1
+        }
+      }
+    }
+  ]
+}
