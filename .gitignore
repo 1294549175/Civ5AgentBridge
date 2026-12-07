@@ -20,5 +20,6 @@ data/runtime/
 .vscode/
 .idea/
 .mimosa/
+.workbuddy/
 .DS_Store
 Thumbs.db
