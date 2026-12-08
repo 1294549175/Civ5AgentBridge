@@ -34,6 +34,7 @@ from civ5_agent_console.schemas.llm import (
     PromptInjectionMode,
     RoleTier,
     RouteTargetDTO,
+    ToolDispatchMode,
 )
 
 from .errors import LlmConfigError, QuotaProtectionViolationError
@@ -170,6 +171,9 @@ class OpenAIApiProfileConfig(BaseModel):
     extra_body: dict[str, Any] = Field(default_factory=dict)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     max_tokens: int | None = Field(default=None, ge=1)
+    supports_vision: bool = True
+    tool_mode: ToolDispatchMode = "auto"
+    max_image_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
 
     @field_validator("api_key_env")
     @classmethod

@@ -25,11 +25,15 @@ from pydantic import BaseModel
 
 from civ5_agent_console.schemas.llm import (
     EffortLevel,
+    ImageAttachmentDTO,
+    LLMMessageDTO,
     LLMResponse,
     ProviderCapabilities,
     ProviderHealthDTO,
     RoleTier,
     StreamEvent,
+    ToolDispatchMode,
+    ToolSpecDTO,
 )
 
 TModel = TypeVar("TModel", bound=BaseModel)
@@ -39,17 +43,39 @@ StreamEventCallback = Callable[[StreamEvent], Awaitable[None]]
 """异步流式事件回调委托：接收单条 `StreamEvent` 并在事件循环内异步推送。"""
 
 
+def _derive_fallback_prompt_from_messages(messages: tuple[LLMMessageDTO, ...]) -> str:
+    """从多轮历史消息中派生非空兜底 `prompt` 文本以兼容既有不变量。
+
+    做什么：
+        优先选取最后一条 `role == "user"` 且 `content` 非空的消息正文；
+        若不存在则回退到最后一条非空 `content`；若历史仅含图片或工具调用，
+        返回固定占位摘要 `"[multimodal_or_tool_step]"`。
+
+    为什么这么做（M4-P2）：
+        当调用方传入 `messages` 走多轮/多模态通道时，实际请求历史以 `messages` 为准，
+        但既有日志、Mock 与单步驱动仍可能读取 `request.prompt`，派生兜底文本可避免破坏旧不变量。
+    """
+    for msg in reversed(messages):
+        if msg.role == "user" and msg.content.strip():
+            return msg.content
+    for msg in reversed(messages):
+        if msg.content.strip():
+            return msg.content
+    return "[multimodal_or_tool_step]"
+
+
 @dataclass(frozen=True, slots=True)
 class LLMGenerateRequest(Generic[TModel]):
     """网关内部统一 LLM 生成请求数据类。
 
     做什么：
         封装单次模型调用所需的角色层级、用户提示词、系统提示词、可选结构化输出模型、
-        会话续聊标识、推理强度、思考流开关、MCP 工具权限、超时与调用标签。
+        会话续聊标识、推理强度、思考流开关、MCP 工具权限、超时、调用标签，以及
+        M4-P2 增量扩展的多轮历史 `messages`、附加 `images`、可用 `tools` 与 `tool_mode_override`。
 
-    为什么这么做（M3-R03）：
+    为什么这么做（M3-R03 / M4-P2）：
         通过冻结且带基础不变量校验的数据载体，在路由器与各类平级驱动之间传递一致的
-        调用上下文，避免驱动签名随参数扩展而频繁破坏兼容性。
+        调用上下文，在不破坏既有驱动签名的前提下支持单步多模态与双轨工具协议。
     """
 
     role_tier: RoleTier
@@ -63,19 +89,43 @@ class LLMGenerateRequest(Generic[TModel]):
     timeout_sec: float | None = None
     call_tag: str | None = None
     model_override: str | None = None
+    messages: tuple[LLMMessageDTO, ...] = ()
+    images: tuple[ImageAttachmentDTO, ...] = ()
+    tools: tuple[ToolSpecDTO, ...] = ()
+    tool_mode_override: ToolDispatchMode | None = None
 
     def __post_init__(self) -> None:
-        """校验请求核心不变量：拦截空白提示词与非法超时参数。
+        """校验请求核心不变量：拦截空白提示词、重复工具名与非法超时参数。
 
         做什么：
-            检查 `prompt` 为非空且非纯空白字符串，以及非空的 `timeout_sec` 为有限正数。
+            1. 当 `messages` 为空时，要求 `prompt` 为非空且非纯空白字符串；
+               当 `messages` 非空且 `prompt` 为空时，从 `messages` 自动派生非空兜底 `prompt`；
+            2. 校验 `tools` 中不存在重复的工具名；
+            3. 校验非空的 `timeout_sec` 为大于 0 的有限数值。
 
         为什么这么做：
-            在进入具体驱动之前快速失败，防止空白提示词浪费远端调用或非正超时导致
-            异步等待逻辑出现未定义行为。
+            在进入具体驱动之前快速失败，防止空白提示词、重名工具或非正超时导致
+            远端调用与协议编解码出现未定义行为。
         """
-        if not isinstance(self.prompt, str) or not self.prompt.strip():
-            raise ValueError("LLMGenerateRequest.prompt 不能为空或纯空白字符串")
+        if not self.messages:
+            if not isinstance(self.prompt, str) or not self.prompt.strip():
+                raise ValueError("LLMGenerateRequest.prompt 不能为空或纯空白字符串")
+        else:
+            if not isinstance(self.prompt, str):
+                raise ValueError("LLMGenerateRequest.prompt 必须为字符串类型")
+            if not self.prompt.strip():
+                object.__setattr__(
+                    self,
+                    "prompt",
+                    _derive_fallback_prompt_from_messages(self.messages),
+                )
+
+        if self.tools:
+            seen_tool_names: set[str] = set()
+            for spec in self.tools:
+                if spec.name in seen_tool_names:
+                    raise ValueError(f"LLMGenerateRequest.tools 包含重复的工具名称: {spec.name}")
+                seen_tool_names.add(spec.name)
 
         if self.timeout_sec is not None:
             if (

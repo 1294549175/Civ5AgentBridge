@@ -34,11 +34,15 @@ from typing import Any
 
 from civ5_agent_console.schemas.llm import (
     EffortLevel,
+    ImageAttachmentDTO,
+    LLMMessageDTO,
     LLMResponse,
     ProviderHealthDTO,
     RoleTier,
     RouteTargetDTO,
     StreamEvent,
+    ToolDispatchMode,
+    ToolSpecDTO,
 )
 
 from .base import LLMGenerateRequest, StreamEventCallback, TModel
@@ -172,6 +176,10 @@ class LLMGateway:
         timeout_sec: float | None = None,
         call_tag: str | None = None,
         profile_override: str | None = None,
+        messages: Sequence[LLMMessageDTO] | None = None,
+        images: Sequence[ImageAttachmentDTO] | None = None,
+        tools: Sequence[ToolSpecDTO] | None = None,
+        tool_mode_override: ToolDispatchMode | None = None,
     ) -> LLMResponse[TModel]:
         """按角色层级发起一次统一异步模型生成调用。
 
@@ -180,15 +188,16 @@ class LLMGateway:
             2. 委托 `ModelRouter.resolve()` 解析目标 Profile 与规范化路由目标（遵循 `D-01`
                `None` 哨兵优先级回退：`显式入参 > 路由配置 > Profile 默认 > "low"/False`）；
             3. 通过 `ProviderRegistry.get_or_create()` 获取对应 `BaseLLMProvider` 实例；
-            4. 构造不可变 `LLMGenerateRequest[TModel]` 并用 `_wrap_stream_callback` 包装回调；
+            4. 构造不可变 `LLMGenerateRequest[TModel]`（透传可选 `messages`/`images`/`tools`）
+               并用 `_wrap_stream_callback` 包装回调；
             5. 异步执行 `provider.generate(...)` 并原样返回结果或向上透传任何异常。
 
-        为什么这么做（M3-R04 / D-01 / D-02）：
-            100% 兼容《03_接口设计说明书》§3.1 的位置与关键字调用，同时落实严格快速失败，
-            绝不在底层失败时静默切换后端或降级为 `"mock"`。
+        为什么这么做（M3-R04 / D-01 / D-02 / M4-P2）：
+            100% 兼容《03_接口设计说明书》§3.1 的位置与关键字调用，同时向后兼容扩展
+            单步多模态与工具调度载荷，落实严格快速失败，绝不静默切换后端或降级为 `"mock"`。
 
         返回：
-            包含正文、可选结构化模型与响应元数据的 `LLMResponse[TModel]`。
+            包含正文、可选结构化模型、工具调用列表与响应元数据的 `LLMResponse[TModel]`。
         """
         if self._closed:
             raise ProviderUnavailableError(
@@ -216,12 +225,90 @@ class LLMGateway:
             timeout_sec=timeout_sec,
             call_tag=call_tag,
             model_override=resolved_target.model_override,
+            messages=tuple(messages) if messages is not None else (),
+            images=tuple(images) if images is not None else (),
+            tools=tuple(tools) if tools is not None else (),
+            tool_mode_override=tool_mode_override,
         )
         safe_cb = self._wrap_stream_callback(
             on_stream_event,
             default_provider_id=profile.profile_id,
         )
         return await provider.generate(request, on_stream_event=safe_cb)
+
+    async def generate_step(
+        self,
+        role_tier: RoleTier,
+        messages: Sequence[LLMMessageDTO],
+        system_prompt: str,
+        *,
+        response_model: type[TModel] | None = None,
+        tools: Sequence[ToolSpecDTO] | None = None,
+        images: Sequence[ImageAttachmentDTO] | None = None,
+        conversation_id: str | None = None,
+        effort: EffortLevel | None = None,
+        enable_thinking: bool | None = None,
+        on_stream_event: StreamEventCallback | None = None,
+        allow_mcp_tools: bool = False,
+        timeout_sec: float | None = None,
+        call_tag: str | None = None,
+        profile_override: str | None = None,
+        tool_mode_override: ToolDispatchMode | None = None,
+    ) -> LLMResponse[TModel]:
+        """发起一次面向认知内核的单步多模态/工具调用生成请求。
+
+        做什么：
+            校验 `messages` 非空后，以传入的多轮消息历史为准（保留全部 `tool_call_id`
+            与附件 `image_id`），复用 `generate()` 的网关路由解析、流式回调 `0-based seq`
+            归一化与异常隔离及严格快速失败机制完成单步推演。
+
+        为什么这么做（M4-P2）：
+            为 M4 `CognitiveAgentKernel` 提供清晰语义化的单步循环入口，避免在门面层
+            重复编写路由与回调包装逻辑。
+
+        参数：
+            role_tier: 目标决策/执行角色层级。
+            messages: 非空多轮历史消息序列。
+            system_prompt: 本步系统提示词。
+            response_model: 可选终稿 Pydantic v2 强校验模型。
+            tools: 可选本步允许模型调用的工具规格列表。
+            images: 可选本步附带的额外图像附件列表。
+            conversation_id: 可选后端会话续聊标识。
+            effort: 可选推理思考强度覆写。
+            enable_thinking: 可选思考流开关覆写。
+            on_stream_event: 可选异步流式事件回调。
+            allow_mcp_tools: 是否允许后端透传外部 MCP 工具（默认 `False`）。
+            timeout_sec: 可选单步超时秒数。
+            call_tag: 可选调用语义标签。
+            profile_override: 可选临时覆盖的目标 `profile_id`。
+            tool_mode_override: 可选单步工具轨道覆盖（`auto`/`native_function_call`/`json_envelope`）。
+
+        返回：
+            标准化单步 `LLMResponse[TModel]`（工具步含 `stop_reason="TOOL_CALLS"` 与 `tool_calls`，
+            终稿步含 `stop_reason="END_TURN"` 与校验后的 `parsed_model`）。
+        """
+        message_tuple = tuple(messages)
+        if not message_tuple:
+            raise ValueError("LLMGateway.generate_step 的 messages 不能为空序列")
+
+        return await self.generate(
+            role_tier=role_tier,
+            prompt="",
+            system_prompt=system_prompt,
+            response_model=response_model,
+            conversation_id=conversation_id,
+            effort=effort,
+            enable_thinking=enable_thinking,
+            on_stream_event=on_stream_event,
+            allow_mcp_tools=allow_mcp_tools,
+            timeout_sec=timeout_sec,
+            call_tag=call_tag,
+            profile_override=profile_override,
+            messages=message_tuple,
+            images=images,
+            tools=tools,
+            tool_mode_override=tool_mode_override,
+        )
 
     def switch_tier_model(
         self,

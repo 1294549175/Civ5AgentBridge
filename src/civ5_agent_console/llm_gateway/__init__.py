@@ -83,6 +83,15 @@ from .registry import (
 from .router import (
     ModelRouter,
 )
+from .tool_envelope import (
+    ENVELOPE_ALLOWED_KEYS,
+    STEP_ACTION_CALL_TOOLS,
+    STEP_ACTION_FINAL_ANSWER,
+    build_envelope_instruction_block,
+    build_step_envelope_schema,
+    serialize_messages_for_envelope_prompt,
+    unpack_envelope_to_response_parts,
+)
 
 __all__: list[str] = [
     "ALL_ROLE_TIERS",
@@ -102,6 +111,7 @@ __all__: list[str] = [
     "ENV_DEFAULT_PROXY",
     "ENV_TIER_TARGETS",
     "ENV_WORKSPACE_ROOT",
+    "ENVELOPE_ALLOWED_KEYS",
     "LLMGateway",
     "LLMGenerateRequest",
     "LlmConfigError",
@@ -120,9 +130,13 @@ __all__: list[str] = [
     "ProviderUnavailableError",
     "QuotaProtectionViolationError",
     "REDACTED_PLACEHOLDER",
+    "STEP_ACTION_CALL_TOOLS",
+    "STEP_ACTION_FINAL_ANSWER",
     "StreamEventCallback",
     "StructuredOutputError",
     "TModel",
+    "build_envelope_instruction_block",
+    "build_step_envelope_schema",
     "compact_json_schema",
     "create_default_gateway",
     "create_default_registry",
@@ -133,4 +147,6 @@ __all__: list[str] = [
     "resolve_default_config_path",
     "resolve_default_workspace_root",
     "resolve_repo_root",
+    "serialize_messages_for_envelope_prompt",
+    "unpack_envelope_to_response_parts",
 ]

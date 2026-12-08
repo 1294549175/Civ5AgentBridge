@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Generic, Literal, TypeVar
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from .common import Civ5BaseDTO
 
@@ -60,6 +60,138 @@ PromptInjectionMode = Literal["SKILL_WORKSPACE", "RULE_WORKSPACE", "INLINE_PROMP
 
 ApiJsonMode = Literal["none", "json_object", "json_schema"]
 """OpenAI 兼容接口结构化 JSON 输出约束模式。"""
+
+LLMMessageRole = Literal["system", "user", "assistant", "tool"]
+"""单步多轮对话历史消息角色字面量。"""
+
+ToolDispatchMode = Literal["auto", "native_function_call", "json_envelope"]
+"""工具调度轨道模式：自动选择、原生 Function Call 或 JSON 信封回退。"""
+
+StopReasonEnum = Literal["END_TURN", "TOOL_CALLS", "MAX_TOKENS", "ERROR"]
+"""单步模型生成结束原因字面量。"""
+
+
+class ImageAttachmentDTO(Civ5LlmBaseDTO):
+    """单步多模态图像附件契约。
+
+    做什么：
+        描述传递给网关的单张图片标识、MIME 类型、本地文件路径或 Base64 载荷及说明文字，
+        并强制校验 `local_path` 与 `base64_data` 至少提供其一。
+
+    为什么这么做（M4-P2）：
+        统一 OpenAI 兼容 API（Base64 Data URL）与 `agy` CLI（隔离工作区附件物化）的
+        图像输入载体，避免各驱动各自约定松散字典结构。
+    """
+
+    image_id: str = Field(min_length=1)
+    mime_type: Literal["image/png", "image/jpeg", "image/webp"] = "image/png"
+    local_path: str | None = None
+    base64_data: str | None = None
+    caption: str = ""
+
+    @field_validator("image_id")
+    @classmethod
+    def _validate_image_id(cls, value: str) -> str:
+        """校验 `image_id` 去除首尾空白后非空，保证附件与历史引用可稳定关联。"""
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("ImageAttachmentDTO.image_id 不能为空或纯空白字符串")
+        return stripped
+
+    @model_validator(mode="after")
+    def _validate_image_source(self) -> ImageAttachmentDTO:
+        """校验 `local_path` 与 `base64_data` 至少提供一个非空图像来源。"""
+        has_local_path = isinstance(self.local_path, str) and bool(self.local_path.strip())
+        has_base64 = isinstance(self.base64_data, str) and bool(self.base64_data.strip())
+        if not (has_local_path or has_base64):
+            raise ValueError("ImageAttachmentDTO 必须至少提供非空的 local_path 或 base64_data")
+        return self
+
+
+class ToolSpecDTO(Civ5LlmBaseDTO):
+    """面向 LLM 网关的工具规格声明契约。
+
+    做什么：
+        定义单个工具的名称、说明及标准 JSON Schema 入参对象。
+
+    为什么这么做（M4-P2）：
+        由 M4 认知内核按角色白名单裁剪后传入 M3，使 M3 在零业务耦合前提下同时编译
+        原生 OpenAI `tools` 参数与 JSON 信封 Schema。
+    """
+
+    name: str = Field(min_length=1)
+    description: str = ""
+    parameters_json_schema: dict[str, Any] = Field(
+        default_factory=lambda: {"type": "object", "properties": {}}
+    )
+
+    @field_validator("name")
+    @classmethod
+    def _validate_tool_name(cls, value: str) -> str:
+        """校验工具名去除空白后非空且内部不含空白字符，防止双轨协议解析歧义。"""
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("ToolSpecDTO.name 不能为空或纯空白字符串")
+        if any(ch.isspace() for ch in stripped):
+            raise ValueError("ToolSpecDTO.name 不能包含空白字符")
+        return stripped
+
+
+class ToolCallDTO(Civ5LlmBaseDTO):
+    """跨原生 Function Call 与 JSON 信封统一的标准化工具调用输出契约。
+
+    做什么：
+        记录单次工具调用的唯一 `call_id`、目标 `tool_name`、已解析的 `arguments` 字典
+        以及原始 JSON 参数文本 `raw_arguments_json`。
+
+    为什么这么做（M4-P2）：
+        屏蔽底层双轨协议差异，让上层 `CognitiveAgentKernel` 用同一套逻辑执行工具与
+        回填 `tool_call_id` 配对历史。
+    """
+
+    call_id: str = Field(min_length=1)
+    tool_name: str = Field(min_length=1)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    raw_arguments_json: str = "{}"
+
+    @field_validator("call_id", "tool_name")
+    @classmethod
+    def _validate_non_blank_identifiers(cls, value: str) -> str:
+        """校验 `call_id` 与 `tool_name` 去除空白后非空。"""
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("ToolCallDTO 的标识字段不能为空或纯空白字符串")
+        return stripped
+
+
+class LLMMessageDTO(Civ5LlmBaseDTO):
+    """单步多轮对话历史消息契约。
+
+    做什么：
+        表示一条带可选多模态附件、工具调用列表或工具回执配对标识的对话消息，
+        并校验 `tool` 角色必带 `tool_call_id`、非 `assistant` 角色不得携带 `tool_calls`。
+
+    为什么这么做（M4-P2）：
+        使 M4 认知内核维护的滑动图像窗口与工具调用历史能无损透传至 OpenAI API 与
+        `agy` 信封序列化层，保留完整 `tool_call_id` 与 `image_id` 配对关系。
+    """
+
+    role: LLMMessageRole
+    content: str = ""
+    images: list[ImageAttachmentDTO] = Field(default_factory=list)
+    tool_calls: list[ToolCallDTO] = Field(default_factory=list)
+    tool_call_id: str | None = None
+    tool_name: str | None = None
+
+    @model_validator(mode="after")
+    def _validate_role_consistency(self) -> LLMMessageDTO:
+        """校验消息角色与 `tool_call_id` / `tool_calls` 字段的一致性。"""
+        if self.role == "tool":
+            if not isinstance(self.tool_call_id, str) or not self.tool_call_id.strip():
+                raise ValueError("LLMMessageDTO 当 role='tool' 时必须提供非空 tool_call_id")
+        if self.tool_calls and self.role != "assistant":
+            raise ValueError("LLMMessageDTO 仅允许 role='assistant' 携带 tool_calls")
+        return self
 
 
 class StreamEvent(Civ5LlmBaseDTO):
@@ -112,6 +244,8 @@ class ProviderCapabilities(Civ5LlmBaseDTO):
     supports_conversation_resume: bool
     supports_skill_workspace: bool
     supports_mcp_passthrough: bool
+    supports_vision: bool = False
+    supports_native_tools: bool = False
 
 
 class RouteTargetDTO(Civ5LlmBaseDTO):
@@ -150,6 +284,8 @@ class LLMResponseMeta(Civ5LlmBaseDTO):
     used_schema_fallback: bool = False
     injection_mode_used: PromptInjectionMode = "INLINE_PROMPT"
     usage: TokenUsageDTO = Field(default_factory=TokenUsageDTO)
+    tool_mode_used: Literal["none", "native_function_call", "json_envelope"] = "none"
+    image_count_sent: int = Field(default=0, ge=0)
 
 
 class LLMResponse(Civ5LlmBaseDTO, Generic[TModel]):
@@ -172,6 +308,8 @@ class LLMResponse(Civ5LlmBaseDTO, Generic[TModel]):
     backend_used: str = Field(min_length=1)
     latency_ms: int = Field(ge=0)
     meta: LLMResponseMeta
+    tool_calls: list[ToolCallDTO] = Field(default_factory=list)
+    stop_reason: StopReasonEnum = "END_TURN"
 
 
 class ProviderHealthDTO(Civ5LlmBaseDTO):
@@ -196,6 +334,9 @@ __all__: list[str] = [
     "ApiJsonMode",
     "Civ5LlmBaseDTO",
     "EffortLevel",
+    "ImageAttachmentDTO",
+    "LLMMessageDTO",
+    "LLMMessageRole",
     "LLMResponse",
     "LLMResponseMeta",
     "PromptInjectionMode",
@@ -203,7 +344,11 @@ __all__: list[str] = [
     "ProviderHealthDTO",
     "RoleTier",
     "RouteTargetDTO",
+    "StopReasonEnum",
     "StreamChunkType",
     "StreamEvent",
     "TokenUsageDTO",
+    "ToolCallDTO",
+    "ToolDispatchMode",
+    "ToolSpecDTO",
 ]
