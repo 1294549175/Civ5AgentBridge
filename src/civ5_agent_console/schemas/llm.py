@@ -286,6 +286,7 @@ class LLMResponseMeta(Civ5LlmBaseDTO):
     usage: TokenUsageDTO = Field(default_factory=TokenUsageDTO)
     tool_mode_used: Literal["none", "native_function_call", "json_envelope"] = "none"
     image_count_sent: int = Field(default=0, ge=0)
+    model_used: str = ""
 
 
 class LLMResponse(Civ5LlmBaseDTO, Generic[TModel]):

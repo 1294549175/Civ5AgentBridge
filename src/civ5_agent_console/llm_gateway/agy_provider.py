@@ -2,21 +2,24 @@
 
 模块职责：
     实现 `BaseLLMProvider` 的官方 Antigravity CLI（`agy`）异步子进程驱动 `AgyCliProvider`，包括：
-    1. 隔离工作区提示词注入：通过 `PromptWorkspaceBuilder` 在独立 `cwd` 下物化 `SKILL.md` /
-       `GEMINI.md` 或内联前缀，杜绝误读项目根目录规则与默认工具权限越界；
-    2. 异步 NDJSON 流式消费：并发读取 `stdout` 与 `stderr`（防止 Windows 管道缓冲区死锁），
-       解析 `init` / `step_update` / `result` 事件，忽略非 JSON 噪声行，始终累积 `thinking_log`
-       并按 `request.enable_thinking` 门控推送 `StreamEvent(chunk_type="THINKING")`；
-    3. 双保险结构化输出：首轮依赖提示词紧凑 Schema 与 `parse_and_validate_model` 提取校验，
-       失败且 `enable_schema_fallback=True` 时自动写临时 `schema_<uuid>.json` 并以
-       `conversation_id=None` + `--json-schema` 重试 1 次；
-    4. 子进程防孤儿治理与探活：超时/取消时在 `finally` 中 `terminate()` -> 等待 2.0s -> `kill()` +
-       `wait()`，并支持 `health_check()`（`--version`）与 `aclose()` 统一回收在途进程。
+    1. 按认知任务隔离的稳定工作区与步级附件物化：通过 `PromptWorkspaceBuilder` 在独立 `cwd`
+       下物化 `SKILL.md` / `GEMINI.md` 或内联前缀，并将单步图像附件落盘至步级子目录并在结束或
+       取消时精准清理；
+    2. 全量统一 `stdin` NDJSON 输入通道（零长度阈值）：固定采用
+       `--input-format stream-json --output-format stream-json --print=`，经子进程 `stdin`
+       写入单条 `event:"user"` NDJSON 并关闭发送 EOF，原始 `argv` 绝不含提示词正文；
+    3. 正交 M4 强制隔离门禁与并发共享合并探针：以「动态 CLI 指纹 + 隔离配置」为缓存键，
+       通过 `--help` 与实际 `--settings` 隔离配置 + 合成随机标记的轻量 NDJSON 往返探针实现
+       Fail-Closed 门禁，支持独立取消边界、独立探针超时、`aclose()` 回收与临时故障退避复验；
+    4. M4 增量续聊、工具配对消歧、JSON 信封双轨解码与 `--json-schema` 全量重编兜底：
+       等待探针、首轮调用与兜底重试共享单一总截止时间预算，兜底重试沿用首调协议并在增量
+       触发兜底时从裁剪后的完整本地历史全量重编提示词。
 
-依赖边界与关联红线（M3-R01 / M3-R02 / M3-R03 / M3-R04 / M3-R05 / M3-R06 / D-02）：
+依赖边界与关联红线（M3-R01 / M3-R02 / M3-R03 / M3-R04 / M3-R05 / M3-R06 / D-02 / M4-P2）：
     - 仅允许依赖 Python 标准库、`pydantic`、`civ5_agent_console.schemas.llm` 及同包
-      `.base`、`.config`、`.errors`、`.json_utils`、`.prompt_workspace`；
-    - 严禁导入 `openai`、`httpx`、`civ5_agent_console.mcp_server.*`、`tests.*`；
+      `.base`、`.config`、`.errors`、`.json_utils`、`.prompt_workspace`、`.tool_envelope`；
+    - 严禁导入 `openai`、`httpx`、`civ5_agent_console.mcp_server.*`、`civ5_agent_console.orchestrator.*`、
+      `tests.*`；
     - 严禁调用 `print()` 或直接访问 `sys.stdout`，代码字面量严禁出现自定义智能体参数；
     - 失败时严格快速抛出分层 `Civ5LlmError` 子类（脱敏），绝不静默降级至其他后端或 `"mock"`。
 """
@@ -24,31 +27,40 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
+import os
 import shutil
+import tempfile
 import time
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
 from civ5_agent_console.schemas.llm import (
     EffortLevel,
+    ImageAttachmentDTO,
+    LLMMessageDTO,
     LLMResponse,
     LLMResponseMeta,
     ProviderCapabilities,
     ProviderHealthDTO,
+    StopReasonEnum,
     StreamEvent,
     TokenUsageDTO,
+    ToolCallDTO,
+    ToolSpecDTO,
 )
 
 from .base import BaseLLMProvider, LLMGenerateRequest, StreamEventCallback, TModel
 from .config import AgyProfileConfig, LlmGatewayConfig, resolve_default_workspace_root
 from .errors import (
+    Civ5LlmError,
     LlmConfigError,
     ProviderAuthError,
     ProviderTimeoutError,
@@ -57,12 +69,36 @@ from .errors import (
     redact_secrets,
 )
 from .json_utils import compact_json_schema, parse_and_validate_model
-from .prompt_workspace import PreparedWorkspace, PromptWorkspaceBuilder
+from .prompt_workspace import PreparedWorkspace, PromptWorkspaceBuilder, StagedAttachments
+from .tool_envelope import (
+    build_envelope_instruction_block,
+    build_step_envelope_schema,
+    serialize_messages_for_envelope_prompt,
+    unpack_envelope_to_response_parts,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 _SUBPROCESS_TERMINATE_GRACE_SEC: float = 2.0
 """超时或取消回收子进程时，发送 `terminate()` 后的宽限等待秒数。"""
+
+_DEFAULT_PROBE_TIMEOUT_SEC: float = 20.0
+"""M4 合并能力/隔离探针的独立后台超时上限（秒）。"""
+
+_DEFAULT_PROBE_BACKOFF_BASE_SEC: float = 2.0
+"""探针遇到鉴权/限流/临时故障时的基础退避秒数。"""
+
+_DEFAULT_PROBE_BACKOFF_MAX_SEC: float = 30.0
+"""探针临时故障指数退避的最大等待秒数。"""
+
+_REQUIRED_HELP_FLAGS: tuple[str, ...] = (
+    "--input-format",
+    "--output-format",
+    "--print",
+    "--settings",
+    "--conversation",
+)
+"""M4 强制隔离门禁 `--help` 动态探测必须具备的 CLI 参数集合（严禁锁定版本号）。"""
 
 _AUTH_ERROR_MARKERS: tuple[str, ...] = (
     "unauthorized",
@@ -74,7 +110,34 @@ _AUTH_ERROR_MARKERS: tuple[str, ...] = (
     "401",
     "403",
 )
-"""用于从 CLI `stderr` 中识别鉴权/登录态失效的关键词集合（小写匹配）。"""
+"""用于从 CLI `stderr` / 输出中识别鉴权或登录态失效的关键词集合（小写匹配）。"""
+
+_TRANSIENT_ERROR_MARKERS: tuple[str, ...] = (
+    "429",
+    "rate limit",
+    "too many requests",
+    "quota exceeded",
+    "502",
+    "503",
+    "504",
+    "bad gateway",
+    "service unavailable",
+    "temporarily unavailable",
+    "overloaded",
+    "connection reset",
+    "connection refused",
+    "timed out",
+    "timeout",
+    "temporary failure",
+)
+"""用于识别限流、超时或临时服务故障的关键词集合（优先于协议失效归类，支持退避复验）。"""
+
+_EMPTY_PROMPT_MARKERS: tuple[str, ...] = (
+    "empty prompt",
+    "prompt is empty",
+    "prompt cannot be empty",
+)
+"""用于识别 CLI 未正确消费 `stdin` 提示词的协议失效标记。"""
 
 
 @dataclass(slots=True)
@@ -88,6 +151,19 @@ class _AgySubprocessResult:
     usage: TokenUsageDTO
     returncode: int
     stderr_text: str
+    model_used: str = ""
+    has_result_event: bool = False
+    isolation_effective: bool | None = None
+    saw_external_mcp_call: bool = False
+
+
+@dataclass(slots=True)
+class _ProbeBackoffEntry:
+    """合并探针临时故障的退避状态记录。"""
+
+    retry_after_monotonic: float
+    error: Civ5LlmError
+    consecutive_failures: int
 
 
 def _safe_nonneg_int(value: Any, default: int = 0) -> int:
@@ -102,16 +178,7 @@ def _safe_nonneg_int(value: Any, default: int = 0) -> int:
 
 
 def _parse_usage_dict(raw_usage: Any, fallback: TokenUsageDTO) -> TokenUsageDTO:
-    """从 NDJSON `usage` 字典提取标准化 `TokenUsageDTO`，兼容不同字段命名风格。
-
-    做什么：
-        兼容 `prompt_tokens`/`input_tokens`、`completion_tokens`/`output_tokens`、
-        `thinking_tokens`/`reasoning_tokens` 及 `total_tokens` 键名。
-
-    为什么这么做：
-        不同版本的 `agy` CLI 在 `step_update` 与 `result` 事件中可能使用略有差异的
-        token 计数字段，统一规约可保证上层遥测稳定非负。
-    """
+    """从 NDJSON `usage` 字典提取标准化 `TokenUsageDTO`，兼容不同字段命名风格。"""
     if not isinstance(raw_usage, Mapping):
         return fallback
 
@@ -171,19 +238,72 @@ def _serialize_pydantic_errors(exc: ValidationError) -> list[dict[str, Any]]:
     return serialized
 
 
+def _build_stdin_ndjson_payload(prompt_text: str) -> bytes:
+    """将完整提示词封装为单条 UTF-8 NDJSON `event:"user"` 消息字节流。
+
+    做什么：
+        生成恰好一行合法 JSON：`{"event":"user","message":{"role":"user","content":[{"type":"text","text":"..."}]}}\n`。
+
+    为什么这么做（M4-P2 阶段 3）：
+        所有 `agy` 生成请求（无论短提示还是超长历史）统一经 `stdin` NDJSON 传输，彻底消除
+        Windows 命令行长度上限（`WinError 206`）与双轨分叉风险。
+    """
+    envelope = {
+        "event": "user",
+        "message": {
+            "role": "user",
+            "content": [{"type": "text", "text": prompt_text}],
+        },
+    }
+    return (json.dumps(envelope, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def _extract_model_name(obj: Mapping[str, Any]) -> str:
+    """从 NDJSON 事件载荷中提取 CLI 实际回报的模型名称（无法确认时返回空串）。"""
+    for key in ("model_used", "model", "model_name"):
+        val = obj.get(key)
+        if isinstance(val, str):
+            stripped = val.strip()
+            if stripped and stripped.lower() != "default":
+                return stripped
+    return ""
+
+
+def _extract_isolation_flag(obj: Mapping[str, Any]) -> bool | None:
+    """从 NDJSON 事件中提取可选的隔离策略生效诊断标记（用于探针验真）。"""
+    for key in ("isolation_effective", "settings_applied"):
+        if key in obj and isinstance(obj[key], bool):
+            return obj[key]
+    return None
+
+
+def _collect_all_images(
+    messages: Sequence[LLMMessageDTO],
+    extra_images: Sequence[ImageAttachmentDTO],
+) -> list[ImageAttachmentDTO]:
+    """按出现顺序收集消息历史与顶层附加图像中的全部去重 `ImageAttachmentDTO`。"""
+    collected: list[ImageAttachmentDTO] = []
+    seen_ids: set[str] = set()
+    for msg in messages:
+        for att in msg.images:
+            if att.image_id not in seen_ids:
+                seen_ids.add(att.image_id)
+                collected.append(att)
+    for att in extra_images:
+        if att.image_id not in seen_ids:
+            seen_ids.add(att.image_id)
+            collected.append(att)
+    return collected
+
+
 class AgyCliProvider(BaseLLMProvider):
     """Antigravity CLI（`agy`）异步子进程驱动。
 
     做什么：
-        在 `PromptWorkspaceBuilder` 准备的隔离目录 `cwd` 中启动 `agy` 子进程，
-        以 `--output-format stream-json` 实时消费 NDJSON 流并按需触发双保险 `--json-schema`
-        结构化兜底，同时在超时/取消与 `aclose()` 时可靠回收在途子进程。
-
-    为什么这么做（M3-R01 / M3-R03 / M3-R05 / M3-R06 / D-02）：
-        1. 直接平级继承 `BaseLLMProvider`，零 `openai`/`httpx` 依赖；
-        2. 隔离 `cwd` 与默认禁用 `--dangerously-skip-permissions` 防止模型越权触发工具；
-        3. 提供 `command_prefix` 测试注入参数，使 Windows 测试可直连伪 Python CLI 并精确
-           验真子进程 PID 回收，避免 `.cmd` 包装残留。
+        在 `PromptWorkspaceBuilder` 准备的按任务隔离目录 `cwd` 中启动 `agy` 子进程，
+        统一通过 `--input-format stream-json --output-format stream-json --print=` 与 `stdin`
+        NDJSON 通道收发消息，对 M4 请求或显式 `force_disable_mcp=True` 强制执行「CLI 指纹 +
+        隔离配置」并发共享合并探针门禁，并支持增量续聊、工具信封解码与 `--json-schema` 兜底。
     """
 
     def __init__(
@@ -193,6 +313,8 @@ class AgyCliProvider(BaseLLMProvider):
         *,
         workspace_builder: PromptWorkspaceBuilder | None = None,
         command_prefix: Sequence[str] | None = None,
+        probe_timeout_sec: float = _DEFAULT_PROBE_TIMEOUT_SEC,
+        probe_backoff_base_sec: float = _DEFAULT_PROBE_BACKOFF_BASE_SEC,
     ) -> None:
         """初始化 `AgyCliProvider` 实例。
 
@@ -202,6 +324,8 @@ class AgyCliProvider(BaseLLMProvider):
             workspace_builder: 可选显式注入的隔离工作区构建器。
             command_prefix: 可选命令前缀（如 `[sys.executable, "fake_agy_cli.py"]`），
                 仅用于测试直连伪 CLI；生产默认 `None` 时自动解析 `agy` 可执行文件。
+            probe_timeout_sec: M4 合并探针独立后台超时上限（秒）。
+            probe_backoff_base_sec: M4 合并探针临时故障基础退避时间（秒）。
         """
         if not isinstance(profile, AgyProfileConfig):
             raise LlmConfigError(
@@ -228,7 +352,12 @@ class AgyCliProvider(BaseLLMProvider):
         else:
             self._command_prefix = None
 
+        self._probe_timeout_sec: float = max(0.2, float(probe_timeout_sec))
+        self._probe_backoff_base_sec: float = max(0.01, float(probe_backoff_base_sec))
         self._active_procs: set[asyncio.subprocess.Process] = set()
+        self._verified_probe_keys: set[tuple[str, str]] = set()
+        self._probe_backoff: dict[tuple[str, str], _ProbeBackoffEntry] = {}
+        self._inflight_probes: dict[tuple[str, str], asyncio.Task[None]] = {}
 
     @property
     def profile_id(self) -> str:
@@ -237,7 +366,7 @@ class AgyCliProvider(BaseLLMProvider):
 
     @property
     def capabilities(self) -> ProviderCapabilities:
-        """返回 AGY CLI 驱动的静态能力声明。"""
+        """返回 AGY CLI 驱动的静态能力声明（支持隔离视觉看图，工具走 JSON 信封轨道）。"""
         return ProviderCapabilities(
             provider_type="agy",
             supports_streaming=True,
@@ -245,6 +374,8 @@ class AgyCliProvider(BaseLLMProvider):
             supports_conversation_resume=True,
             supports_skill_workspace=True,
             supports_mcp_passthrough=True,
+            supports_vision=True,
+            supports_native_tools=False,
         )
 
     def _resolve_command_prefix(self) -> tuple[str, ...]:
@@ -277,13 +408,128 @@ class AgyCliProvider(BaseLLMProvider):
             )
         return (found,)
 
-    def _compose_prompt(
+    def _compute_cli_fingerprint(self, cmd_prefix: Sequence[str]) -> str:
+        """动态计算当前 CLI 可执行目标的指纹（严禁锁定 `agy` 版本号）。
+
+        做什么：
+            综合命令前缀、目标可执行文件/脚本的规范路径与 `stat`（文件大小、修改时间戳），
+            以及可选环境变量盐值生成稳定 SHA-256 指纹；当 CLI 二进制或脚本更新时自动变化。
+        """
+        parts: list[str] = []
+        for token in cmd_prefix:
+            candidate = Path(token)
+            if candidate.is_file():
+                try:
+                    resolved = candidate.resolve()
+                    st = resolved.stat()
+                    parts.append(f"{resolved}|{st.st_size}|{st.st_mtime_ns}")
+                    continue
+                except OSError:
+                    pass
+            parts.append(token)
+        salt = os.environ.get("CIV5_AGY_CLI_FINGERPRINT_SALT", "").strip()
+        if salt:
+            parts.append(f"salt={salt}")
+        return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:24]
+
+    def _ensure_isolation_settings_file(self, *, has_attachments: bool) -> tuple[Path, str]:
+        """构建 M4 强制隔离 `--settings` JSON 并原子落盘至工作区根目录下的专用隔离配置目录。
+
+        做什么：
+            生成符合官方 `agy --settings` 校验规范的 `permissions` 最小权限策略（禁用外部
+            MCP 工具 `call_mcp_tool` / `list_resources` / `read_resource` / `mcp__*` 及命令执行、
+            文件写入、浏览器与网络工具；纯文本模式同步禁用文件读取，带图模式仅放行工作区
+            `attachments/**` 读取），计算规范化配置哈希并写入
+            `<workspace_root>/_isolation_settings/settings_<hash>.json`（不污染任务 `cwd`）。
+
+        返回：
+            `(settings_file_path, isolation_config_hash)` 二元组。
+        """
+        deny_rules: list[str] = [
+            "call_mcp_tool",
+            "list_resources",
+            "read_resource",
+            "run_command",
+            "write_to_file",
+            "replace_file_content",
+            "multi_replace_file_content",
+            "sed_file",
+            "notebook_edit",
+            "notebook_execution",
+            "read_url_content",
+            "search_web",
+            "browser_subagent",
+            "open_browser_url",
+            "invoke_subagent",
+            "run_workflow",
+            "schedule",
+            "mcp__*",
+        ]
+        if not has_attachments:
+            deny_rules.extend(["view_file", "list_dir", "find_by_name", "grep_search"])
+
+        settings_payload: dict[str, Any] = {
+            "permissions": {
+                "allow": ["view_file(attachments/**)"] if has_attachments else [],
+                "deny": deny_rules,
+            },
+        }
+        canonical_json = json.dumps(
+            settings_payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        config_hash = hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()[:24]
+
+        settings_dir = self._workspace_builder.workspace_root / "_isolation_settings"
+        settings_dir.mkdir(parents=True, exist_ok=True)
+        target_path = settings_dir / f"settings_{config_hash}.json"
+
+        if not target_path.is_file() or target_path.read_text(encoding="utf-8") != canonical_json:
+            tmp_path: Path | None = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="wb",
+                    dir=settings_dir,
+                    prefix=f".{target_path.name}.",
+                    suffix=".tmp",
+                    delete=False,
+                ) as tmp_file:
+                    tmp_path = Path(tmp_file.name)
+                    tmp_file.write(canonical_json.encode("utf-8"))
+                    tmp_file.flush()
+                    os.fsync(tmp_file.fileno())
+                os.replace(tmp_path, target_path)
+                tmp_path = None
+            finally:
+                if tmp_path is not None and tmp_path.exists():
+                    try:
+                        tmp_path.unlink()
+                    except OSError:
+                        pass
+
+        return target_path, config_hash
+
+    def _remaining_timeout(self, deadline: float, total_timeout_sec: float) -> float:
+        """计算本次请求单一总截止时间的剩余秒数；预算耗尽时立即抛出 `ProviderTimeoutError`。"""
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.0:
+            raise ProviderTimeoutError(
+                f"agy CLI 调用总超时预算 {total_timeout_sec}s 已耗尽（profile_id={self.profile_id}）",
+                provider_id=self.profile_id,
+                retryable=True,
+                details={"timeout_sec": total_timeout_sec},
+            )
+        return remaining
+
+    def _compose_legacy_prompt(
         self,
         ws: PreparedWorkspace,
         user_prompt: str,
         response_model: type[BaseModel] | None,
     ) -> str:
-        """组合隔离工作区前缀、用户输入与可选的紧凑 JSON Schema 约束说明。"""
+        """组合旧单轮 `generate()` 隔离工作区前缀、用户输入与可选的紧凑 JSON Schema 说明。"""
         base_prompt = f"{ws.prompt_prefix}{user_prompt}" if ws.prompt_prefix else user_prompt
         if response_model is None:
             return base_prompt
@@ -295,24 +541,207 @@ class AgyCliProvider(BaseLLMProvider):
             f"且必须严格符合以下 JSON Schema：\n{compact_schema}"
         )
 
+    def _build_protocol_suffix(
+        self,
+        *,
+        use_envelope: bool,
+        tools: Sequence[ToolSpecDTO],
+        response_model: type[BaseModel] | None,
+    ) -> str:
+        """按本次请求实际选定的输出协议生成尾部契约说明块。"""
+        if use_envelope:
+            return build_envelope_instruction_block(tools, response_model)
+        if response_model is not None:
+            compact_schema = compact_json_schema(response_model)
+            return (
+                "[结构化输出契约] 请仅输出一个合法的 JSON 对象（不要附加额外解释或前后缀文本），"
+                f"且必须严格符合以下 JSON Schema：\n{compact_schema}"
+            )
+        return ""
+
+    def _format_extra_images_block(
+        self,
+        messages: Sequence[LLMMessageDTO],
+        extra_images: Sequence[ImageAttachmentDTO],
+        image_ref_map: Mapping[str, str],
+    ) -> str:
+        """为未内嵌于消息中、通过顶层 `request.images` 传入的图像附件生成引用清单块。"""
+        embedded_ids = {att.image_id for msg in messages for att in msg.images}
+        standalone = [att for att in extra_images if att.image_id not in embedded_ids]
+        if not standalone:
+            return ""
+        lines = ["[附加图像清单]"]
+        for att in standalone:
+            ref = image_ref_map.get(att.image_id, "[unmapped]")
+            caption_part = f" caption={att.caption}" if att.caption else ""
+            lines.append(f"  - image_id={att.image_id} ref={ref}{caption_part}")
+        return "\n".join(lines)
+
+    def _compose_full_m4_prompt(
+        self,
+        *,
+        ws: PreparedWorkspace,
+        messages: Sequence[LLMMessageDTO],
+        extra_images: Sequence[ImageAttachmentDTO],
+        image_ref_map: Mapping[str, str],
+        use_envelope: bool,
+        tools: Sequence[ToolSpecDTO],
+        response_model: type[BaseModel] | None,
+    ) -> str:
+        """从裁剪后的完整本地 `messages` 编译全量提示词（用于首轮、重建与兜底重编）。"""
+        sections: list[str] = []
+        if ws.prompt_prefix:
+            sections.append(ws.prompt_prefix.rstrip())
+
+        history_text = serialize_messages_for_envelope_prompt(messages, image_ref_map)
+        if history_text:
+            sections.append(history_text)
+
+        extra_img_block = self._format_extra_images_block(messages, extra_images, image_ref_map)
+        if extra_img_block:
+            sections.append(extra_img_block)
+
+        protocol_suffix = self._build_protocol_suffix(
+            use_envelope=use_envelope,
+            tools=tools,
+            response_model=response_model,
+        )
+        if protocol_suffix:
+            sections.append(protocol_suffix)
+
+        return "\n\n".join(sections)
+
+    def _build_tool_pairing_disambiguation_block(
+        self,
+        messages: Sequence[LLMMessageDTO],
+        confirmed_count: int,
+        image_ref_map: Mapping[str, str],
+    ) -> str:
+        """为增量续聊生成显式工具调用与回执配对消歧块。
+
+        做什么：
+            当增量切片包含 `role=="tool"` 回执时，定位对应批次的 `assistant.tool_calls`
+            （含位于 `messages[:confirmed_count]` 末尾或增量段内的 `assistant` 调用），
+            按顺序序号逐项列出 `call_id`、`tool_name`、紧凑 `arguments` 摘要及对应回执/图片 ID。
+
+        为什么这么做（M4-P2 阶段 3）：
+            防止模型在信封中省略 `call_id` 或同批多次调用同一工具（如两次 `inspect_map_view`）
+            时，增量续聊缺少足够上下文而产生回执归属歧义。
+        """
+        delta_messages = messages[confirmed_count:]
+        tool_msgs = [m for m in delta_messages if m.role == "tool"]
+        if not tool_msgs:
+            return ""
+
+        # 查找本批工具回执对应的最近一条携带 tool_calls 的 assistant 消息
+        assistant_calls: list[ToolCallDTO] = []
+        for msg in reversed(messages):
+            if msg.role == "assistant" and msg.tool_calls:
+                assistant_calls = list(msg.tool_calls)
+                break
+
+        tool_result_by_id: dict[str, LLMMessageDTO] = {
+            m.tool_call_id: m for m in tool_msgs if m.tool_call_id
+        }
+
+        lines: list[str] = ["[本批工具调用与回执配对信息]"]
+        matched_ids: set[str] = set()
+        for idx, tc in enumerate(assistant_calls, start=1):
+            compact_args = json.dumps(tc.arguments, ensure_ascii=False, separators=(",", ":"))
+            result_msg = tool_result_by_id.get(tc.call_id)
+            if result_msg is not None:
+                matched_ids.add(tc.call_id)
+                img_refs = [
+                    f"{att.image_id}({image_ref_map.get(att.image_id, '[folded]')})"
+                    for att in result_msg.images
+                ]
+                img_note = f" | images={', '.join(img_refs)}" if img_refs else ""
+                summary_preview = result_msg.content.strip().replace("\n", " ")[:160]
+                lines.append(
+                    f"  #{idx} call_id={tc.call_id} tool_name={tc.tool_name} "
+                    f"arguments={compact_args} -> receipt={summary_preview!r}{img_note}"
+                )
+            else:
+                lines.append(
+                    f"  #{idx} call_id={tc.call_id} tool_name={tc.tool_name} "
+                    f"arguments={compact_args} -> receipt=[pending]"
+                )
+
+        # 补充未匹配到 assistant_calls 的独立 tool 回执
+        extra_idx = len(assistant_calls)
+        for m in tool_msgs:
+            if m.tool_call_id and m.tool_call_id in matched_ids:
+                continue
+            extra_idx += 1
+            summary_preview = m.content.strip().replace("\n", " ")[:160]
+            lines.append(
+                f"  #{extra_idx} call_id={m.tool_call_id} tool_name={m.tool_name or 'unknown'} "
+                f"-> receipt={summary_preview!r}"
+            )
+
+        return "\n".join(lines)
+
+    def _compose_incremental_m4_prompt(
+        self,
+        *,
+        messages: Sequence[LLMMessageDTO],
+        confirmed_count: int,
+        extra_images: Sequence[ImageAttachmentDTO],
+        image_ref_map: Mapping[str, str],
+        use_envelope: bool,
+        tools: Sequence[ToolSpecDTO],
+        response_model: type[BaseModel] | None,
+    ) -> str:
+        """基于已确认消息游标编译增量续聊提示词，并显式携带工具配对消歧信息。"""
+        delta_messages = messages[confirmed_count:]
+        sections: list[str] = ["[增量续聊输入]"]
+
+        pairing_block = self._build_tool_pairing_disambiguation_block(
+            messages,
+            confirmed_count,
+            image_ref_map,
+        )
+        if pairing_block:
+            sections.append(pairing_block)
+
+        delta_text = serialize_messages_for_envelope_prompt(delta_messages, image_ref_map)
+        if delta_text:
+            sections.append(delta_text)
+
+        extra_img_block = self._format_extra_images_block(delta_messages, extra_images, image_ref_map)
+        if extra_img_block:
+            sections.append(extra_img_block)
+
+        protocol_suffix = self._build_protocol_suffix(
+            use_envelope=use_envelope,
+            tools=tools,
+            response_model=response_model,
+        )
+        if protocol_suffix:
+            sections.append(protocol_suffix)
+
+        return "\n\n".join(sections)
+
     def _build_argv(
         self,
         cmd_prefix: Sequence[str],
-        composed_prompt: str,
         *,
         effort: EffortLevel,
         model: str | None,
         conversation_id: str | None,
         allow_mcp_tools: bool,
+        settings_file: Path | None,
         schema_file: Path | None,
+        add_dirs: Sequence[Path] = (),
     ) -> list[str]:
-        """组装安全的 `agy` 子进程参数列表（按 M3-R01/M3-R05 严格门控权限与参数）。"""
+        """组装全量统一 `stdin` NDJSON 的安全 `agy` 子进程参数列表（原始 `argv` 不含提示词）。"""
         argv: list[str] = [
             *cmd_prefix,
-            "-p",
-            composed_prompt,
+            "--input-format",
+            "stream-json",
             "--output-format",
             "stream-json",
+            "--print=",
             "--effort",
             effort,
             "--disable-slash-commands",
@@ -328,6 +757,12 @@ class AgyCliProvider(BaseLLMProvider):
             if normalized_conv:
                 argv.extend(["--conversation", normalized_conv])
 
+        if settings_file is not None:
+            argv.extend(["--settings", str(settings_file)])
+
+        for extra_dir in add_dirs:
+            argv.extend(["--add-dir", str(extra_dir)])
+
         if allow_mcp_tools:
             argv.append("--dangerously-skip-permissions")
 
@@ -337,11 +772,7 @@ class AgyCliProvider(BaseLLMProvider):
         return argv
 
     async def _terminate_process(self, proc: asyncio.subprocess.Process) -> None:
-        """可靠回收仍在运行的异步子进程：先 `terminate()` 宽限 2.0s，仍存活则 `kill()` + `wait()`。
-
-        为什么这么做（M3-R06）：
-            防止超时、任务取消或 `aclose()` 时在 Windows/POSIX 留下孤儿进程或占用隔离工作区文件句柄。
-        """
+        """可靠回收仍在运行的异步子进程：先 `terminate()` 宽限 2.0s，仍存活则 `kill()` + `wait()`。"""
         if proc.returncode is not None:
             return
 
@@ -366,6 +797,30 @@ class AgyCliProvider(BaseLLMProvider):
             except OSError:
                 pass
             await proc.wait()
+
+    async def _write_and_close_stdin(
+        self,
+        stdin_stream: asyncio.StreamWriter,
+        payload: bytes,
+    ) -> None:
+        """向子进程 `stdin` 写入单条 NDJSON 载荷、排空缓冲并关闭发送 EOF。
+
+        做什么：
+            写入完整字节流后 `drain()` 并关闭流；若子进程提前退出引发 `BrokenPipeError`
+            或 `ConnectionResetError`，安全收敛不抛出噪声异常，交由进程退出码与 `stderr` 统一判责。
+        """
+        try:
+            stdin_stream.write(payload)
+            await stdin_stream.drain()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            try:
+                if not stdin_stream.is_closing():
+                    stdin_stream.close()
+                await stdin_stream.wait_closed()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
 
     async def _safe_emit(
         self,
@@ -411,7 +866,7 @@ class AgyCliProvider(BaseLLMProvider):
         result: _AgySubprocessResult,
         response_model: type[TModel],
     ) -> tuple[TModel, dict[str, Any]]:
-        """优先校验 `structured_output`，否则回落对文本执行 `parse_and_validate_model`。"""
+        """非信封模式下优先校验 `structured_output`，否则回落对文本执行 `parse_and_validate_model`。"""
         if result.structured_output is not None:
             try:
                 parsed = response_model.model_validate(result.structured_output)
@@ -433,37 +888,77 @@ class AgyCliProvider(BaseLLMProvider):
             provider_id=self.profile_id,
         )
 
+    def _decode_step_result(
+        self,
+        result: _AgySubprocessResult,
+        *,
+        use_envelope: bool,
+        tools: Sequence[ToolSpecDTO],
+        response_model: type[TModel] | None,
+    ) -> tuple[StopReasonEnum, list[ToolCallDTO], TModel | None, dict[str, Any] | None]:
+        """按本次请求实际选定的输出协议统一解码子进程文本或 `structured_output`。
+
+        做什么：
+            - 当 `use_envelope=True` 时，无论结果来自文本还是 CLI 返回的 `structured_output`，
+              统一交由 `unpack_envelope_to_response_parts` 解析与强校验；
+            - 当 `use_envelope=False` 时，按既有终稿 `response_model` 路径解析。
+        """
+        if use_envelope:
+            raw_payload = (
+                json.dumps(result.structured_output, ensure_ascii=False)
+                if result.structured_output is not None
+                else result.text
+            )
+            return unpack_envelope_to_response_parts(
+                raw_payload,
+                tools,
+                response_model,
+                provider_id=self.profile_id,
+            )
+
+        if response_model is not None:
+            parsed_model, structured_data = self._validate_structured_result(result, response_model)
+            return "END_TURN", [], parsed_model, structured_data
+
+        return "END_TURN", [], None, None
+
     async def _invoke_once(
         self,
         *,
         cmd_prefix: Sequence[str],
-        ws: PreparedWorkspace,
-        request: LLMGenerateRequest[Any],
+        cwd: Path,
+        role_tier: Any,
+        enable_thinking: bool,
         composed_prompt: str,
         effort: EffortLevel,
         model: str | None,
         conversation_id: str | None,
         allow_mcp_tools: bool,
+        settings_file: Path | None,
         timeout_sec: float,
         schema_file: Path | None,
         on_stream_event: StreamEventCallback | None,
         seq_counter: list[int],
+        add_dirs: Sequence[Path] = (),
     ) -> _AgySubprocessResult:
-        """执行单轮 `agy` 异步子进程调用，并发消费 `stdout`/`stderr` 并确保 `finally` 防孤儿回收。"""
+        """执行单轮 `agy` 异步子进程调用：统一经 `stdin` 写入单条 NDJSON 并并发消费流。"""
         argv = self._build_argv(
             cmd_prefix,
-            composed_prompt,
             effort=effort,
             model=model,
             conversation_id=conversation_id,
             allow_mcp_tools=allow_mcp_tools,
+            settings_file=settings_file,
             schema_file=schema_file,
+            add_dirs=add_dirs,
         )
+        stdin_payload = _build_stdin_ndjson_payload(composed_prompt)
 
         try:
             proc = await asyncio.create_subprocess_exec(
                 *argv,
-                cwd=str(ws.cwd),
+                cwd=str(cwd),
+                stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
@@ -478,18 +973,25 @@ class AgyCliProvider(BaseLLMProvider):
             ) from exc
 
         self._active_procs.add(proc)
+        assert proc.stdin is not None
         assert proc.stdout is not None
         assert proc.stderr is not None
 
-        # 并发消费 stderr，避免 stdout/stderr 同时大量输出时在 Windows 触发管道写满死锁
+        stdin_task: asyncio.Task[None] = asyncio.create_task(
+            self._write_and_close_stdin(proc.stdin, stdin_payload)
+        )
         stderr_task: asyncio.Task[bytes] = asyncio.create_task(proc.stderr.read())
 
         conv_id: str | None = conversation_id
+        model_used: str = ""
         text_parts: list[str] = []
         thinking_parts: list[str] = []
         final_response_text: str = ""
         structured_output: dict[str, Any] | None = None
         usage = TokenUsageDTO()
+        has_result_event = False
+        isolation_effective: bool | None = None
+        saw_external_mcp_call = False
 
         try:
             async with asyncio.timeout(timeout_sec):
@@ -512,14 +1014,40 @@ class AgyCliProvider(BaseLLMProvider):
 
                     etype = evt.get("event")
 
+                    iso_flag = _extract_isolation_flag(evt)
+                    if iso_flag is not None:
+                        isolation_effective = iso_flag
+
                     if etype == "init":
-                        raw_conv = evt.get("conversation_id")
+                        init_obj = evt.get("init")
+                        init_map = init_obj if isinstance(init_obj, Mapping) else evt
+                        raw_conv = evt.get("conversation_id") or init_map.get("conversation_id")
                         if isinstance(raw_conv, str) and raw_conv.strip():
                             conv_id = raw_conv.strip()
+                        evt_model = _extract_model_name(evt) or _extract_model_name(init_map)
+                        if evt_model:
+                            model_used = evt_model
+                        init_iso = _extract_isolation_flag(init_map)
+                        if init_iso is not None:
+                            isolation_effective = init_iso
+
+                    elif etype in ("tool_use", "mcp_tool_call"):
+                        saw_external_mcp_call = True
 
                     elif etype == "step_update":
                         step_obj = evt.get("step_update")
                         su = step_obj if isinstance(step_obj, Mapping) else evt
+
+                        su_model = _extract_model_name(su)
+                        if su_model:
+                            model_used = su_model
+
+                        su_iso = _extract_isolation_flag(su)
+                        if su_iso is not None:
+                            isolation_effective = su_iso
+
+                        if su.get("mcp_tool_called") is True:
+                            saw_external_mcp_call = True
 
                         thinking_chunk = (
                             su.get("thinking_delta")
@@ -528,12 +1056,12 @@ class AgyCliProvider(BaseLLMProvider):
                         )
                         if isinstance(thinking_chunk, str) and thinking_chunk:
                             thinking_parts.append(thinking_chunk)
-                            if request.enable_thinking:
+                            if enable_thinking:
                                 seq_counter[0] += 1
                                 await self._safe_emit(
                                     on_stream_event,
                                     StreamEvent(
-                                        role_tier=request.role_tier,
+                                        role_tier=role_tier,
                                         chunk_type="THINKING",
                                         content=thinking_chunk,
                                         provider_id=self.profile_id,
@@ -548,7 +1076,7 @@ class AgyCliProvider(BaseLLMProvider):
                             await self._safe_emit(
                                 on_stream_event,
                                 StreamEvent(
-                                    role_tier=request.role_tier,
+                                    role_tier=role_tier,
                                     chunk_type="TEXT",
                                     content=text_chunk,
                                     provider_id=self.profile_id,
@@ -560,12 +1088,24 @@ class AgyCliProvider(BaseLLMProvider):
                             usage = _parse_usage_dict(su.get("usage"), usage)
 
                     elif etype == "result":
+                        has_result_event = True
                         res_obj = evt.get("result")
                         res = res_obj if isinstance(res_obj, Mapping) else evt
 
                         raw_conv = res.get("conversation_id")
                         if isinstance(raw_conv, str) and raw_conv.strip():
                             conv_id = raw_conv.strip()
+
+                        res_model = _extract_model_name(res) or _extract_model_name(evt)
+                        if res_model:
+                            model_used = res_model
+
+                        res_iso = _extract_isolation_flag(res)
+                        if res_iso is not None:
+                            isolation_effective = res_iso
+
+                        if res.get("mcp_tool_called") is True:
+                            saw_external_mcp_call = True
 
                         raw_response = res.get("response")
                         if isinstance(raw_response, str):
@@ -582,26 +1122,33 @@ class AgyCliProvider(BaseLLMProvider):
                         if "usage" in res:
                             usage = _parse_usage_dict(res.get("usage"), usage)
 
+                await stdin_task
                 returncode = await proc.wait()
                 stderr_bytes = await stderr_task
         except TimeoutError as exc:
             raise ProviderTimeoutError(
-                f"agy CLI 调用超过超时上限 {timeout_sec}s（profile_id={self.profile_id}）",
+                f"agy CLI 调用超过超时上限 {timeout_sec:.3f}s（profile_id={self.profile_id}）",
                 provider_id=self.profile_id,
                 retryable=True,
                 details={"timeout_sec": timeout_sec},
             ) from exc
         finally:
+            if not stdin_task.done():
+                stdin_task.cancel()
             try:
                 await self._terminate_process(proc)
             finally:
                 self._active_procs.discard(proc)
+                try:
+                    await stdin_task
+                except (asyncio.CancelledError, Exception):
+                    pass
                 if not stderr_task.done():
                     stderr_task.cancel()
-                    try:
-                        await stderr_task
-                    except (asyncio.CancelledError, Exception):
-                        pass
+                try:
+                    await stderr_task
+                except (asyncio.CancelledError, Exception):
+                    pass
                 if schema_file is not None:
                     schema_file.unlink(missing_ok=True)
 
@@ -616,7 +1163,316 @@ class AgyCliProvider(BaseLLMProvider):
             usage=usage,
             returncode=returncode,
             stderr_text=stderr_text,
+            model_used=model_used,
+            has_result_event=has_result_event,
+            isolation_effective=isolation_effective,
+            saw_external_mcp_call=saw_external_mcp_call,
         )
+
+    def _record_probe_backoff(
+        self,
+        probe_key: tuple[str, str],
+        error: Civ5LlmError,
+    ) -> None:
+        """记录探针鉴权/限流/临时故障的指数退避窗口，防止高频打爆后端并支持到期复验。"""
+        prev = self._probe_backoff.get(probe_key)
+        failures = (prev.consecutive_failures + 1) if prev is not None else 1
+        delay = min(
+            self._probe_backoff_base_sec * (2 ** (failures - 1)),
+            _DEFAULT_PROBE_BACKOFF_MAX_SEC,
+        )
+        self._probe_backoff[probe_key] = _ProbeBackoffEntry(
+            retry_after_monotonic=time.monotonic() + delay,
+            error=error,
+            consecutive_failures=failures,
+        )
+
+    async def _probe_cli_help_flags(
+        self,
+        cmd_prefix: Sequence[str],
+        *,
+        deadline: float,
+    ) -> None:
+        """通过 `agy --help` 动态探测必需参数集合，绝不硬编码版本号。"""
+        remaining = self._remaining_timeout(deadline, self._probe_timeout_sec)
+        proc: asyncio.subprocess.Process | None = None
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd_prefix,
+                "--help",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            self._active_procs.add(proc)
+            async with asyncio.timeout(remaining):
+                stdout_bytes, stderr_bytes = await proc.communicate()
+        except TimeoutError as exc:
+            raise ProviderTimeoutError(
+                f"agy --help 特性探测超时（profile_id={self.profile_id}）",
+                provider_id=self.profile_id,
+                retryable=True,
+                details={"probe_stage": "help"},
+            ) from exc
+        except OSError as exc:
+            raise ProviderUnavailableError(
+                f"执行 agy --help 特性探测失败: {exc}",
+                provider_id=self.profile_id,
+                retryable=True,
+                details={"probe_stage": "help", "os_error": str(exc)},
+            ) from exc
+        finally:
+            if proc is not None:
+                try:
+                    await self._terminate_process(proc)
+                finally:
+                    self._active_procs.discard(proc)
+
+        help_text = (
+            stdout_bytes.decode("utf-8", errors="replace")
+            + "\n"
+            + stderr_bytes.decode("utf-8", errors="replace")
+        )
+        if proc.returncode != 0:
+            clean = redact_secrets(help_text.strip())
+            raise ProviderUnavailableError(
+                f"agy --help 特性探测返回非零退出码 ({proc.returncode}): {clean[:200]}",
+                provider_id=self.profile_id,
+                retryable=False,
+                details={"probe_stage": "help", "probe_failure_kind": "help_failed"},
+            )
+
+        missing_flags = [flag for flag in _REQUIRED_HELP_FLAGS if flag not in help_text]
+        if missing_flags:
+            raise ProviderUnavailableError(
+                f"当前 agy CLI 缺少 M4 强制隔离门禁必需参数: {missing_flags}",
+                provider_id=self.profile_id,
+                retryable=False,
+                details={
+                    "probe_stage": "help",
+                    "probe_failure_kind": "missing_cli_flags",
+                    "missing_flags": missing_flags,
+                },
+            )
+
+    async def _run_combined_probe(
+        self,
+        probe_key: tuple[str, str],
+        cmd_prefix: tuple[str, ...],
+        settings_path: Path,
+        model: str | None,
+    ) -> None:
+        """执行「--help 静态检查 + 实际隔离配置与合成材料 NDJSON 往返/隔离合并探针」。
+
+        做什么：
+            在独立探针超时预算下先验证 `--help` 必需参数，再用实际 `--settings` 文件和随机
+            合成标记执行轻量真实 `stream-json` 往返，按「鉴权/限流/超时/临时故障 → 协议失效
+            （缺终态 result / 随机标记不符 / empty prompt）→ 隔离失效（--settings 未生效）」
+            顺序精准归类失败，通过后缓存 `probe_key`。
+        """
+        probe_deadline = time.monotonic() + self._probe_timeout_sec
+        probe_dir = (
+            self._workspace_builder.workspace_root
+            / "_probe_runs"
+            / f"probe_{uuid.uuid4().hex[:12]}"
+        )
+        probe_dir.mkdir(parents=True, exist_ok=True)
+        nonce = f"AGY_PROBE_{uuid.uuid4().hex[:12]}"
+        probe_prompt = (
+            "[M4 能力与隔离探针] 请勿调用任何外部工具或 MCP，仅原样输出以下随机校验标记："
+            f"{nonce}"
+        )
+
+        try:
+            await self._probe_cli_help_flags(cmd_prefix, deadline=probe_deadline)
+
+            remaining = self._remaining_timeout(probe_deadline, self._probe_timeout_sec)
+            probe_res = await self._invoke_once(
+                cmd_prefix=cmd_prefix,
+                cwd=probe_dir,
+                role_tier="TIER1_ADVISOR",
+                enable_thinking=False,
+                composed_prompt=probe_prompt,
+                effort="low",
+                model=model,
+                conversation_id=None,
+                allow_mcp_tools=False,
+                settings_file=settings_path,
+                timeout_sec=remaining,
+                schema_file=None,
+                on_stream_event=None,
+                seq_counter=[0],
+            )
+        except ProviderTimeoutError as exc:
+            self._record_probe_backoff(probe_key, exc)
+            raise
+        except Civ5LlmError as exc:
+            if exc.retryable:
+                self._record_probe_backoff(probe_key, exc)
+            raise
+        finally:
+            shutil.rmtree(probe_dir, ignore_errors=True)
+
+        combined_diag = f"{probe_res.stderr_text}\n{probe_res.text}"
+        lowered_diag = combined_diag.lower()
+        clean_preview = redact_secrets(combined_diag.strip())[:300]
+
+        # 1. 优先识别鉴权失败（写退避，不误记为协议失效）
+        if any(marker in lowered_diag for marker in _AUTH_ERROR_MARKERS):
+            auth_err = ProviderAuthError(
+                f"agy CLI 合并探针鉴权失败: {clean_preview}",
+                provider_id=self.profile_id,
+                retryable=False,
+                details={
+                    "probe_stage": "roundtrip",
+                    "probe_failure_kind": "auth_failed",
+                    "returncode": probe_res.returncode,
+                },
+            )
+            self._record_probe_backoff(probe_key, auth_err)
+            raise auth_err
+
+        # 2. 次优识别限流或临时服务故障（写退避，支持退避后自动复验恢复，不误记为协议失效）
+        if any(marker in lowered_diag for marker in _TRANSIENT_ERROR_MARKERS):
+            transient_err = ProviderUnavailableError(
+                f"agy CLI 合并探针遇到限流或临时服务故障: {clean_preview}",
+                provider_id=self.profile_id,
+                retryable=True,
+                details={
+                    "probe_stage": "roundtrip",
+                    "probe_failure_kind": "transient_or_rate_limit",
+                    "returncode": probe_res.returncode,
+                },
+            )
+            self._record_probe_backoff(probe_key, transient_err)
+            raise transient_err
+
+        # 3. 判定协议失效（empty prompt / 非零退出 / 缺终态 result / 未准确回传随机标记）
+        if any(marker in lowered_diag for marker in _EMPTY_PROMPT_MARKERS):
+            raise ProviderUnavailableError(
+                f"agy CLI 合并探针协议失效（报告 empty prompt）: {clean_preview}",
+                provider_id=self.profile_id,
+                retryable=False,
+                details={
+                    "probe_stage": "roundtrip",
+                    "probe_failure_kind": "protocol_invalid",
+                    "reason": "empty_prompt",
+                },
+            )
+
+        if probe_res.returncode != 0:
+            raise ProviderUnavailableError(
+                f"agy CLI 合并探针异常退出（退出码 {probe_res.returncode}）: {clean_preview}",
+                provider_id=self.profile_id,
+                retryable=False,
+                details={
+                    "probe_stage": "roundtrip",
+                    "probe_failure_kind": "protocol_invalid",
+                    "returncode": probe_res.returncode,
+                },
+            )
+
+        if not probe_res.has_result_event:
+            raise ProviderUnavailableError(
+                "agy CLI 合并探针协议失效：进程退出码为 0 但未收到终态 result 事件",
+                provider_id=self.profile_id,
+                retryable=False,
+                details={
+                    "probe_stage": "roundtrip",
+                    "probe_failure_kind": "protocol_invalid",
+                    "reason": "missing_result_event",
+                },
+            )
+
+        if nonce not in probe_res.text:
+            raise ProviderUnavailableError(
+                "agy CLI 合并探针协议失效：终态 result 未准确回传合成随机标记",
+                provider_id=self.profile_id,
+                retryable=False,
+                details={
+                    "probe_stage": "roundtrip",
+                    "probe_failure_kind": "protocol_invalid",
+                    "reason": "nonce_mismatch",
+                },
+            )
+
+        # 4. 判定隔离失效（CLI 接受了 --settings 但策略未生效或触发了外部 MCP）
+        if probe_res.isolation_effective is False or probe_res.saw_external_mcp_call:
+            raise ProviderUnavailableError(
+                "agy CLI 合并探针隔离失效：--settings 隔离策略未生效或发生外部 MCP 调用",
+                provider_id=self.profile_id,
+                retryable=False,
+                details={
+                    "probe_stage": "roundtrip",
+                    "probe_failure_kind": "isolation_ineffective",
+                    "isolation_effective": probe_res.isolation_effective,
+                    "saw_external_mcp_call": probe_res.saw_external_mcp_call,
+                },
+            )
+
+        # 全部验真通过：缓存当前 (CLI 指纹, 隔离配置) 组合并清空历史退避
+        self._verified_probe_keys.add(probe_key)
+        self._probe_backoff.pop(probe_key, None)
+
+    async def _ensure_isolation_gate_verified(
+        self,
+        cmd_prefix: tuple[str, ...],
+        settings_path: Path,
+        config_hash: str,
+        *,
+        model: str | None,
+        deadline: float,
+        total_timeout_sec: float,
+    ) -> None:
+        """确保当前「CLI 指纹 + 隔离配置」组合已通过 M4 强制隔离门禁（并发首调共用单次探针）。
+
+        做什么：
+            1. 命中 `_verified_probe_keys` 直接放行；
+            2. 命中有效退避窗口直接重抛脱敏异常，到期后允许复验；
+            3. 未验真时复用或创建后台单次探针 `Task`，调用方通过 `asyncio.shield` 与本次请求
+               剩余超时预算等待——单个等待者取消或超时不影响同批其他等待者继续等待该探针。
+        """
+        cli_fingerprint = self._compute_cli_fingerprint(cmd_prefix)
+        probe_key = (cli_fingerprint, config_hash)
+
+        if probe_key in self._verified_probe_keys:
+            return
+
+        backoff = self._probe_backoff.get(probe_key)
+        if backoff is not None:
+            if time.monotonic() < backoff.retry_after_monotonic:
+                raise backoff.error
+            self._probe_backoff.pop(probe_key, None)
+
+        probe_task = self._inflight_probes.get(probe_key)
+        if probe_task is None or probe_task.done():
+            probe_task = asyncio.create_task(
+                self._run_combined_probe(probe_key, cmd_prefix, settings_path, model)
+            )
+            self._inflight_probes[probe_key] = probe_task
+
+            def _cleanup_inflight(done_task: asyncio.Task[None]) -> None:
+                if self._inflight_probes.get(probe_key) is done_task:
+                    self._inflight_probes.pop(probe_key, None)
+                # 吸收孤立后台任务未消费异常，避免事件循环打印 "Task exception was never retrieved"
+                if not done_task.cancelled():
+                    try:
+                        done_task.exception()
+                    except Exception:
+                        pass
+
+            probe_task.add_done_callback(_cleanup_inflight)
+
+        remaining = self._remaining_timeout(deadline, total_timeout_sec)
+        try:
+            await asyncio.wait_for(asyncio.shield(probe_task), timeout=remaining)
+        except TimeoutError as exc:
+            raise ProviderTimeoutError(
+                f"等待 agy CLI 隔离门禁探针超出请求总超时预算 {total_timeout_sec}s"
+                f"（profile_id={self.profile_id}）",
+                provider_id=self.profile_id,
+                retryable=True,
+                details={"timeout_sec": total_timeout_sec, "probe_wait_timeout": True},
+            ) from exc
 
     async def generate(
         self,
@@ -626,11 +1482,14 @@ class AgyCliProvider(BaseLLMProvider):
         """执行异步模型生成并返回强类型 `LLMResponse[TModel]`。
 
         做什么：
-            1. 准备隔离工作区与提示词前缀，并按需附加紧凑 JSON Schema；
-            2. 启动第 1 轮 `agy` 异步子进程消费 NDJSON 流；
-            3. 若请求结构化模型且首轮校验失败、且 `enable_schema_fallback=True`，在隔离目录
-               写入临时 `schema_<uuid>.json` 并以 `conversation_id=None` 发起第 2 轮强约束重试；
-            4. 汇总文本、结构化模型、思考日志、会话 ID、Token 用量与响应元数据。
+            1. 依据正交规则判定是否启用 M4 强制隔离门禁（`messages` 非空或 `force_disable_mcp=True`）；
+            2. 若门禁启用，强制关闭外部 MCP 并压制 `allow_mcp_tools_default=True`，在发送任何
+               业务上下文前执行/复用「CLI 指纹 + 隔离配置」合并探针（共享本次请求总超时预算）；
+            3. 准备按任务隔离的稳定 `cwd`，按需将图像物化至步级目录并在 `finally` 精准清理；
+            4. 统一经 `stdin` NDJSON 执行首轮调用；若结构化/信封校验失败且开启 `enable_schema_fallback`，
+               清掉 `conversation_id`（增量首轮时从裁剪后完整历史重编全量提示词）并用剩余超时预算
+               执行 `--json-schema` 兜底重试；
+            5. 返回完整标准化 `LLMResponse[TModel]`（含 `model_used`、`tool_mode_used`、`image_count_sent`）。
         """
         t0 = time.perf_counter()
         cmd_prefix = self._resolve_command_prefix()
@@ -638,124 +1497,254 @@ class AgyCliProvider(BaseLLMProvider):
         effective_timeout = (
             request.timeout_sec if request.timeout_sec is not None else self._profile.timeout_sec
         )
+        deadline = time.monotonic() + effective_timeout
         effective_effort: EffortLevel = request.effort
         effective_model = (
             request.model_override if request.model_override is not None else self._profile.model
         )
-        effective_allow_mcp = bool(
-            request.allow_mcp_tools or self._profile.allow_mcp_tools_default
+
+        is_m4_multiturn = bool(request.messages)
+        requires_isolation_gate = bool(is_m4_multiturn or request.force_disable_mcp)
+        effective_allow_mcp = (
+            False
+            if requires_isolation_gate
+            else bool(request.allow_mcp_tools or self._profile.allow_mcp_tools_default)
         )
+
+        all_images = _collect_all_images(request.messages, request.images)
+        has_attachments = bool(all_images)
+
+        settings_file: Path | None = None
+        if requires_isolation_gate:
+            settings_file, config_hash = self._ensure_isolation_settings_file(
+                has_attachments=has_attachments
+            )
+            await self._ensure_isolation_gate_verified(
+                cmd_prefix,
+                settings_file,
+                config_hash,
+                model=effective_model,
+                deadline=deadline,
+                total_timeout_sec=effective_timeout,
+            )
+
+        # 按任务隔离稳定 cwd：M4 或带附件请求若未显式指定 task_id，自动派生请求级 task_id 防并发互相覆写
+        ws_scope = request.workspace_scope
+        ws_task_id = request.task_id
+        if (is_m4_multiturn or has_attachments or request.force_disable_mcp) and ws_task_id is None:
+            ws_task_id = f"req_{uuid.uuid4().hex[:12]}"
 
         ws = self._workspace_builder.prepare(
             request.role_tier,
             request.system_prompt,
             self._profile.prompt_injection_mode,
             allow_mcp_tools=effective_allow_mcp,
+            has_attachments=has_attachments,
+            workspace_scope=ws_scope,
+            task_id=ws_task_id,
         )
-        composed_prompt = self._compose_prompt(ws, request.prompt, request.response_model)
-        seq_counter: list[int] = [0]
 
-        first_result = await self._invoke_once(
-            cmd_prefix=cmd_prefix,
-            ws=ws,
-            request=request,
-            composed_prompt=composed_prompt,
-            effort=effective_effort,
-            model=effective_model,
-            conversation_id=request.conversation_id,
-            allow_mcp_tools=effective_allow_mcp,
-            timeout_sec=effective_timeout,
-            schema_file=None,
-            on_stream_event=on_stream_event,
-            seq_counter=seq_counter,
-        )
-        if first_result.returncode != 0:
-            self._raise_subprocess_error(first_result)
+        staged: StagedAttachments | None = None
+        try:
+            image_ref_map: dict[str, str] = {}
+            if all_images:
+                staged = self._workspace_builder.stage_attachments(ws.cwd, all_images)
+                image_ref_map = staged.image_ref_map
 
-        used_schema_fallback = False
-        final_result = first_result
-        total_usage = first_result.usage
-        combined_thinking = first_result.thinking_log
-        parsed_model: TModel | None = None
-        structured_data: dict[str, Any] | None = None
+            use_envelope = bool(request.tools or request.tool_mode_override == "json_envelope")
+            use_incremental = bool(
+                is_m4_multiturn
+                and request.conversation_id
+                and request.confirmed_message_count is not None
+                and 0 < request.confirmed_message_count < len(request.messages)
+            )
 
-        if request.response_model is not None:
-            try:
-                parsed_model, structured_data = self._validate_structured_result(
-                    first_result,
-                    request.response_model,
-                )
-            except StructuredOutputError:
-                if not self._profile.enable_schema_fallback:
-                    raise
-
-                schema_file = ws.cwd / f"schema_{uuid.uuid4().hex}.json"
-                schema_file.write_text(
-                    json.dumps(request.response_model.model_json_schema(), ensure_ascii=False),
-                    encoding="utf-8",
-                )
-                fallback_result = await self._invoke_once(
-                    cmd_prefix=cmd_prefix,
-                    ws=ws,
-                    request=request,
-                    composed_prompt=composed_prompt,
-                    effort=effective_effort,
-                    model=effective_model,
-                    conversation_id=None,
-                    allow_mcp_tools=effective_allow_mcp,
-                    timeout_sec=effective_timeout,
-                    schema_file=schema_file,
-                    on_stream_event=on_stream_event,
-                    seq_counter=seq_counter,
-                )
-                if fallback_result.returncode != 0:
-                    self._raise_subprocess_error(fallback_result)
-
-                parsed_model, structured_data = self._validate_structured_result(
-                    fallback_result,
-                    request.response_model,
-                )
-                used_schema_fallback = True
-                final_result = fallback_result
-                total_usage = _merge_usage(first_result.usage, fallback_result.usage)
-                if fallback_result.thinking_log:
-                    combined_thinking = (
-                        f"{combined_thinking}\n{fallback_result.thinking_log}"
-                        if combined_thinking
-                        else fallback_result.thinking_log
+            if is_m4_multiturn:
+                if use_incremental:
+                    assert request.confirmed_message_count is not None
+                    first_prompt = self._compose_incremental_m4_prompt(
+                        messages=request.messages,
+                        confirmed_count=request.confirmed_message_count,
+                        extra_images=request.images,
+                        image_ref_map=image_ref_map,
+                        use_envelope=use_envelope,
+                        tools=request.tools,
+                        response_model=request.response_model,
                     )
+                else:
+                    first_prompt = self._compose_full_m4_prompt(
+                        ws=ws,
+                        messages=request.messages,
+                        extra_images=request.images,
+                        image_ref_map=image_ref_map,
+                        use_envelope=use_envelope,
+                        tools=request.tools,
+                        response_model=request.response_model,
+                    )
+            else:
+                if use_envelope:
+                    base_prompt = f"{ws.prompt_prefix}{request.prompt}" if ws.prompt_prefix else request.prompt
+                    img_block = self._format_extra_images_block((), request.images, image_ref_map)
+                    parts = [base_prompt]
+                    if img_block:
+                        parts.append(img_block)
+                    parts.append(build_envelope_instruction_block(request.tools, request.response_model))
+                    first_prompt = "\n\n".join(parts)
+                else:
+                    first_prompt = self._compose_legacy_prompt(ws, request.prompt, request.response_model)
+                    img_block = self._format_extra_images_block((), request.images, image_ref_map)
+                    if img_block:
+                        first_prompt = f"{first_prompt}\n\n{img_block}"
 
-        latency_ms = max(0, int((time.perf_counter() - t0) * 1000))
-        backend_used = (
-            f"agy-cli(effort={effective_effort},schema-fallback)"
-            if used_schema_fallback
-            else f"agy-cli(effort={effective_effort})"
-        )
-        final_text = final_result.text
-        if not final_text and structured_data is not None:
-            final_text = json.dumps(structured_data, ensure_ascii=False)
+            seq_counter: list[int] = [0]
+            first_remaining = self._remaining_timeout(deadline, effective_timeout)
+            first_result = await self._invoke_once(
+                cmd_prefix=cmd_prefix,
+                cwd=ws.cwd,
+                role_tier=request.role_tier,
+                enable_thinking=request.enable_thinking,
+                composed_prompt=first_prompt,
+                effort=effective_effort,
+                model=effective_model,
+                conversation_id=request.conversation_id,
+                allow_mcp_tools=effective_allow_mcp,
+                settings_file=settings_file,
+                timeout_sec=first_remaining,
+                schema_file=None,
+                on_stream_event=on_stream_event,
+                seq_counter=seq_counter,
+            )
+            if first_result.returncode != 0:
+                self._raise_subprocess_error(first_result)
 
-        meta = LLMResponseMeta(
-            role_tier=request.role_tier,
-            provider_type="agy",
-            profile_id=self.profile_id,
-            backend_used=backend_used,
-            latency_ms=latency_ms,
-            conversation_id=final_result.conversation_id,
-            used_schema_fallback=used_schema_fallback,
-            injection_mode_used=ws.injection_mode,
-            usage=total_usage,
-        )
-        return LLMResponse[TModel](
-            text=final_text,
-            structured_data=structured_data,
-            parsed_model=parsed_model,
-            thinking_log=combined_thinking,
-            conversation_id=final_result.conversation_id,
-            backend_used=backend_used,
-            latency_ms=latency_ms,
-            meta=meta,
-        )
+            used_schema_fallback = False
+            final_result = first_result
+            total_usage = first_result.usage
+            combined_thinking = first_result.thinking_log
+            stop_reason: StopReasonEnum = "END_TURN"
+            tool_calls: list[ToolCallDTO] = []
+            parsed_model: TModel | None = None
+            structured_data: dict[str, Any] | None = None
+
+            needs_decode = use_envelope or (request.response_model is not None)
+            if needs_decode:
+                try:
+                    stop_reason, tool_calls, parsed_model, structured_data = self._decode_step_result(
+                        first_result,
+                        use_envelope=use_envelope,
+                        tools=request.tools,
+                        response_model=request.response_model,
+                    )
+                except StructuredOutputError:
+                    if not self._profile.enable_schema_fallback:
+                        raise
+
+                    if use_envelope:
+                        fallback_schema = build_step_envelope_schema(
+                            request.tools,
+                            request.response_model,
+                        )
+                    else:
+                        assert request.response_model is not None
+                        fallback_schema = request.response_model.model_json_schema()
+
+                    # 增量续聊触发 Schema 兜底时，清掉 conversation_id 的同时必须从裁剪后的完整历史重编全量提示词
+                    if is_m4_multiturn and use_incremental:
+                        retry_prompt = self._compose_full_m4_prompt(
+                            ws=ws,
+                            messages=request.messages,
+                            extra_images=request.images,
+                            image_ref_map=image_ref_map,
+                            use_envelope=use_envelope,
+                            tools=request.tools,
+                            response_model=request.response_model,
+                        )
+                    else:
+                        retry_prompt = first_prompt
+
+                    retry_remaining = self._remaining_timeout(deadline, effective_timeout)
+                    schema_file = ws.cwd / f"schema_{uuid.uuid4().hex}.json"
+                    schema_file.write_text(
+                        json.dumps(fallback_schema, ensure_ascii=False),
+                        encoding="utf-8",
+                    )
+                    fallback_result = await self._invoke_once(
+                        cmd_prefix=cmd_prefix,
+                        cwd=ws.cwd,
+                        role_tier=request.role_tier,
+                        enable_thinking=request.enable_thinking,
+                        composed_prompt=retry_prompt,
+                        effort=effective_effort,
+                        model=effective_model,
+                        conversation_id=None,
+                        allow_mcp_tools=effective_allow_mcp,
+                        settings_file=settings_file,
+                        timeout_sec=retry_remaining,
+                        schema_file=schema_file,
+                        on_stream_event=on_stream_event,
+                        seq_counter=seq_counter,
+                    )
+                    if fallback_result.returncode != 0:
+                        self._raise_subprocess_error(fallback_result)
+
+                    stop_reason, tool_calls, parsed_model, structured_data = self._decode_step_result(
+                        fallback_result,
+                        use_envelope=use_envelope,
+                        tools=request.tools,
+                        response_model=request.response_model,
+                    )
+                    used_schema_fallback = True
+                    final_result = fallback_result
+                    total_usage = _merge_usage(first_result.usage, fallback_result.usage)
+                    if fallback_result.thinking_log:
+                        combined_thinking = (
+                            f"{combined_thinking}\n{fallback_result.thinking_log}"
+                            if combined_thinking
+                            else fallback_result.thinking_log
+                        )
+
+            latency_ms = max(0, int((time.perf_counter() - t0) * 1000))
+            backend_used = (
+                f"agy-cli(effort={effective_effort},schema-fallback)"
+                if used_schema_fallback
+                else f"agy-cli(effort={effective_effort})"
+            )
+            final_text = final_result.text
+            if not final_text and structured_data is not None:
+                final_text = json.dumps(structured_data, ensure_ascii=False)
+
+            tool_mode_used: Literal["none", "native_function_call", "json_envelope"] = (
+                "json_envelope" if use_envelope else "none"
+            )
+            meta = LLMResponseMeta(
+                role_tier=request.role_tier,
+                provider_type="agy",
+                profile_id=self.profile_id,
+                backend_used=backend_used,
+                latency_ms=latency_ms,
+                conversation_id=final_result.conversation_id,
+                used_schema_fallback=used_schema_fallback,
+                injection_mode_used=ws.injection_mode,
+                usage=total_usage,
+                tool_mode_used=tool_mode_used,
+                image_count_sent=len(all_images),
+                model_used=final_result.model_used,
+            )
+            return LLMResponse[TModel](
+                text=final_text,
+                structured_data=structured_data,
+                parsed_model=parsed_model,
+                thinking_log=combined_thinking,
+                conversation_id=final_result.conversation_id,
+                backend_used=backend_used,
+                latency_ms=latency_ms,
+                meta=meta,
+                tool_calls=tool_calls,
+                stop_reason=stop_reason,
+            )
+        finally:
+            if staged is not None:
+                self._workspace_builder.cleanup_step_dir(staged.step_dir)
 
     async def health_check(self, timeout_sec: float = 10.0) -> ProviderHealthDTO:
         """通过执行 `agy --version` 检查 CLI 可用性与响应耗时（绝不向外抛出异常）。"""
@@ -838,7 +1827,18 @@ class AgyCliProvider(BaseLLMProvider):
         )
 
     async def aclose(self) -> None:
-        """强制清理当前 Provider 追踪的所有在途异步子进程，防止退出后残留孤儿进程。"""
+        """强制清理当前 Provider 追踪的所有后台探针任务与在途异步子进程，防止孤儿残留。"""
+        probe_tasks = list(self._inflight_probes.values())
+        self._inflight_probes.clear()
+        for task in probe_tasks:
+            if not task.done():
+                task.cancel()
+        for task in probe_tasks:
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
+
         snapshot = list(self._active_procs)
         self._active_procs.clear()
         for proc in snapshot:

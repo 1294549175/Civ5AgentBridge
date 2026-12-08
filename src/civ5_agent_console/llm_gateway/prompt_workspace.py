@@ -19,21 +19,43 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import os
+import re
 import shutil
 import tempfile
+import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from civ5_agent_console.llm_gateway.errors import LlmConfigError
-from civ5_agent_console.schemas.llm import PromptInjectionMode, RoleTier
+from civ5_agent_console.schemas.llm import ImageAttachmentDTO, PromptInjectionMode, RoleTier
 
 ANTI_TOOL_CALL_GUARD_TEXT: str = (
     "[执行边界约束] 本次调用仅限基于已提供的上下文进行纯文本或结构化 JSON 推理输出，"
     "严禁调用任何本地文件读写、终端命令执行或外部 MCP 工具。"
 )
-"""当 `allow_mcp_tools=False` 时自动附加到系统提示词尾部的防误调工具声明。"""
+"""当 `allow_mcp_tools=False` 且无图像附件时自动附加到系统提示词尾部的防误调工具声明。"""
+
+ATTACHMENTS_READ_GUARD_TEXT: str = (
+    "[执行边界约束] 本次调用仅允许读取本次清单中明确列出的当前工作区 `attachments/` 目录下的图像附件，"
+    "严禁越界读取清单外的任何本地文件、修改文件、执行终端命令或调用任何外部 MCP 工具。"
+)
+"""当 `allow_mcp_tools=False` 且携带图像附件时附加的受控看图边界声明。"""
+
+DEFAULT_MAX_IMAGE_BYTES: int = 10 * 1024 * 1024
+"""单张图像附件默认字节上限（10 MB）。"""
+
+_MIME_TO_EXTENSION: dict[str, str] = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+}
+
+_SAFE_SEGMENT_PATTERN = re.compile(r"[^A-Za-z0-9._-]+")
 
 # 白名单路径 slug 映射：杜绝将外部原始字符串直接拼入文件系统路径
 _ROLE_TIER_SLUGS: dict[RoleTier, str] = {
@@ -48,6 +70,18 @@ _MODE_SLUGS: dict[PromptInjectionMode, str] = {
     "RULE_WORKSPACE": "rule_workspace",
     "INLINE_PROMPT": "inline_prompt",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class StagedAttachments:
+    """单步图像附件物化结果。
+
+    做什么：
+        记录本次步级附件存放目录 `step_dir` 及 `image_id -> 工作区相对引用路径` 映射表。
+    """
+
+    step_dir: Path
+    image_ref_map: dict[str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,12 +150,35 @@ class PromptWorkspaceBuilder:
             )
         return resolved
 
-    def _derive_workspace_dir(self, role_tier: RoleTier, mode: PromptInjectionMode) -> Path:
+    def _sanitize_path_segment(self, raw: str | None, *, default: str) -> str:
+        """将外部传入的域/任务/附件标识净化为防路径穿越的安全单级目录或文件名段。"""
+        if not isinstance(raw, str) or not raw.strip():
+            return default
+        stripped = raw.strip()
+        cleaned = _SAFE_SEGMENT_PATTERN.sub("_", stripped).strip("._-")
+        digest = hashlib.sha256(stripped.encode("utf-8")).hexdigest()[:8]
+        if not cleaned:
+            return f"{default}_{digest}"
+        if cleaned == stripped and len(cleaned) <= 48 and ".." not in cleaned:
+            return cleaned
+        prefix = cleaned[:36].rstrip("._-") or default
+        return f"{prefix}_{digest}"
+
+    def _derive_workspace_dir(
+        self,
+        role_tier: RoleTier,
+        mode: PromptInjectionMode,
+        *,
+        workspace_scope: str | None = None,
+        task_id: str | None = None,
+    ) -> Path:
         """按白名单映射生成隔离工作区子目录路径，并执行防路径穿越校验。
 
         参数：
             role_tier: 角色层级白名单值。
             mode: 提示词注入模式白名单值。
+            workspace_scope: 可选对局/业务隔离域标识。
+            task_id: 可选认知任务标识；与 `workspace_scope` 均为 `None` 时保留旧目录结构。
 
         返回：
             位于 `workspace_root` 下的安全子目录绝对路径。
@@ -134,8 +191,13 @@ class PromptWorkspaceBuilder:
         if mode_slug is None:
             raise LlmConfigError(f"不支持的 PromptInjectionMode 值: {mode!r}")
 
-        dir_name = f"{role_slug}_{mode_slug}"
-        return self._assert_within_root(self._workspace_root / dir_name)
+        role_mode_dir = f"{role_slug}_{mode_slug}"
+        if workspace_scope is None and task_id is None:
+            return self._assert_within_root(self._workspace_root / role_mode_dir)
+
+        scope_seg = self._sanitize_path_segment(workspace_scope, default="default")
+        task_seg = self._sanitize_path_segment(task_id, default="default_task")
+        return self._assert_within_root(self._workspace_root / scope_seg / role_mode_dir / task_seg)
 
     def _atomic_write_if_changed(self, target_file: Path, content: str) -> bool:
         """在内容 SHA-256 发生变化时，通过同目录临时文件与 `os.replace` 原子写入目标文件。
@@ -217,14 +279,16 @@ class PromptWorkspaceBuilder:
         system_prompt: str,
         *,
         allow_mcp_tools: bool,
+        has_attachments: bool = False,
     ) -> str:
-        """规范化系统指令正文，并在禁用 MCP 工具时附加防误调约束声明。"""
+        """规范化系统指令正文，并在禁用 MCP 工具时按是否带图附加对应边界约束声明。"""
         normalized = system_prompt.strip()
         if allow_mcp_tools:
             return normalized
+        guard = ATTACHMENTS_READ_GUARD_TEXT if has_attachments else ANTI_TOOL_CALL_GUARD_TEXT
         if normalized:
-            return f"{normalized}\n\n{ANTI_TOOL_CALL_GUARD_TEXT}"
-        return ANTI_TOOL_CALL_GUARD_TEXT
+            return f"{normalized}\n\n{guard}"
+        return guard
 
     def prepare(
         self,
@@ -233,12 +297,15 @@ class PromptWorkspaceBuilder:
         mode: PromptInjectionMode,
         *,
         allow_mcp_tools: bool = False,
+        has_attachments: bool = False,
+        workspace_scope: str | None = None,
+        task_id: str | None = None,
     ) -> PreparedWorkspace:
         """为指定角色与注入模式准备隔离工作区并按需物化提示词文件。
 
         做什么：
-            1. 规范化 `system_prompt`，当 `allow_mcp_tools=False` 时附加 `ANTI_TOOL_CALL_GUARD_TEXT`；
-            2. 按 `(role_tier, mode)` 白名单派生并创建隔离工作区 `cwd`；
+            1. 规范化 `system_prompt`，当 `allow_mcp_tools=False` 时按是否带图附加对应约束；
+            2. 按 `(role_tier, mode)` 及可选 `(workspace_scope, task_id)` 派生并创建隔离工作区 `cwd`；
             3. 依据 `mode` 执行对应注入策略并清理对立模式残留：
                - `SKILL_WORKSPACE`：清理 `GEMINI.md`，原子写入 `.agents/skills/civ5-<role_slug>/SKILL.md`；
                - `RULE_WORKSPACE`：清理 `.agents/skills`，原子写入 `GEMINI.md`；
@@ -249,6 +316,9 @@ class PromptWorkspaceBuilder:
             system_prompt: 系统提示词正文。
             mode: 提示词注入模式（`SKILL_WORKSPACE` / `RULE_WORKSPACE` / `INLINE_PROMPT`）。
             allow_mcp_tools: 是否允许模型调用外部 MCP 工具；默认 `False` 并附加防误调声明。
+            has_attachments: 本次请求是否附带受控工作区图像附件。
+            workspace_scope: 可选隔离域（如对局 ID）；与 `task_id` 同为 `None` 时沿用旧路径。
+            task_id: 可选认知任务标识，实现同角色并发任务稳定隔离 `cwd`。
 
         返回：
             包含受控 `cwd`、注入模式、消息前缀、注入文件路径与本次写盘状态的 `PreparedWorkspace`。
@@ -256,8 +326,14 @@ class PromptWorkspaceBuilder:
         effective_instructions = self._compose_system_instructions(
             system_prompt,
             allow_mcp_tools=allow_mcp_tools,
+            has_attachments=has_attachments,
         )
-        cwd = self._derive_workspace_dir(role_tier, mode)
+        cwd = self._derive_workspace_dir(
+            role_tier,
+            mode,
+            workspace_scope=workspace_scope,
+            task_id=task_id,
+        )
         cwd.mkdir(parents=True, exist_ok=True)
         role_slug = _ROLE_TIER_SLUGS[role_tier]
 
@@ -314,9 +390,114 @@ class PromptWorkspaceBuilder:
             written=False,
         )
 
+    def stage_attachments(
+        self,
+        workspace_dir: Path,
+        images: Sequence[ImageAttachmentDTO],
+        *,
+        step_id: str | None = None,
+        max_image_bytes: int = DEFAULT_MAX_IMAGE_BYTES,
+    ) -> StagedAttachments:
+        """在指定隔离工作区的步级子目录中物化图像附件，返回引用路径映射。
+
+        做什么：
+            在 `<workspace_dir>/attachments/<step_id>/` 下将每张 `ImageAttachmentDTO`
+            从 `base64_data` 或 `local_path` 写入独立文件，严格校验文件存在性与单图字节上限，
+            返回步级目录与 `{image_id: "@attachments/<step_id>/<filename>"}` 映射。
+
+        为什么这么做（M4-P2 阶段 3）：
+            按步分子目录物化图像可确保取消/结束时精准清理本次附件而不误删并发任务的附件，
+            同时为 `serialize_messages_for_envelope_prompt` 提供确定性相对引用路径。
+        """
+        if max_image_bytes <= 0:
+            raise LlmConfigError("max_image_bytes 必须为正整数")
+
+        resolved_ws = self._assert_within_root(workspace_dir)
+        step_seg = self._sanitize_path_segment(step_id, default=f"step_{uuid.uuid4().hex[:12]}")
+        step_dir = self._assert_within_root(resolved_ws / "attachments" / step_seg)
+        step_dir.mkdir(parents=True, exist_ok=True)
+
+        image_ref_map: dict[str, str] = {}
+        try:
+            for idx, att in enumerate(images, start=1):
+                if att.image_id in image_ref_map:
+                    continue
+                ext = _MIME_TO_EXTENSION.get(att.mime_type, ".png")
+                safe_name = self._sanitize_path_segment(att.image_id, default=f"img_{idx}")
+                file_name = f"{idx:02d}_{safe_name}{ext}"
+                target_file = self._assert_within_root(step_dir / file_name)
+
+                if att.base64_data is not None and att.base64_data.strip():
+                    raw_b64 = att.base64_data.strip()
+                    if "," in raw_b64 and raw_b64.lower().startswith("data:"):
+                        raw_b64 = raw_b64.split(",", 1)[1]
+                    try:
+                        raw_bytes = base64.b64decode(raw_b64, validate=True)
+                    except (binascii.Error, ValueError) as exc:
+                        raise LlmConfigError(
+                            f"图像附件 {att.image_id!r} 的 base64_data 解码失败: {exc}"
+                        ) from exc
+                else:
+                    src_path = Path(str(att.local_path or "").strip())
+                    if not src_path.is_file():
+                        raise LlmConfigError(
+                            f"图像附件 {att.image_id!r} 的本地文件不存在: {src_path}"
+                        )
+                    try:
+                        file_size = src_path.stat().st_size
+                    except OSError as exc:
+                        raise LlmConfigError(
+                            f"无法读取图像附件 {att.image_id!r} 文件信息: {exc}"
+                        ) from exc
+                    if file_size > max_image_bytes:
+                        raise LlmConfigError(
+                            f"图像附件 {att.image_id!r} 超过单图大小上限 "
+                            f"({file_size} > {max_image_bytes} bytes)"
+                        )
+                    try:
+                        raw_bytes = src_path.read_bytes()
+                    except OSError as exc:
+                        raise LlmConfigError(
+                            f"读取图像附件 {att.image_id!r} 失败: {exc}"
+                        ) from exc
+
+                if len(raw_bytes) > max_image_bytes:
+                    raise LlmConfigError(
+                        f"图像附件 {att.image_id!r} 解码后超过单图大小上限 "
+                        f"({len(raw_bytes)} > {max_image_bytes} bytes)"
+                    )
+
+                target_file.write_bytes(raw_bytes)
+                rel_ref = f"@attachments/{step_seg}/{file_name}"
+                image_ref_map[att.image_id] = rel_ref
+        except Exception:
+            self.cleanup_step_dir(step_dir)
+            raise
+
+        return StagedAttachments(step_dir=step_dir, image_ref_map=image_ref_map)
+
+    def cleanup_step_dir(self, step_dir: Path | None) -> None:
+        """安全清理单步附件或临时目录（严格校验位于 `workspace_root` 子树内）。"""
+        if step_dir is None:
+            return
+        try:
+            resolved = self._assert_within_root(step_dir)
+        except LlmConfigError:
+            return
+        if resolved.is_dir() and not resolved.is_symlink():
+            shutil.rmtree(resolved, ignore_errors=True)
+        elif resolved.exists() or resolved.is_symlink():
+            try:
+                resolved.unlink()
+            except OSError:
+                pass
+
 
 __all__: list[str] = [
     "ANTI_TOOL_CALL_GUARD_TEXT",
+    "ATTACHMENTS_READ_GUARD_TEXT",
+    "DEFAULT_MAX_IMAGE_BYTES",
     "PreparedWorkspace",
     "PromptWorkspaceBuilder",
+    "StagedAttachments",
 ]

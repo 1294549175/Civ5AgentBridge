@@ -93,6 +93,12 @@ class LLMGenerateRequest(Generic[TModel]):
     images: tuple[ImageAttachmentDTO, ...] = ()
     tools: tuple[ToolSpecDTO, ...] = ()
     tool_mode_override: ToolDispatchMode | None = None
+    workspace_scope: str | None = None
+    task_id: str | None = None
+    confirmed_message_count: int | None = None
+    bound_profile_id: str | None = None
+    bound_model: str | None = None
+    force_disable_mcp: bool = False
 
     def __post_init__(self) -> None:
         """校验请求核心不变量：拦截空白提示词、重复工具名与非法超时参数。
@@ -135,6 +141,14 @@ class LLMGenerateRequest(Generic[TModel]):
                 or self.timeout_sec <= 0
             ):
                 raise ValueError("LLMGenerateRequest.timeout_sec 必须为大于 0 的有限数值")
+
+        if self.confirmed_message_count is not None:
+            if (
+                isinstance(self.confirmed_message_count, bool)
+                or not isinstance(self.confirmed_message_count, int)
+                or self.confirmed_message_count < 0
+            ):
+                raise ValueError("LLMGenerateRequest.confirmed_message_count 必须为非负整数或 None")
 
 
 class BaseLLMProvider(ABC):

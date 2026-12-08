@@ -25,9 +25,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
 from typing import Any
@@ -57,6 +60,97 @@ from .registry import ProviderRegistry, create_default_registry
 from .router import ModelRouter
 
 _LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class _ConversationBinding:
+    """运行期多轮会话归属绑定快照。
+
+    做什么：
+        将后端返回的 `conversation_id` 与 `(workspace_scope, task_id, profile_id, model_used)`
+        归属四元组、已确认消息游标及前缀历史内容指纹绑定在一起。
+
+    为什么这么做（M4-P2 阶段 3）：
+        确保网关在发送前即可精准拦截跨任务误传 ID、同 Profile 切换模型、图像窗口折叠或
+        历史裁剪等场景，强制回退至本地完整历史重建。
+    """
+
+    conversation_id: str
+    workspace_scope: str
+    task_id: str
+    profile_id: str
+    model_used: str
+    confirmed_message_count: int
+    history_fingerprint: str
+
+
+def _normalize_scope_or_task(value: str | None) -> str:
+    """将可选的隔离域或任务标识规范化为非空稳定键（空值统一归约为 `'default'`）。"""
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped:
+            return stripped
+    return "default"
+
+
+def _resolve_pre_send_model(
+    profile: ProviderProfileConfig,
+    model_override: str | None,
+) -> str | None:
+    """在发送前解析本次可确定的实际模型名；自动选模（`None`/`default`）返回 `None`。
+
+    做什么：
+        优先读取路由解析后的 `model_override`，否则读取 Profile 配置的 `model` 属性；
+        若结果为 `None`、空串或 `"default"`（忽略大小写），返回 `None`。
+
+    为什么这么做（M4-P2 阶段 3）：
+        仅当发送前能明确确定本次实际模型且与已绑定模型一致时才允许续聊；
+        若本次仍为自动选模（即便上一轮 CLI 曾回报具体模型），发送前无法确认实际模型，
+        必须改用本地完整历史重建。
+    """
+    raw_model = model_override if model_override is not None else getattr(profile, "model", None)
+    if not isinstance(raw_model, str):
+        return None
+    normalized = raw_model.strip()
+    if not normalized or normalized.lower() == "default":
+        return None
+    return normalized
+
+
+def _compute_messages_fingerprint(messages: Sequence[LLMMessageDTO]) -> str:
+    """对多轮消息序列计算确定性 SHA-256 指纹，用于检测历史裁剪或图像折叠。"""
+    canonical: list[dict[str, Any]] = []
+    for msg in messages:
+        canonical.append(
+            {
+                "role": msg.role,
+                "content": msg.content,
+                "tool_call_id": msg.tool_call_id,
+                "tool_name": msg.tool_name,
+                "tool_calls": [
+                    {
+                        "call_id": tc.call_id,
+                        "tool_name": tc.tool_name,
+                        "arguments": tc.arguments,
+                    }
+                    for tc in msg.tool_calls
+                ],
+                "images": [
+                    {
+                        "image_id": img.image_id,
+                        "mime_type": img.mime_type,
+                        "caption": img.caption,
+                        "local_path": img.local_path,
+                        "has_base64": bool(img.base64_data),
+                    }
+                    for img in msg.images
+                ],
+            }
+        )
+    encoded = json.dumps(canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
+        "utf-8"
+    )
+    return hashlib.sha256(encoded).hexdigest()
 
 
 class LLMGateway:
@@ -98,6 +192,8 @@ class LLMGateway:
         self._registry: ProviderRegistry = effective_registry
         self._router: ModelRouter = effective_router
         self._closed: bool = False
+        self._conversation_bindings: dict[str, _ConversationBinding] = {}
+        self._invalidated_conversation_ids: set[str] = set()
 
     @property
     def config(self) -> LlmGatewayConfig:
@@ -161,6 +257,111 @@ class LLMGateway:
 
         return _safe_callback
 
+    def _invalidate_conversation(self, conversation_id: str | None) -> None:
+        """立即作废指定会话 ID 的归属绑定，防止后续继续通过续聊校验。"""
+        if not isinstance(conversation_id, str):
+            return
+        normalized = conversation_id.strip()
+        if not normalized:
+            return
+        self._conversation_bindings.pop(normalized, None)
+        self._invalidated_conversation_ids.add(normalized)
+
+    def _record_conversation_binding(
+        self,
+        *,
+        conversation_id: str | None,
+        workspace_scope: str,
+        task_id: str,
+        profile_id: str,
+        model_used: str,
+        messages: tuple[LLMMessageDTO, ...],
+    ) -> None:
+        """在多轮调用成功后登记或更新会话归属绑定与已确认消息游标。"""
+        if not isinstance(conversation_id, str):
+            return
+        normalized = conversation_id.strip()
+        if not normalized or normalized in self._invalidated_conversation_ids:
+            return
+        self._conversation_bindings[normalized] = _ConversationBinding(
+            conversation_id=normalized,
+            workspace_scope=workspace_scope,
+            task_id=task_id,
+            profile_id=profile_id,
+            model_used=model_used,
+            confirmed_message_count=len(messages),
+            history_fingerprint=_compute_messages_fingerprint(messages),
+        )
+
+    def _resolve_multiturn_resume(
+        self,
+        *,
+        profile: ProviderProfileConfig,
+        resolved_target: RouteTargetDTO,
+        messages: tuple[LLMMessageDTO, ...],
+        conversation_id: str | None,
+        workspace_scope: str,
+        task_id: str,
+        confirmed_message_count: int | None,
+        bound_profile_id: str | None,
+        bound_model: str | None,
+    ) -> tuple[str | None, int | None, str | None]:
+        """在发送前对多轮请求执行全量会话归属校验，决定续聊或本地完整历史重建。
+
+        做什么：
+            校验会话 ID 非空且未作废、发送前可明确确认本次实际模型、四元组
+            `(workspace_scope, task_id, profile_id, model_used)` 完全一致、游标合法且
+            前缀历史指纹未发生裁剪或图像折叠。
+
+        返回：
+            `(effective_conversation_id, effective_confirmed_count, pre_send_model)`：
+            校验通过时返回原会话 ID 与有效游标；否则返回 `(None, None, pre_send_model)`。
+        """
+        pre_send_model = _resolve_pre_send_model(profile, resolved_target.model_override)
+        if not isinstance(conversation_id, str) or not conversation_id.strip():
+            return None, None, pre_send_model
+
+        normalized_conv = conversation_id.strip()
+        if normalized_conv in self._invalidated_conversation_ids:
+            return None, None, pre_send_model
+
+        if pre_send_model is None:
+            return None, None, None
+
+        binding = self._conversation_bindings.get(normalized_conv)
+        if binding is None:
+            return None, None, pre_send_model
+
+        if (
+            binding.workspace_scope != workspace_scope
+            or binding.task_id != task_id
+            or binding.profile_id != profile.profile_id
+            or not binding.model_used
+            or binding.model_used != pre_send_model
+        ):
+            return None, None, pre_send_model
+
+        if isinstance(bound_profile_id, str) and bound_profile_id.strip():
+            if bound_profile_id.strip() != profile.profile_id:
+                return None, None, pre_send_model
+
+        if isinstance(bound_model, str) and bound_model.strip():
+            if bound_model.strip() != pre_send_model:
+                return None, None, pre_send_model
+
+        cursor = binding.confirmed_message_count
+        if confirmed_message_count is not None and confirmed_message_count != cursor:
+            return None, None, pre_send_model
+
+        if cursor <= 0 or cursor > len(messages):
+            return None, None, pre_send_model
+
+        prefix_fingerprint = _compute_messages_fingerprint(messages[:cursor])
+        if prefix_fingerprint != binding.history_fingerprint:
+            return None, None, pre_send_model
+
+        return normalized_conv, cursor, pre_send_model
+
     async def generate(
         self,
         role_tier: RoleTier,
@@ -180,6 +381,12 @@ class LLMGateway:
         images: Sequence[ImageAttachmentDTO] | None = None,
         tools: Sequence[ToolSpecDTO] | None = None,
         tool_mode_override: ToolDispatchMode | None = None,
+        workspace_scope: str | None = None,
+        task_id: str | None = None,
+        confirmed_message_count: int | None = None,
+        bound_profile_id: str | None = None,
+        bound_model: str | None = None,
+        force_disable_mcp: bool = False,
     ) -> LLMResponse[TModel]:
         """按角色层级发起一次统一异步模型生成调用。
 
@@ -213,28 +420,86 @@ class LLMGateway:
         )
         provider = self._registry.get_or_create(profile, self._config)
 
+        message_tuple = tuple(messages) if messages is not None else ()
+        normalized_scope = _normalize_scope_or_task(workspace_scope)
+        normalized_task = _normalize_scope_or_task(task_id)
+
+        effective_conv_id = conversation_id
+        effective_confirmed_count = confirmed_message_count
+        pre_send_model: str | None = None
+
+        if message_tuple:
+            (
+                effective_conv_id,
+                effective_confirmed_count,
+                pre_send_model,
+            ) = self._resolve_multiturn_resume(
+                profile=profile,
+                resolved_target=resolved_target,
+                messages=message_tuple,
+                conversation_id=conversation_id,
+                workspace_scope=normalized_scope,
+                task_id=normalized_task,
+                confirmed_message_count=confirmed_message_count,
+                bound_profile_id=bound_profile_id,
+                bound_model=bound_model,
+            )
+
         request: LLMGenerateRequest[TModel] = LLMGenerateRequest(
             role_tier=role_tier,
             prompt=prompt,
             system_prompt=system_prompt,
             response_model=response_model,
-            conversation_id=conversation_id,
+            conversation_id=effective_conv_id,
             effort=resolved_target.effort or "low",
             enable_thinking=bool(resolved_target.enable_thinking),
             allow_mcp_tools=allow_mcp_tools,
             timeout_sec=timeout_sec,
             call_tag=call_tag,
             model_override=resolved_target.model_override,
-            messages=tuple(messages) if messages is not None else (),
+            messages=message_tuple,
             images=tuple(images) if images is not None else (),
             tools=tuple(tools) if tools is not None else (),
             tool_mode_override=tool_mode_override,
+            workspace_scope=workspace_scope,
+            task_id=task_id,
+            confirmed_message_count=effective_confirmed_count,
+            bound_profile_id=bound_profile_id,
+            bound_model=bound_model,
+            force_disable_mcp=force_disable_mcp,
         )
         safe_cb = self._wrap_stream_callback(
             on_stream_event,
             default_provider_id=profile.profile_id,
         )
-        return await provider.generate(request, on_stream_event=safe_cb)
+
+        if not message_tuple:
+            return await provider.generate(request, on_stream_event=safe_cb)
+
+        try:
+            response = await provider.generate(request, on_stream_event=safe_cb)
+        except BaseException:
+            # 增量续聊若在远端可能已接收输入后失败/取消/超时，必须立即作废旧绑定且不推进游标
+            if effective_conv_id is not None:
+                self._invalidate_conversation(effective_conv_id)
+            raise
+
+        if effective_conv_id is not None and (
+            response.meta.used_schema_fallback or response.conversation_id != effective_conv_id
+        ):
+            self._invalidate_conversation(effective_conv_id)
+
+        reported_model = response.meta.model_used.strip() if isinstance(response.meta.model_used, str) else ""
+        bound_model_used = reported_model or (pre_send_model or "")
+        self._record_conversation_binding(
+            conversation_id=response.conversation_id,
+            workspace_scope=normalized_scope,
+            task_id=normalized_task,
+            profile_id=response.meta.profile_id,
+            model_used=bound_model_used,
+            messages=message_tuple,
+        )
+        return response
 
     async def generate_step(
         self,
@@ -254,6 +519,12 @@ class LLMGateway:
         call_tag: str | None = None,
         profile_override: str | None = None,
         tool_mode_override: ToolDispatchMode | None = None,
+        workspace_scope: str | None = None,
+        task_id: str | None = None,
+        confirmed_message_count: int | None = None,
+        bound_profile_id: str | None = None,
+        bound_model: str | None = None,
+        force_disable_mcp: bool = True,
     ) -> LLMResponse[TModel]:
         """发起一次面向认知内核的单步多模态/工具调用生成请求。
 
@@ -308,6 +579,12 @@ class LLMGateway:
             images=images,
             tools=tools,
             tool_mode_override=tool_mode_override,
+            workspace_scope=workspace_scope,
+            task_id=task_id,
+            confirmed_message_count=confirmed_message_count,
+            bound_profile_id=bound_profile_id,
+            bound_model=bound_model,
+            force_disable_mcp=force_disable_mcp,
         )
 
     def switch_tier_model(
