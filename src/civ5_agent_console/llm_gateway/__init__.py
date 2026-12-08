@@ -69,6 +69,8 @@ from .mock_provider import (
     BUILTIN_CALL_TAGS,
     DeterministicMockProvider,
     MockHandler,
+    MockScriptedStep,
+    MockStepPredicate,
 )
 from .prompt_workspace import (
     ANTI_TOOL_CALL_GUARD_TEXT,
@@ -118,6 +120,8 @@ __all__: list[str] = [
     "LlmGatewayConfig",
     "MockHandler",
     "MockProfileConfig",
+    "MockScriptedStep",
+    "MockStepPredicate",
     "ModelRouter",
     "OpenAIApiProfileConfig",
     "PreparedWorkspace",

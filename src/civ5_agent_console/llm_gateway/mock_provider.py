@@ -28,7 +28,9 @@ import json
 import math
 import time
 import types
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from enum import Enum
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
@@ -40,8 +42,10 @@ from civ5_agent_console.schemas.llm import (
     LLMResponseMeta,
     ProviderCapabilities,
     ProviderHealthDTO,
+    StopReasonEnum,
     StreamEvent,
     TokenUsageDTO,
+    ToolCallDTO,
 )
 
 from .base import BaseLLMProvider, LLMGenerateRequest, StreamEventCallback, TModel
@@ -51,6 +55,53 @@ from .json_utils import parse_and_validate_model
 
 MockHandler = Callable[[LLMGenerateRequest[Any]], Any]
 """自定义 Mock 回复处理器委托：接收请求并返回 `dict`、`BaseModel`、`str` 或对应的协程。"""
+
+MockStepPredicate = Callable[[LLMGenerateRequest[Any]], bool]
+"""脚本步骤前置断言委托：接收当前请求，返回 `True` 表示允许消费该步骤。"""
+
+_ToolModeUsed = Literal["none", "native_function_call", "json_envelope"]
+
+
+@dataclass(frozen=True, slots=True)
+class MockScriptedStep:
+    """确定性 Mock 驱动的单步脚本响应规格（M4-P2 阶段 4）。
+
+    做什么：
+        封装单步响应的结束原因（`TOOL_CALLS` / `END_TURN` 等）、工具调用列表、
+        终稿载荷、可选正文/思考文本覆盖、会话 ID、工具轨道标记、异常注入与请求断言钩子，
+        并在构造时校验 `stop_reason` 与 `tool_calls` 的一致性不变量。
+
+    为什么这么做（M4-P2）：
+        支撑 M4 认知内核与集成测试在零网络环境下精确编排多轮多模态/工具往返
+        （如第 1 步请求局部放大图，第 2 步接收图与工具回执后产出强类型终稿）。
+    """
+
+    stop_reason: StopReasonEnum = "END_TURN"
+    tool_calls: tuple[ToolCallDTO, ...] = ()
+    payload: Any = None
+    text: str | None = None
+    thinking: str | None = None
+    conversation_id: str | None = None
+    tool_mode_used: _ToolModeUsed | None = None
+    error: Exception | None = None
+    predicate: MockStepPredicate | None = None
+
+    def __post_init__(self) -> None:
+        """校验脚本步骤的 `tool_calls` 类型与 `stop_reason` 一致性。"""
+        if not isinstance(self.tool_calls, tuple):
+            object.__setattr__(self, "tool_calls", tuple(self.tool_calls))
+        for idx, tc in enumerate(self.tool_calls):
+            if not isinstance(tc, ToolCallDTO):
+                raise ValueError(
+                    f"MockScriptedStep.tool_calls[{idx}] 必须为 ToolCallDTO，实际收到: {type(tc).__name__}"
+                )
+        if self.error is None:
+            if self.stop_reason == "TOOL_CALLS" and not self.tool_calls:
+                raise ValueError("MockScriptedStep 当 stop_reason='TOOL_CALLS' 时必须提供非空 tool_calls")
+            if self.stop_reason != "TOOL_CALLS" and self.tool_calls:
+                raise ValueError(
+                    f"MockScriptedStep 当 stop_reason={self.stop_reason!r} 时不允许携带 tool_calls"
+                )
 
 # 内置覆盖 EXP-05 全部 7 类标准调用标签的纯字典业务模板（与 tests/exp05 完全解耦）
 _BUILTIN_PAYLOADS: dict[str, dict[str, Any]] = {
@@ -525,6 +576,83 @@ def _build_plain_text_fallback(request: LLMGenerateRequest[Any]) -> str:
     return f"[mock:{request.role_tier}{tag_part}] {summary}"
 
 
+def _normalize_scripted_tool_calls(
+    tool_calls: Sequence[ToolCallDTO | Mapping[str, Any]],
+) -> tuple[ToolCallDTO, ...]:
+    """将脚本步骤传入的工具调用规格序列归一化为不可变 `ToolCallDTO` 元组。
+
+    做什么：
+        支持直接传入 `ToolCallDTO` 或等价字典（若字典省略 `raw_arguments_json`，
+        自动将 `arguments` 序列化为紧凑 JSON），并校验序列非空。
+
+    为什么这么做：
+        降低离线单测编写脚本队列的样板成本，同时保证入队前即完成强类型契约校验。
+    """
+    if not tool_calls:
+        raise ValueError("enqueue_tool_call_step 至少需要提供一个工具调用")
+
+    normalized: list[ToolCallDTO] = []
+    for idx, item in enumerate(tool_calls):
+        if isinstance(item, ToolCallDTO):
+            normalized.append(item)
+            continue
+        if isinstance(item, Mapping):
+            raw_dict = dict(item)
+            args_val = raw_dict.get("arguments", {})
+            if "raw_arguments_json" not in raw_dict and isinstance(args_val, Mapping):
+                raw_dict["raw_arguments_json"] = json.dumps(
+                    dict(args_val),
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            try:
+                normalized.append(ToolCallDTO.model_validate(raw_dict))
+            except ValidationError as exc:
+                raise ValueError(f"tool_calls[{idx}] 校验失败: {exc}") from exc
+            continue
+        raise ValueError(
+            f"tool_calls[{idx}] 必须为 ToolCallDTO 或字典映射，实际收到: {type(item).__name__}"
+        )
+    return tuple(normalized)
+
+
+def _count_request_images(request: LLMGenerateRequest[Any]) -> int:
+    """统计单步生成请求中直接附加与历史消息携带的图像附件总数。"""
+    return len(request.images) + sum(len(msg.images) for msg in request.messages)
+
+
+def _estimate_request_prompt_tokens(request: LLMGenerateRequest[Any]) -> int:
+    """估算单步请求的输入 Token 数，兼容旧单轮与多轮 `messages` 场景。"""
+    base_tokens = _estimate_tokens(request.system_prompt) + _estimate_tokens(request.prompt)
+    if not request.messages:
+        return base_tokens
+
+    history_tokens = 0
+    for msg in request.messages:
+        history_tokens += _estimate_tokens(msg.content)
+        for tc in msg.tool_calls:
+            history_tokens += _estimate_tokens(tc.tool_name) + _estimate_tokens(tc.raw_arguments_json)
+        for img in msg.images:
+            history_tokens += _estimate_tokens(img.image_id) + _estimate_tokens(img.caption)
+    return base_tokens + history_tokens
+
+
+def _resolve_mock_tool_mode(
+    request: LLMGenerateRequest[Any],
+    explicit_mode: _ToolModeUsed | None,
+    *,
+    has_tool_calls: bool,
+) -> _ToolModeUsed:
+    """根据显式覆盖、请求工具清单与返回工具调用情况归一化 `meta.tool_mode_used`。"""
+    if explicit_mode is not None:
+        return explicit_mode
+    if not request.tools and not has_tool_calls:
+        return "none"
+    if request.tool_mode_override == "json_envelope":
+        return "json_envelope"
+    return "native_function_call"
+
+
 class DeterministicMockProvider(BaseLLMProvider):
     """离线确定性多模型网关测试桩。
 
@@ -555,6 +683,8 @@ class DeterministicMockProvider(BaseLLMProvider):
 
         self._profile: MockProfileConfig = resolved_profile
         self._handlers: dict[str, MockHandler] = {}
+        self._script_queues: dict[str | None, deque[MockScriptedStep]] = {}
+        self._recorded_requests: list[LLMGenerateRequest[Any]] = []
         self._call_count: int = 0
 
     @property
@@ -572,12 +702,146 @@ class DeterministicMockProvider(BaseLLMProvider):
             supports_conversation_resume=True,
             supports_skill_workspace=False,
             supports_mcp_passthrough=False,
+            supports_vision=True,
+            supports_native_tools=True,
         )
 
     @property
     def call_count(self) -> int:
         """返回当前实例累计处理的 `generate()` 调用次数，便于单测断言。"""
         return self._call_count
+
+    @property
+    def recorded_requests(self) -> tuple[LLMGenerateRequest[Any], ...]:
+        """返回按调用顺序记录的请求只读快照元组，供单测核验多轮历史与附件。"""
+        return tuple(self._recorded_requests)
+
+    def clear_recorded_requests(self) -> None:
+        """清空已记录的请求历史。"""
+        self._recorded_requests.clear()
+
+    def _normalize_queue_key(self, call_tag: str | None) -> str | None:
+        """将脚本队列索引键规范化为非空 `call_tag` 或 `None`（全局默认队列）。"""
+        if call_tag is None:
+            return None
+        if not isinstance(call_tag, str) or not call_tag.strip():
+            raise ValueError("call_tag 必须为非空字符串或 None")
+        return call_tag.strip()
+
+    def enqueue_script_steps(
+        self,
+        steps: Sequence[MockScriptedStep],
+        *,
+        call_tag: str | None = None,
+    ) -> None:
+        """按 FIFO 顺序向指定 `call_tag`（或全局默认队列）追加一个或多个脚本步骤。
+
+        做什么：
+            校验队列键与每个步骤类型后依次入队；在后续 `generate()` 中优先于
+            `register_handler` 与内置模板按序消费。
+
+        为什么这么做（M4-P2）：
+            便于在离线单测中一次性编排“第 1 步调用工具 → 第 2 步输出强类型终稿”的
+            多轮认知往返脚本。
+        """
+        queue_key = self._normalize_queue_key(call_tag)
+        validated_steps: list[MockScriptedStep] = []
+        for idx, step in enumerate(steps):
+            if not isinstance(step, MockScriptedStep):
+                raise ValueError(
+                    f"steps[{idx}] 必须为 MockScriptedStep，实际收到: {type(step).__name__}"
+                )
+            validated_steps.append(step)
+
+        queue = self._script_queues.setdefault(queue_key, deque())
+        queue.extend(validated_steps)
+
+    def enqueue_tool_call_step(
+        self,
+        tool_calls: Sequence[ToolCallDTO | Mapping[str, Any]],
+        *,
+        call_tag: str | None = None,
+        text: str = "",
+        thinking: str | None = None,
+        conversation_id: str | None = None,
+        tool_mode_used: _ToolModeUsed | None = None,
+        predicate: MockStepPredicate | None = None,
+    ) -> MockScriptedStep:
+        """便捷入队一个 `stop_reason='TOOL_CALLS'` 的脚本步骤并返回该步骤对象。"""
+        normalized_calls = _normalize_scripted_tool_calls(tool_calls)
+        step = MockScriptedStep(
+            stop_reason="TOOL_CALLS",
+            tool_calls=normalized_calls,
+            text=text,
+            thinking=thinking,
+            conversation_id=conversation_id,
+            tool_mode_used=tool_mode_used,
+            predicate=predicate,
+        )
+        self.enqueue_script_steps((step,), call_tag=call_tag)
+        return step
+
+    def enqueue_final_answer_step(
+        self,
+        payload: Any,
+        *,
+        call_tag: str | None = None,
+        text: str | None = None,
+        thinking: str | None = None,
+        conversation_id: str | None = None,
+        tool_mode_used: _ToolModeUsed | None = None,
+        predicate: MockStepPredicate | None = None,
+    ) -> MockScriptedStep:
+        """便捷入队一个 `stop_reason='END_TURN'` 的终稿脚本步骤并返回该步骤对象。"""
+        step = MockScriptedStep(
+            stop_reason="END_TURN",
+            payload=payload,
+            text=text,
+            thinking=thinking,
+            conversation_id=conversation_id,
+            tool_mode_used=tool_mode_used,
+            predicate=predicate,
+        )
+        self.enqueue_script_steps((step,), call_tag=call_tag)
+        return step
+
+    def clear_script_queue(
+        self,
+        *,
+        call_tag: str | None = None,
+        clear_all: bool = False,
+    ) -> None:
+        """清空指定 `call_tag` 队列；当 `clear_all=True` 时清空全部脚本队列。"""
+        if clear_all:
+            self._script_queues.clear()
+            return
+        queue_key = self._normalize_queue_key(call_tag)
+        self._script_queues.pop(queue_key, None)
+
+    def pending_script_count(self, *, call_tag: str | None = None) -> int:
+        """返回指定 `call_tag`（或全局默认队列）剩余未消费的脚本步骤数。"""
+        queue_key = self._normalize_queue_key(call_tag)
+        queue = self._script_queues.get(queue_key)
+        return len(queue) if queue is not None else 0
+
+    def _pop_scripted_step(
+        self,
+        request: LLMGenerateRequest[Any],
+    ) -> MockScriptedStep | None:
+        """按“专属 `call_tag` 队列 > 全局默认队列”优先级弹出下一条脚本步骤。"""
+        tag = (
+            request.call_tag.strip()
+            if isinstance(request.call_tag, str) and request.call_tag.strip()
+            else None
+        )
+        if tag is not None:
+            tag_queue = self._script_queues.get(tag)
+            if tag_queue:
+                return tag_queue.popleft()
+        default_queue = self._script_queues.get(None)
+        if default_queue:
+            return default_queue.popleft()
+        return None
 
     def register_handler(self, call_tag: str, handler: MockHandler) -> None:
         """为指定 `call_tag` 注册自定义同步或异步回复处理器（优先级高于内置模板）。
@@ -718,24 +982,78 @@ class DeterministicMockProvider(BaseLLMProvider):
             完整强类型 `LLMResponse[TModel]`。
         """
         t0 = time.perf_counter()
+        self._recorded_requests.append(request)
         self._call_count += 1
-        conv_id = (
-            request.conversation_id
-            or f"mock-conv-{request.role_tier.lower()}-{self._call_count:03d}"
-        )
 
         if self._profile.simulated_delay_ms > 0:
             await asyncio.sleep(self._profile.simulated_delay_ms / 1000.0)
 
-        raw_payload, used_reflection = await self._resolve_raw_payload(request)
-        text, structured_data, parsed_model = self._validate_and_format_output(
-            raw_payload,
-            request.response_model,
-            used_reflection=used_reflection,
+        scripted_step = self._pop_scripted_step(request)
+        conv_id = (
+            scripted_step.conversation_id
+            if scripted_step is not None and scripted_step.conversation_id is not None
+            else (
+                request.conversation_id
+                or f"mock-conv-{request.role_tier.lower()}-{self._call_count:03d}"
+            )
         )
 
+        tool_calls: list[ToolCallDTO] = []
+        stop_reason: StopReasonEnum = "END_TURN"
+        explicit_tool_mode: _ToolModeUsed | None = None
+
+        if scripted_step is not None:
+            if scripted_step.predicate is not None and not scripted_step.predicate(request):
+                raise LlmConfigError(
+                    f"MockScriptedStep 前置断言未通过（call_tag={request.call_tag!r}, call_count={self._call_count}）"
+                )
+            if scripted_step.error is not None:
+                raise scripted_step.error
+
+            stop_reason = scripted_step.stop_reason
+            explicit_tool_mode = scripted_step.tool_mode_used
+
+            if stop_reason == "TOOL_CALLS":
+                # 工具调用步跳过终稿 response_model 校验，原样透传脚本 tool_calls（含越权测试场景）
+                tool_calls = list(scripted_step.tool_calls)
+                if scripted_step.text is not None:
+                    text = scripted_step.text
+                elif scripted_step.payload is not None:
+                    text = str(scripted_step.payload)
+                else:
+                    text = ""
+                structured_data = None
+                parsed_model = None
+            else:
+                raw_script_payload = (
+                    scripted_step.payload
+                    if scripted_step.payload is not None
+                    else (
+                        scripted_step.text
+                        if scripted_step.text is not None
+                        else _build_plain_text_fallback(request)
+                    )
+                )
+                text, structured_data, parsed_model = self._validate_and_format_output(
+                    raw_script_payload,
+                    request.response_model,
+                    used_reflection=False,
+                )
+                if scripted_step.text is not None and scripted_step.payload is not None:
+                    text = scripted_step.text
+        else:
+            raw_payload, used_reflection = await self._resolve_raw_payload(request)
+            text, structured_data, parsed_model = self._validate_and_format_output(
+                raw_payload,
+                request.response_model,
+                used_reflection=used_reflection,
+            )
+
         thinking_chunks: list[str] = []
-        if request.enable_thinking:
+        if scripted_step is not None and scripted_step.thinking is not None:
+            if scripted_step.thinking:
+                thinking_chunks = [scripted_step.thinking]
+        elif request.enable_thinking:
             tag_label = request.call_tag or "default"
             thinking_chunks = [
                 f"[mock-thinking:{request.role_tier}] 正在分析请求上下文（call_tag={tag_label}）。",
@@ -770,7 +1088,7 @@ class DeterministicMockProvider(BaseLLMProvider):
                 seq += 1
 
         latency_ms = max(0, int(round((time.perf_counter() - t0) * 1000.0)))
-        prompt_tokens = _estimate_tokens(request.system_prompt) + _estimate_tokens(request.prompt)
+        prompt_tokens = _estimate_request_prompt_tokens(request)
         completion_tokens = _estimate_tokens(text)
         thinking_tokens = _estimate_tokens(thinking_log)
         usage = TokenUsageDTO(
@@ -779,6 +1097,13 @@ class DeterministicMockProvider(BaseLLMProvider):
             thinking_tokens=thinking_tokens,
             total_tokens=prompt_tokens + completion_tokens + thinking_tokens,
         )
+        tool_mode_used = _resolve_mock_tool_mode(
+            request,
+            explicit_tool_mode,
+            has_tool_calls=bool(tool_calls),
+        )
+        image_count_sent = _count_request_images(request)
+        model_used = request.model_override or _MOCK_BACKEND_NAME
 
         meta = LLMResponseMeta(
             role_tier=request.role_tier,
@@ -790,6 +1115,9 @@ class DeterministicMockProvider(BaseLLMProvider):
             used_schema_fallback=False,
             injection_mode_used="INLINE_PROMPT",
             usage=usage,
+            tool_mode_used=tool_mode_used,
+            image_count_sent=image_count_sent,
+            model_used=model_used,
         )
         return LLMResponse[TModel](
             text=text,
@@ -800,6 +1128,8 @@ class DeterministicMockProvider(BaseLLMProvider):
             backend_used=_MOCK_BACKEND_NAME,
             latency_ms=latency_ms,
             meta=meta,
+            tool_calls=tool_calls,
+            stop_reason=stop_reason,
         )
 
     async def health_check(self, timeout_sec: float = 10.0) -> ProviderHealthDTO:
@@ -818,4 +1148,6 @@ __all__: list[str] = [
     "BUILTIN_CALL_TAGS",
     "DeterministicMockProvider",
     "MockHandler",
+    "MockScriptedStep",
+    "MockStepPredicate",
 ]
