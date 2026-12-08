@@ -41,8 +41,8 @@ ANTI_TOOL_CALL_GUARD_TEXT: str = (
 """当 `allow_mcp_tools=False` 且无图像附件时自动附加到系统提示词尾部的防误调工具声明。"""
 
 ATTACHMENTS_READ_GUARD_TEXT: str = (
-    "[执行边界约束] 本次调用仅允许读取本次清单中明确列出的当前工作区 `attachments/` 目录下的图像附件，"
-    "严禁越界读取清单外的任何本地文件、修改文件、执行终端命令或调用任何外部 MCP 工具。"
+    "[执行边界约束] 本次调用仅允许读取本次清单中明确列出的受控图像附件路径，"
+    "严禁越界读取清单外的任何本地文件（含当前工作目录内其他文件）、修改文件、执行终端命令或调用任何外部 MCP 工具。"
 )
 """当 `allow_mcp_tools=False` 且携带图像附件时附加的受控看图边界声明。"""
 
@@ -77,11 +77,13 @@ class StagedAttachments:
     """单步图像附件物化结果。
 
     做什么：
-        记录本次步级附件存放目录 `step_dir` 及 `image_id -> 工作区相对引用路径` 映射表。
+        记录本次步级附件存放目录 `step_dir`、`image_id -> 引用路径` 映射表，
+        以及按清单顺序排列的已物化图像绝对路径元组 `staged_files`。
     """
 
     step_dir: Path
     image_ref_map: dict[str, str]
+    staged_files: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -397,27 +399,37 @@ class PromptWorkspaceBuilder:
         *,
         step_id: str | None = None,
         max_image_bytes: int = DEFAULT_MAX_IMAGE_BYTES,
+        isolate_outside_cwd: bool = False,
     ) -> StagedAttachments:
-        """在指定隔离工作区的步级子目录中物化图像附件，返回引用路径映射。
+        """在受控步级子目录中物化图像附件，返回引用路径映射与精确文件清单。
 
         做什么：
-            在 `<workspace_dir>/attachments/<step_id>/` 下将每张 `ImageAttachmentDTO`
-            从 `base64_data` 或 `local_path` 写入独立文件，严格校验文件存在性与单图字节上限，
-            返回步级目录与 `{image_id: "@attachments/<step_id>/<filename>"}` 映射。
+            - 当 `isolate_outside_cwd=False`（默认，保持兼容）：在 `<workspace_dir>/attachments/<step_id>/`
+              落盘图像并返回 `@attachments/<step_id>/<filename>` 相对引用；
+            - 当 `isolate_outside_cwd=True`（M4 强制隔离门禁带图模式）：在独立于任务 `cwd`
+              但仍严格位于 `workspace_root` 下的 `<workspace_root>/_staged_attachments/<step_id>/`
+              落盘图像，并返回规范化 POSIX 绝对路径引用及 `staged_files` 绝对路径清单，
+              配合 `deny: read_file(<cwd>)` + `allow: read_file(<manifest_file>)` 实现
+              同一 `cwd` 清单外文件的权限层彻底拒绝。
 
-        为什么这么做（M4-P2 阶段 3）：
-            按步分子目录物化图像可确保取消/结束时精准清理本次附件而不误删并发任务的附件，
-            同时为 `serialize_messages_for_envelope_prompt` 提供确定性相对引用路径。
+        为什么这么做（M4-P2 阶段 3 / 阶段 5 整改）：
+            按步分子目录物化图像可确保取消/结束时精准清理本次附件而不误删并发任务附件；
+            将隔离模式附件物理分离出 `cwd` 可使 `agy` 的 `Deny > Ask > Allow` 权限引擎在不阻断
+            清单内图片读取的前提下，无条件封锁整个 `cwd` 目录。
         """
         if max_image_bytes <= 0:
             raise LlmConfigError("max_image_bytes 必须为正整数")
 
         resolved_ws = self._assert_within_root(workspace_dir)
         step_seg = self._sanitize_path_segment(step_id, default=f"step_{uuid.uuid4().hex[:12]}")
-        step_dir = self._assert_within_root(resolved_ws / "attachments" / step_seg)
+        if isolate_outside_cwd:
+            step_dir = self._assert_within_root(self._workspace_root / "_staged_attachments" / step_seg)
+        else:
+            step_dir = self._assert_within_root(resolved_ws / "attachments" / step_seg)
         step_dir.mkdir(parents=True, exist_ok=True)
 
         image_ref_map: dict[str, str] = {}
+        staged_files: list[Path] = []
         try:
             for idx, att in enumerate(images, start=1):
                 if att.image_id in image_ref_map:
@@ -468,13 +480,23 @@ class PromptWorkspaceBuilder:
                     )
 
                 target_file.write_bytes(raw_bytes)
-                rel_ref = f"@attachments/{step_seg}/{file_name}"
+                resolved_target = target_file.resolve()
+                staged_files.append(resolved_target)
+                rel_ref = (
+                    resolved_target.as_posix()
+                    if isolate_outside_cwd
+                    else f"@attachments/{step_seg}/{file_name}"
+                )
                 image_ref_map[att.image_id] = rel_ref
         except Exception:
             self.cleanup_step_dir(step_dir)
             raise
 
-        return StagedAttachments(step_dir=step_dir, image_ref_map=image_ref_map)
+        return StagedAttachments(
+            step_dir=step_dir,
+            image_ref_map=image_ref_map,
+            staged_files=tuple(staged_files),
+        )
 
     def cleanup_step_dir(self, step_dir: Path | None) -> None:
         """安全清理单步附件或临时目录（严格校验位于 `workspace_root` 子树内）。"""

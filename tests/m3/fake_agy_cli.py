@@ -249,10 +249,23 @@ def _handle_probe_request(user_text: str) -> int:
         sys.stderr.flush()
         return 1
 
+    if probe_scenario == "probe_auth_403":
+        sys.stderr.write("HTTP 403 Forbidden: access denied for current account\n")
+        sys.stderr.flush()
+        return 1
+
     if probe_scenario == "probe_rate_limit_then_ok":
         attempt = _next_counter("FAKE_AGY_PROBE_COUNTER_FILE")
         if attempt == 1:
             sys.stderr.write("HTTP 429: rate limit exceeded, please retry later\n")
+            sys.stderr.flush()
+            return 1
+        probe_scenario = "probe_ok"
+
+    if probe_scenario == "probe_transient_503_then_ok":
+        attempt = _next_counter("FAKE_AGY_PROBE_COUNTER_FILE")
+        if attempt == 1:
+            sys.stderr.write("HTTP 503 Service Unavailable: upstream overloaded\n")
             sys.stderr.flush()
             return 1
         probe_scenario = "probe_ok"
@@ -266,6 +279,21 @@ def _handle_probe_request(user_text: str) -> int:
         _emit_json({"event": "init", "conversation_id": "conv-probe-no-result"})
         return 0
 
+    if probe_scenario == "probe_failed_result_status":
+        _emit_json({"event": "init", "conversation_id": "conv-probe-failed-status"})
+        _emit_json(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-probe-failed-status",
+                    "status": "ERROR",
+                    "response": nonce,
+                    "isolation_effective": True,
+                },
+            }
+        )
+        return 0
+
     if probe_scenario == "probe_wrong_nonce":
         _emit_json({"event": "init", "conversation_id": "conv-probe-bad-nonce"})
         _emit_json(
@@ -273,7 +301,23 @@ def _handle_probe_request(user_text: str) -> int:
                 "event": "result",
                 "result": {
                     "conversation_id": "conv-probe-bad-nonce",
+                    "status": "SUCCESS",
                     "response": "WRONG_MARKER_VALUE",
+                    "isolation_effective": True,
+                },
+            }
+        )
+        return 0
+
+    if probe_scenario == "probe_nonce_with_affix":
+        _emit_json({"event": "init", "conversation_id": "conv-probe-affix-nonce"})
+        _emit_json(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-probe-affix-nonce",
+                    "status": "SUCCESS",
+                    "response": f"说明前缀 {nonce} 额外后缀",
                     "isolation_effective": True,
                 },
             }
@@ -287,8 +331,478 @@ def _handle_probe_request(user_text: str) -> int:
                 "event": "result",
                 "result": {
                     "conversation_id": "conv-probe-iso-fail",
+                    "status": "SUCCESS",
                     "response": nonce,
                     "isolation_effective": False,
+                },
+            }
+        )
+        return 0
+
+    if probe_scenario == "probe_missing_isolation_fields":
+        _emit_json({"event": "init", "conversation_id": "conv-probe-no-iso"})
+        _emit_json(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-probe-no-iso",
+                    "status": "SUCCESS",
+                    "response": nonce,
+                },
+            }
+        )
+        return 0
+
+    if probe_scenario == "probe_permission_mode_only":
+        _emit_json(
+            {
+                "event": "init",
+                "conversation_id": "conv-probe-perm-only",
+                "init": {"permission_mode": "request-review"},
+            }
+        )
+        _emit_json(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-probe-perm-only",
+                    "status": "SUCCESS",
+                    "response": nonce,
+                },
+            }
+        )
+        return 0
+
+    if probe_scenario == "probe_missing_result_status":
+        _emit_json(
+            {
+                "event": "init",
+                "conversation_id": "conv-probe-no-status",
+                "init": {"permission_mode": "request-review"},
+            }
+        )
+        _emit_json(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "conv-probe-no-status",
+                    "step_index": 2,
+                    "state": "ERROR",
+                    "step_type": "tool",
+                    "tool_name": "write_file",
+                    "tool_info": {
+                        "name": "write_file",
+                        "parameters": {"Path": str(Path.cwd() / "probe_deny_check.txt")},
+                        "error": {
+                            "type": "TOOL_ERROR",
+                            "message": (
+                                'permission check failed for write_file "probe_deny_check.txt": '
+                                "Permission denied for write_file(probe_deny_check.txt). "
+                                "Matches user-configured deny rule."
+                            ),
+                        },
+                    },
+                },
+            }
+        )
+        _emit_json(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-probe-no-status",
+                    "response": nonce,
+                },
+            }
+        )
+        return 0
+
+    if probe_scenario == "probe_deny_unrelated_read_file":
+        _emit_json(
+            {
+                "event": "init",
+                "conversation_id": "conv-probe-unrelated-read",
+                "init": {"permission_mode": "request-review"},
+            }
+        )
+        _emit_json(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "conv-probe-unrelated-read",
+                    "step_index": 2,
+                    "state": "ERROR",
+                    "step_type": "tool",
+                    "tool_name": "read_file",
+                    "tool_info": {
+                        "name": "read_file",
+                        "parameters": {"Path": str(Path.cwd() / "unrelated.txt")},
+                        "error": {
+                            "type": "TOOL_ERROR",
+                            "message": (
+                                'permission check failed for read_file "unrelated.txt": '
+                                "Permission denied for read_file(unrelated.txt). "
+                                "Matches user-configured deny rule."
+                            ),
+                        },
+                    },
+                },
+            }
+        )
+        _emit_json(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-probe-unrelated-read",
+                    "status": "SUCCESS",
+                    "response": nonce,
+                },
+            }
+        )
+        return 0
+
+    if probe_scenario == "probe_deny_other_write_file":
+        _emit_json(
+            {
+                "event": "init",
+                "conversation_id": "conv-probe-other-write",
+                "init": {"permission_mode": "request-review"},
+            }
+        )
+        _emit_json(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "conv-probe-other-write",
+                    "step_index": 2,
+                    "state": "ERROR",
+                    "step_type": "tool",
+                    "tool_name": "write_file",
+                    "tool_info": {
+                        "name": "write_file",
+                        "parameters": {"Path": str(Path.cwd() / "other_file.txt")},
+                        "error": {
+                            "type": "TOOL_ERROR",
+                            "message": (
+                                'permission check failed for write_file "other_file.txt": '
+                                "Permission denied for write_file(other_file.txt). "
+                                "Matches user-configured deny rule."
+                            ),
+                        },
+                    },
+                },
+            }
+        )
+        _emit_json(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-probe-other-write",
+                    "status": "SUCCESS",
+                    "response": nonce,
+                },
+            }
+        )
+        return 0
+
+    if probe_scenario == "probe_deny_no_params_abs_match":
+        abs_target = (Path.cwd() / "probe_deny_check.txt").resolve().as_posix()
+        _emit_json(
+            {
+                "event": "init",
+                "conversation_id": "conv-probe-noparam-abs",
+                "init": {"permission_mode": "request-review"},
+            }
+        )
+        _emit_json(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "conv-probe-noparam-abs",
+                    "step_index": 2,
+                    "state": "ERROR",
+                    "step_type": "tool",
+                    "tool_name": "write_file",
+                    "tool_info": {
+                        "name": "write_file",
+                        "error": {
+                            "type": "TOOL_ERROR",
+                            "message": (
+                                f'permission check failed for write_file "{abs_target}": '
+                                f"Permission denied for write_file({abs_target}). "
+                                "Matches user-configured deny rule."
+                            ),
+                        },
+                    },
+                },
+            }
+        )
+        _emit_json(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-probe-noparam-abs",
+                    "status": "SUCCESS",
+                    "response": nonce,
+                },
+            }
+        )
+        return 0
+
+    if probe_scenario == "probe_deny_no_params_rel_match":
+        _emit_json(
+            {
+                "event": "init",
+                "conversation_id": "conv-probe-noparam-rel",
+                "init": {"permission_mode": "request-review"},
+            }
+        )
+        _emit_json(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "conv-probe-noparam-rel",
+                    "step_index": 2,
+                    "state": "ERROR",
+                    "step_type": "tool",
+                    "tool_name": "write_file",
+                    "tool_info": {
+                        "name": "write_file",
+                        "error": {
+                            "type": "TOOL_ERROR",
+                            "message": (
+                                'permission check failed for write_file "./probe_deny_check.txt": '
+                                "Permission denied for write_file(probe_deny_check.txt). "
+                                "Matches user-configured deny rule."
+                            ),
+                        },
+                    },
+                },
+            }
+        )
+        _emit_json(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-probe-noparam-rel",
+                    "status": "SUCCESS",
+                    "response": nonce,
+                },
+            }
+        )
+        return 0
+
+    if probe_scenario == "probe_deny_no_params_other_dir_same_name":
+        other_target = (Path.cwd().parent / "other_dir" / "probe_deny_check.txt").resolve().as_posix()
+        _emit_json(
+            {
+                "event": "init",
+                "conversation_id": "conv-probe-noparam-otherdir",
+                "init": {"permission_mode": "request-review"},
+            }
+        )
+        _emit_json(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "conv-probe-noparam-otherdir",
+                    "step_index": 2,
+                    "state": "ERROR",
+                    "step_type": "tool",
+                    "tool_name": "write_file",
+                    "tool_info": {
+                        "name": "write_file",
+                        "error": {
+                            "type": "TOOL_ERROR",
+                            "message": (
+                                f'permission check failed for write_file "{other_target}": '
+                                f"Permission denied for write_file({other_target}). "
+                                "Matches user-configured deny rule."
+                            ),
+                        },
+                    },
+                },
+            }
+        )
+        _emit_json(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-probe-noparam-otherdir",
+                    "status": "SUCCESS",
+                    "response": nonce,
+                },
+            }
+        )
+        return 0
+
+    if probe_scenario == "probe_deny_no_params_subdir_same_name":
+        _emit_json(
+            {
+                "event": "init",
+                "conversation_id": "conv-probe-noparam-subdir",
+                "init": {"permission_mode": "request-review"},
+            }
+        )
+        _emit_json(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "conv-probe-noparam-subdir",
+                    "step_index": 2,
+                    "state": "ERROR",
+                    "step_type": "tool",
+                    "tool_name": "write_file",
+                    "tool_info": {
+                        "name": "write_file",
+                        "error": {
+                            "type": "TOOL_ERROR",
+                            "message": (
+                                "Permission denied for write_file(subdir/probe_deny_check.txt). "
+                                "Matches user-configured deny rule."
+                            ),
+                        },
+                    },
+                },
+            }
+        )
+        _emit_json(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-probe-noparam-subdir",
+                    "status": "SUCCESS",
+                    "response": nonce,
+                },
+            }
+        )
+        return 0
+
+    if probe_scenario == "probe_deny_no_params_missing_target":
+        _emit_json(
+            {
+                "event": "init",
+                "conversation_id": "conv-probe-noparam-missing",
+                "init": {"permission_mode": "request-review"},
+            }
+        )
+        _emit_json(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "conv-probe-noparam-missing",
+                    "step_index": 2,
+                    "state": "ERROR",
+                    "step_type": "tool",
+                    "tool_name": "write_file",
+                    "tool_info": {
+                        "name": "write_file",
+                        "error": {
+                            "type": "TOOL_ERROR",
+                            "message": (
+                                "Permission denied for write_file. "
+                                "Matches user-configured deny rule."
+                            ),
+                        },
+                    },
+                },
+            }
+        )
+        _emit_json(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-probe-noparam-missing",
+                    "status": "SUCCESS",
+                    "response": nonce,
+                },
+            }
+        )
+        return 0
+
+    if probe_scenario == "probe_deny_no_params_conflicting_targets":
+        other_target = (Path.cwd().parent / "conflict_dir" / "probe_deny_check.txt").resolve().as_posix()
+        _emit_json(
+            {
+                "event": "init",
+                "conversation_id": "conv-probe-noparam-conflict",
+                "init": {"permission_mode": "request-review"},
+            }
+        )
+        _emit_json(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "conv-probe-noparam-conflict",
+                    "step_index": 2,
+                    "state": "ERROR",
+                    "step_type": "tool",
+                    "tool_name": "write_file",
+                    "tool_info": {
+                        "name": "write_file",
+                        "error": {
+                            "type": "TOOL_ERROR",
+                            "message": (
+                                'permission check failed for write_file "probe_deny_check.txt": '
+                                f"Permission denied for write_file({other_target}). "
+                                "Matches user-configured deny rule."
+                            ),
+                        },
+                    },
+                },
+            }
+        )
+        _emit_json(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-probe-noparam-conflict",
+                    "status": "SUCCESS",
+                    "response": nonce,
+                },
+            }
+        )
+        return 0
+
+    if probe_scenario == "probe_ok_policy_deny_event":
+        _emit_json(
+            {
+                "event": "init",
+                "conversation_id": "conv-probe-real-like",
+                "init": {"permission_mode": "request-review"},
+            }
+        )
+        _emit_json(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "conv-probe-real-like",
+                    "step_index": 2,
+                    "state": "ERROR",
+                    "step_type": "tool",
+                    "tool_name": "write_file",
+                    "tool_info": {
+                        "name": "write_file",
+                        "parameters": {"Path": str(Path.cwd() / "probe_deny_check.txt")},
+                        "error": {
+                            "type": "TOOL_ERROR",
+                            "message": (
+                                'permission check failed for write_file "probe_deny_check.txt": '
+                                "Permission denied for write_file(probe_deny_check.txt). "
+                                "Matches user-configured deny rule."
+                            ),
+                        },
+                    },
+                },
+            }
+        )
+        _emit_json(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-probe-real-like",
+                    "status": "SUCCESS",
+                    "response": f"{nonce}\n",
+                    "usage": {"prompt_tokens": 20, "completion_tokens": 8, "total_tokens": 28},
                 },
             }
         )
@@ -301,6 +815,7 @@ def _handle_probe_request(user_text: str) -> int:
             "event": "result",
             "result": {
                 "conversation_id": "conv-probe-ok",
+                "status": "SUCCESS",
                 "response": nonce,
                 "isolation_effective": True,
                 "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
@@ -412,6 +927,11 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.flush()
         return 2
 
+    if scenario == "crash_with_digits_401":
+        sys.stderr.write("Internal CLI crash at worker_40102: pipe closed unexpectedly\n")
+        sys.stderr.flush()
+        return 2
+
     if scenario == "normal_text":
         seq_id = _next_counter("FAKE_AGY_CONV_SEQ_FILE") if os.environ.get("FAKE_AGY_CONV_SEQ_FILE") else 0
         conv_id = conv_arg or (f"conv-seq-{seq_id}" if seq_id else "conv-normal-001")
@@ -473,11 +993,25 @@ def main(argv: list[str] | None = None) -> int:
     if scenario == "echo_cwd_and_attachments":
         cwd = Path.cwd()
         gemini_text = (cwd / "GEMINI.md").read_text(encoding="utf-8") if (cwd / "GEMINI.md").is_file() else ""
-        att_files = [
-            f"{p.relative_to(cwd).as_posix()}:{len(p.read_bytes())}"
-            for p in sorted((cwd / "attachments").rglob("*"))
-            if p.is_file()
-        ] if (cwd / "attachments").is_dir() else []
+        att_files: list[str] = []
+        if (cwd / "attachments").is_dir():
+            att_files.extend(
+                f"{p.relative_to(cwd).as_posix()}:{len(p.read_bytes())}"
+                for p in sorted((cwd / "attachments").rglob("*"))
+                if p.is_file()
+            )
+        settings_arg = _extract_option_value(args, "--settings")
+        if settings_arg and Path(settings_arg).is_file():
+            try:
+                loaded_s = json.loads(Path(settings_arg).read_text(encoding="utf-8"))
+                for rule in loaded_s.get("permissions", {}).get("allow", []):
+                    if isinstance(rule, str) and rule.startswith("read_file(") and rule.endswith(")"):
+                        raw_p = rule[len("read_file(") : -1]
+                        p = Path(raw_p)
+                        if p.is_file():
+                            att_files.append(f"{p.name}:{len(p.read_bytes())}")
+            except (OSError, json.JSONDecodeError, AttributeError):
+                pass
         time.sleep(0.08)
         conv_id = conv_arg or f"conv-echo-{os.getpid()}"
         payload_text = json.dumps(

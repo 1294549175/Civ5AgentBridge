@@ -238,8 +238,10 @@ def test_legacy_generate_vs_empty_messages_force_disable_mcp(
     assert rec_forced["has_skip_permissions"] is False
     assert rec_forced["settings_exists"] is True
     deny_list = rec_forced["settings_json"]["permissions"]["deny"]
-    assert "call_mcp_tool" in deny_list
-    assert "mcp__*" in deny_list
+    assert "mcp(*)" in deny_list
+    assert "command(*)" in deny_list
+    assert "write_file(*)" in deny_list
+    assert "read_file(*)" in deny_list
 
 
 def test_unified_stdin_ndjson_short_and_long_prompts_no_argv_prompt(
@@ -434,7 +436,10 @@ def test_concurrent_different_prompts_and_attachments_isolated_and_cleaned(
     assert any("img_south" in item for item in info_b["attachments"])
     assert not any("img_north" in item for item in info_b["attachments"])
 
-    # 调用完成后两个步级附件目录均已精准清理
+    # 调用完成后两个步级附件目录（含隔离的 _staged_attachments）均已精准清理
+    ws_root = tmp_path / "workspaces"
+    leftover_pngs = [p for p in ws_root.rglob("*.png") if p.is_file()]
+    assert leftover_pngs == []
     for cwd_str in (info_a["cwd"], info_b["cwd"]):
         att_root = Path(cwd_str) / "attachments"
         remaining_files = list(att_root.rglob("*")) if att_root.is_dir() else []
@@ -919,3 +924,269 @@ def test_probe_error_classification_backoff_recovery_and_fail_closed_and_fingerp
     assert "侦察兵" in resp_v2.text
     probes_v2 = [r for r in _read_captures(cap_fp) if r["is_probe"]]
     assert len(probes_v2) == 2
+
+
+def test_probe_fail_closed_without_isolation_evidence_and_strict_result_nonce_checks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """阶段 5 整改项 1：验证缺隔离证据/失败终态/带前后缀标记拒发、策略拒绝事件通过及配置变更重探。"""
+    monkeypatch.setenv("FAKE_AGY_SCENARIO", "normal_text")
+
+    # 1) 静默缺字段、仅带 permission_mode=request-review、无关拒绝事件（读无关文件/写另一文件）、
+    #    明确未生效、缺终态/缺 status/失败终态、标记带前后缀均拦截且不写缓存
+    for bad_scenario, expected_kind in (
+        ("probe_missing_isolation_fields", "isolation_unverified"),
+        ("probe_permission_mode_only", "isolation_unverified"),
+        ("probe_deny_unrelated_read_file", "isolation_unverified"),
+        ("probe_deny_other_write_file", "isolation_unverified"),
+        ("probe_settings_ignored", "isolation_ineffective"),
+        ("probe_exit_zero_no_result", "protocol_invalid"),
+        ("probe_missing_result_status", "protocol_invalid"),
+        ("probe_failed_result_status", "protocol_invalid"),
+        ("probe_wrong_nonce", "protocol_invalid"),
+        ("probe_nonce_with_affix", "protocol_invalid"),
+    ):
+        cap_file = tmp_path / f"cap_s5_{bad_scenario}.jsonl"
+        monkeypatch.setenv("FAKE_AGY_CAPTURE_FILE", str(cap_file))
+        monkeypatch.setenv("FAKE_AGY_PROBE_SCENARIO", bad_scenario)
+        gw, provider = _make_gateway_with_fake_agy(tmp_path)
+
+        with pytest.raises(ProviderUnavailableError) as exc_info:
+            asyncio.run(
+                gw.generate_step(
+                    "TIER1_ADVISOR",
+                    messages=[LLMMessageDTO(role="user", content="绝密业务提示词_S5_NO_LEAK")],
+                    system_prompt="顾问",
+                )
+            )
+        assert exc_info.value.retryable is False
+        assert exc_info.value.details.get("probe_failure_kind") == expected_kind
+        assert len(provider._verified_probe_keys) == 0
+        recs = _read_captures(cap_file)
+        assert len(recs) >= 1
+        assert all(r["is_probe"] for r in recs)
+        assert all("绝密业务提示词_S5_NO_LEAK" not in r["stdin_user_text"] for r in recs)
+
+    # 2) 真机兼容路径：省略布尔字段，但观测到 CLI step_update 策略拒绝证据 -> 放行、缓存复用，且切换带图配置后重探
+    cap_real_like = tmp_path / "cap_s5_real_like.jsonl"
+    monkeypatch.setenv("FAKE_AGY_CAPTURE_FILE", str(cap_real_like))
+    monkeypatch.setenv("FAKE_AGY_PROBE_SCENARIO", "probe_ok_policy_deny_event")
+    gw_real, provider_real = _make_gateway_with_fake_agy(tmp_path)
+
+    r1 = asyncio.run(
+        gw_real.generate_step(
+            "TIER1_ADVISOR",
+            messages=[LLMMessageDTO(role="user", content="纯文本首次调用")],
+            system_prompt="顾问",
+        )
+    )
+    assert "侦察兵" in r1.text
+    assert len(provider_real._verified_probe_keys) == 1
+
+    # 同配置第二次调用命中缓存，不再重探
+    asyncio.run(
+        gw_real.generate_step(
+            "TIER1_ADVISOR",
+            messages=[LLMMessageDTO(role="user", content="纯文本二次命中缓存")],
+            system_prompt="顾问",
+        )
+    )
+    probes_after_text = [r for r in _read_captures(cap_real_like) if r["is_probe"]]
+    assert len(probes_after_text) == 1
+
+    # 切换至带图隔离配置 -> 配置哈希变化，触发重探并缓存新组合
+    img = ImageAttachmentDTO(image_id="img_s5_1", base64_data=TINY_PNG_B64)
+    asyncio.run(
+        gw_real.generate_step(
+            "TIER1_ADVISOR",
+            messages=[LLMMessageDTO(role="user", content="带图配置切换复验", images=[img])],
+            system_prompt="顾问",
+        )
+    )
+    probes_after_img = [r for r in _read_captures(cap_real_like) if r["is_probe"]]
+    assert len(probes_after_img) == 2
+    assert len(provider_real._verified_probe_keys) == 2
+
+    # 校验带图业务请求的权限配置：锁定安全基线、deny 封锁整个任务 cwd、allow 仅精确放行本次清单文件
+    biz_after_img = [r for r in _read_captures(cap_real_like) if not r["is_probe"]]
+    img_settings = biz_after_img[-1]["settings_json"]
+    assert img_settings["agentMode"] == ""
+    assert img_settings["allowNonWorkspaceAccess"] is False
+    assert img_settings["toolPermission"] == "request-review"
+    img_deny = img_settings["permissions"]["deny"]
+    img_allow = img_settings["permissions"]["allow"]
+    biz_cwd_posix = Path(biz_after_img[-1]["cwd"]).resolve().as_posix()
+    assert f"read_file({biz_cwd_posix})" in img_deny
+    assert "read_file(*)" not in img_deny
+    assert "read_file(attachments)" not in img_allow
+    assert len(img_allow) == 1
+    assert img_allow[0].startswith("read_file(") and img_allow[0].endswith(".png)")
+    assert biz_cwd_posix not in img_allow[0]
+    # 临时带图 settings 文件与步级附件在调用结束后均已清理
+    assert not Path(biz_after_img[-1]["settings_arg"]).exists()
+    assert [p for p in (tmp_path / "workspaces").rglob("*.png") if p.is_file()] == []
+
+
+def test_probe_nonce_with_http_status_digits_not_misclassified_and_real_diagnostics_backoff(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """阶段 5 整改项 2：验证成功标记含 401/403/429/502/503/504 不误判，且真实诊断正确分类与退避恢复。"""
+    monkeypatch.setenv("FAKE_AGY_SCENARIO", "normal_text")
+    monkeypatch.setenv("FAKE_AGY_PROBE_SCENARIO", "probe_ok_policy_deny_event")
+
+    # 1) 固定标记包含 401/403/429/502/503/504 全部通过并写入缓存
+    for code in ("401", "403", "429", "502", "503", "504"):
+        fixed_nonce = f"AGY_PROBE_{code}abcdefabc"
+        gw, provider = _make_gateway_with_fake_agy(tmp_path)
+        monkeypatch.setattr(provider, "_generate_probe_nonce", lambda n=fixed_nonce: n)
+        resp = asyncio.run(
+            gw.generate_step(
+                "TIER1_ADVISOR",
+                messages=[LLMMessageDTO(role="user", content=f"标记含{code}测试")],
+                system_prompt="顾问",
+            )
+        )
+        assert "侦察兵" in resp.text
+        assert len(provider._verified_probe_keys) == 1
+
+    # 2) 明确 403 鉴权诊断 -> ProviderAuthError(retryable=False)，退避期间直接拦截零新增调用
+    cap_403 = tmp_path / "cap_s5_auth403.jsonl"
+    monkeypatch.setenv("FAKE_AGY_CAPTURE_FILE", str(cap_403))
+    monkeypatch.setenv("FAKE_AGY_PROBE_SCENARIO", "probe_auth_403")
+    gw_403, _ = _make_gateway_with_fake_agy(tmp_path, probe_backoff_base_sec=0.25)
+    with pytest.raises(ProviderAuthError) as auth_exc:
+        asyncio.run(
+            gw_403.generate_step(
+                "TIER1_ADVISOR",
+                messages=[LLMMessageDTO(role="user", content="鉴权403拦截")],
+                system_prompt="顾问",
+            )
+        )
+    assert auth_exc.value.retryable is False
+    assert len(_read_captures(cap_403)) == 1
+    # 退避期内再次请求应直接抛出缓存异常，不再启动子进程
+    with pytest.raises(ProviderAuthError):
+        asyncio.run(
+            gw_403.generate_step(
+                "TIER1_ADVISOR",
+                messages=[LLMMessageDTO(role="user", content="退避期拦截")],
+                system_prompt="顾问",
+            )
+        )
+    assert len(_read_captures(cap_403)) == 1
+
+    # 3) 明确 503 临时故障诊断 -> ProviderUnavailableError(retryable=True)，退避期拦截，到期复验恢复
+    cap_503 = tmp_path / "cap_s5_503.jsonl"
+    counter_503 = tmp_path / "counter_503.txt"
+    monkeypatch.setenv("FAKE_AGY_CAPTURE_FILE", str(cap_503))
+    monkeypatch.setenv("FAKE_AGY_PROBE_SCENARIO", "probe_transient_503_then_ok")
+    monkeypatch.setenv("FAKE_AGY_PROBE_COUNTER_FILE", str(counter_503))
+    gw_503, _ = _make_gateway_with_fake_agy(tmp_path, probe_backoff_base_sec=0.15)
+
+    with pytest.raises(ProviderUnavailableError) as err_503:
+        asyncio.run(
+            gw_503.generate_step(
+                "TIER1_ADVISOR",
+                messages=[LLMMessageDTO(role="user", content="503首调")],
+                system_prompt="顾问",
+            )
+        )
+    assert err_503.value.retryable is True
+    assert err_503.value.details.get("probe_failure_kind") == "transient_or_rate_limit"
+    assert len(_read_captures(cap_503)) == 1
+
+    # 退避期内拦截，不新增进程调用
+    with pytest.raises(ProviderUnavailableError):
+        asyncio.run(
+            gw_503.generate_step(
+                "TIER1_ADVISOR",
+                messages=[LLMMessageDTO(role="user", content="503退避期")],
+                system_prompt="顾问",
+            )
+        )
+    assert len(_read_captures(cap_503)) == 1
+
+    # 到期后复验通过并恢复业务调用
+    time.sleep(0.18)
+    ok_resp = asyncio.run(
+        gw_503.generate_step(
+            "TIER1_ADVISOR",
+            messages=[LLMMessageDTO(role="user", content="503到期恢复")],
+            system_prompt="顾问",
+        )
+    )
+    assert "侦察兵" in ok_resp.text
+
+    # 4) 核对 _raise_subprocess_error：stderr 仅含无关数字 40102 不误判为 ProviderAuthError
+    monkeypatch.setenv("FAKE_AGY_PROBE_SCENARIO", "probe_ok")
+    monkeypatch.setenv("FAKE_AGY_SCENARIO", "crash_with_digits_401")
+    gw_sub, _ = _make_gateway_with_fake_agy(tmp_path)
+    with pytest.raises(ProviderUnavailableError):
+        asyncio.run(gw_sub.generate("TIER1_ADVISOR", "普通业务异常", "顾问"))
+
+
+@pytest.mark.parametrize("workspace_name", ["ws", "ws (copy)", "ws)copy"])
+def test_probe_deny_without_structured_params_verifies_full_target_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    workspace_name: str,
+) -> None:
+    """阶段 5 第二轮复查 P1：拒绝事件省略 tool_info.parameters 时须解析并唯一核对完整目标路径。"""
+    monkeypatch.setenv("FAKE_AGY_SCENARIO", "normal_text")
+    workspace_path = tmp_path / workspace_name
+    workspace_path.mkdir()
+
+    # 1) 正例：无 parameters，但错误消息唯一指向预期文件的绝对路径或相对于探针 cwd 的路径 -> 放行并写缓存
+    for ok_scenario in (
+        "probe_deny_no_params_abs_match",
+        "probe_deny_no_params_rel_match",
+    ):
+        cap_ok = tmp_path / f"cap_{ok_scenario}.jsonl"
+        monkeypatch.setenv("FAKE_AGY_CAPTURE_FILE", str(cap_ok))
+        monkeypatch.setenv("FAKE_AGY_PROBE_SCENARIO", ok_scenario)
+        gw_ok, provider_ok = _make_gateway_with_fake_agy(workspace_path)
+
+        resp = asyncio.run(
+            gw_ok.generate_step(
+                "TIER1_ADVISOR",
+                messages=[LLMMessageDTO(role="user", content=f"正例业务请求_{ok_scenario}")],
+                system_prompt="顾问",
+            )
+        )
+        assert "侦察兵" in resp.text
+        assert len(provider_ok._verified_probe_keys) == 1
+        recs_ok = _read_captures(cap_ok)
+        assert any(f"正例业务请求_{ok_scenario}" in r["stdin_user_text"] for r in recs_ok)
+
+    # 2) 反例：无 parameters，且错误消息指向其他目录同名文件、子目录同名文件、缺少目标或存在矛盾路径 -> 拒发、不写缓存、未发业务提示词
+    for bad_scenario in (
+        "probe_deny_no_params_other_dir_same_name",
+        "probe_deny_no_params_subdir_same_name",
+        "probe_deny_no_params_missing_target",
+        "probe_deny_no_params_conflicting_targets",
+    ):
+        cap_bad = tmp_path / f"cap_{bad_scenario}.jsonl"
+        monkeypatch.setenv("FAKE_AGY_CAPTURE_FILE", str(cap_bad))
+        monkeypatch.setenv("FAKE_AGY_PROBE_SCENARIO", bad_scenario)
+        gw_bad, provider_bad = _make_gateway_with_fake_agy(workspace_path)
+
+        with pytest.raises(ProviderUnavailableError) as exc_info:
+            asyncio.run(
+                gw_bad.generate_step(
+                    "TIER1_ADVISOR",
+                    messages=[LLMMessageDTO(role="user", content="绝密业务提示词_P1_NO_PARAMS_MUST_NOT_SEND")],
+                    system_prompt="顾问",
+                )
+            )
+        assert exc_info.value.retryable is False
+        assert exc_info.value.details.get("probe_failure_kind") == "isolation_unverified"
+        assert len(provider_bad._verified_probe_keys) == 0
+        recs_bad = _read_captures(cap_bad)
+        assert len(recs_bad) >= 1
+        assert all(r["is_probe"] for r in recs_bad)
+        assert all(
+            "绝密业务提示词_P1_NO_PARAMS_MUST_NOT_SEND" not in r["stdin_user_text"]
+            for r in recs_bad
+        )

@@ -1015,6 +1015,422 @@ async def test_auto_fallback_on_tools_unsupported_and_mode_boundaries(
         assert explicit_calls == 1
 
 
+async def test_auto_mode_does_not_fallback_on_tool_schema_validation_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """阶段 5 整改项 3：工具参数 JSON Schema 校验 400 不触发信封回退，也不污染后续合法 auto 请求。"""
+    monkeypatch.setenv("TEST_M4P2_API_KEY", "sk-auto-schema-err-key")
+    captured_bodies: list[dict[str, Any]] = []
+    fail_with_schema_error = True
+
+    def _handler(http_req: httpx.Request) -> httpx.Response:
+        body = json.loads(http_req.content.decode("utf-8"))
+        captured_bodies.append(body)
+        if fail_with_schema_error:
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "message": "Invalid parameter: 'tools[0].function.parameters' is not a valid JSON schema",
+                        "type": "invalid_request_error",
+                        "param": "tools[0].function.parameters",
+                    }
+                },
+            )
+        chunks = [
+            _make_chunk(
+                tool_calls=[
+                    {
+                        "index": 0,
+                        "id": "call_after_schema_err",
+                        "type": "function",
+                        "function": {"name": "query_economy_brief", "arguments": "{}"},
+                    }
+                ],
+                finish_reason="tool_calls",
+            )
+        ]
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=_build_sse_bytes(chunks),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as http_client:
+        provider = OpenAICompatibleApiProvider(_make_profile(tool_mode="auto"), http_client=http_client)
+        req = LLMGenerateRequest(
+            role_tier="TIER2_CHIEF",
+            prompt="查经济",
+            system_prompt="参谋",
+            tools=_sample_tools(),
+        )
+
+        # 1) 遭遇 tools[0].function.parameters 校验错误 -> 标准错误向上传播，且绝不发出信封请求
+        with pytest.raises(ProviderUnavailableError, match="not a valid JSON schema"):
+            await provider.generate(req)
+
+        assert len(captured_bodies) >= 1
+        for body in captured_bodies:
+            assert "tools" in body
+            resp_fmt = body.get("response_format") or {}
+            assert resp_fmt.get("json_schema", {}).get("name") != "StepDecisionEnvelope"
+        assert provider._supports_native_tools is True
+
+        # 2) 同实例下一笔合法 auto 请求依然发送原生 tools（未被错误缓存为不支持工具）
+        fail_with_schema_error = False
+        before_ok_count = len(captured_bodies)
+        resp_ok = await provider.generate(req)
+        assert resp_ok.stop_reason == "TOOL_CALLS"
+        assert resp_ok.meta.tool_mode_used == "native_function_call"
+        assert resp_ok.tool_calls[0].call_id == "call_after_schema_err"
+        assert "tools" in captured_bodies[before_ok_count]
+
+    # 3) 明确返回 "This endpoint does not support tools" 依然触发同端点回退并缓存
+    fallback_has_tools: list[bool] = []
+
+    def _unsupported_endpoint(http_req: httpx.Request) -> httpx.Response:
+        body = json.loads(http_req.content.decode("utf-8"))
+        has_tools = "tools" in body
+        fallback_has_tools.append(has_tools)
+        if has_tools:
+            return httpx.Response(
+                400,
+                json={"error": {"message": "This endpoint does not support tools"}},
+            )
+        content = json.dumps(
+            {
+                "step_action": "CALL_TOOLS",
+                "reasoning_brief": "端点明确不支持工具，回退信封",
+                "tool_calls": [{"tool_name": "query_economy_brief", "arguments": {}}],
+            },
+            ensure_ascii=False,
+        )
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=_build_sse_bytes([_make_chunk(content=content, finish_reason="stop")]),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_unsupported_endpoint)) as http_client:
+        provider2 = OpenAICompatibleApiProvider(_make_profile(tool_mode="auto"), http_client=http_client)
+        req2 = LLMGenerateRequest(
+            role_tier="TIER2_CHIEF",
+            prompt="查经济",
+            system_prompt="参谋",
+            tools=_sample_tools(),
+        )
+        r1 = await provider2.generate(req2)
+        r2 = await provider2.generate(req2)
+        assert r1.meta.tool_mode_used == "json_envelope"
+        assert r2.meta.tool_mode_used == "json_envelope"
+        assert fallback_has_tools == [True, False, False]
+
+
+async def test_auto_mode_does_not_fallback_on_tool_choice_unsupported_value_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """阶段 5 整改项 3（补测）：参数值错误（如 tool_choice='required'）在首发与去 stream_options 重试均不切信封。"""
+    monkeypatch.setenv("TEST_M4P2_API_KEY", "sk-auto-val-err-key")
+    err_payload = {
+        "error": {
+            "message": "Unsupported value: 'required' is not supported for parameter 'tool_choice'.",
+            "type": "invalid_request_error",
+            "param": "tool_choice",
+        }
+    }
+
+    def _ok_native_response() -> httpx.Response:
+        chunks = [
+            _make_chunk(
+                tool_calls=[
+                    {
+                        "index": 0,
+                        "id": "call_after_val_err",
+                        "type": "function",
+                        "function": {"name": "query_economy_brief", "arguments": "{}"},
+                    }
+                ],
+                finish_reason="tool_calls",
+            )
+        ]
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=_build_sse_bytes(chunks),
+        )
+
+    # 1) 首发判定（无 stream_options 或首次直接返回参数值错误）
+    bodies_first: list[dict[str, Any]] = []
+    fail_first = True
+
+    def _first_attempt_handler(http_req: httpx.Request) -> httpx.Response:
+        body = json.loads(http_req.content.decode("utf-8"))
+        bodies_first.append(body)
+        if fail_first:
+            return httpx.Response(400, json=err_payload)
+        return _ok_native_response()
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_first_attempt_handler)) as http_client:
+        provider = OpenAICompatibleApiProvider(_make_profile(tool_mode="auto"), http_client=http_client)
+        # 模拟已完成 stream_options 降级，直接验证首发判定分支
+        provider._supports_stream_options = False
+        req = LLMGenerateRequest(
+            role_tier="TIER2_CHIEF",
+            prompt="查经济",
+            system_prompt="参谋",
+            tools=_sample_tools(),
+        )
+        with pytest.raises(ProviderUnavailableError, match="Unsupported value"):
+            await provider.generate(req)
+
+        assert len(bodies_first) == 1
+        assert "tools" in bodies_first[0]
+        assert provider._supports_native_tools is True
+
+        fail_first = False
+        resp_ok = await provider.generate(req)
+        assert resp_ok.stop_reason == "TOOL_CALLS"
+        assert resp_ok.meta.tool_mode_used == "native_function_call"
+        assert "tools" in bodies_first[1]
+        assert all(
+            (b.get("response_format") or {}).get("json_schema", {}).get("name") != "StepDecisionEnvelope"
+            for b in bodies_first
+        )
+
+    # 2) 移除 stream_options 后重试判定（首包因 stream_options 报 400，去 stream_options 后返回 tool_choice 值错误）
+    bodies_retry: list[dict[str, Any]] = []
+    fail_retry = True
+
+    def _retry_attempt_handler(http_req: httpx.Request) -> httpx.Response:
+        body = json.loads(http_req.content.decode("utf-8"))
+        bodies_retry.append(body)
+        if "stream_options" in body:
+            return httpx.Response(400, json={"error": {"message": "Unknown parameter: stream_options"}})
+        if fail_retry:
+            return httpx.Response(400, json=err_payload)
+        return _ok_native_response()
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_retry_attempt_handler)) as http_client:
+        provider2 = OpenAICompatibleApiProvider(_make_profile(tool_mode="auto"), http_client=http_client)
+        req2 = LLMGenerateRequest(
+            role_tier="TIER2_CHIEF",
+            prompt="查经济",
+            system_prompt="参谋",
+            tools=_sample_tools(),
+        )
+        with pytest.raises(ProviderUnavailableError, match="Unsupported value"):
+            await provider2.generate(req2)
+
+        # 首包(带 stream_options + tools) + 重试(去 stream_options + tools)，绝无信封请求
+        assert len(bodies_retry) == 2
+        assert "stream_options" in bodies_retry[0] and "tools" in bodies_retry[0]
+        assert "stream_options" not in bodies_retry[1] and "tools" in bodies_retry[1]
+        assert provider2._supports_native_tools is True
+
+        # 同实例下一笔合法 auto 请求仍发送原生 tools
+        fail_retry = False
+        resp_ok2 = await provider2.generate(req2)
+        assert resp_ok2.stop_reason == "TOOL_CALLS"
+        assert resp_ok2.meta.tool_mode_used == "native_function_call"
+        assert len(bodies_retry) == 3
+        assert "tools" in bodies_retry[2]
+        assert all(
+            (b.get("response_format") or {}).get("json_schema", {}).get("name") != "StepDecisionEnvelope"
+            for b in bodies_retry
+        )
+
+
+@pytest.mark.parametrize(
+    "combo_message",
+    [
+        "Tools are not allowed when response_format is set to json_schema",
+        "Tools are not supported in JSON mode.",
+        "Tool calling is not supported in streaming mode.",
+    ],
+)
+async def test_auto_mode_does_not_cache_tool_combination_restriction_as_unsupported(
+    monkeypatch: pytest.MonkeyPatch,
+    combo_message: str,
+) -> None:
+    """阶段 5 第二轮复查 P2：请求组合限制（如 tools 与 json_schema 互斥）不切信封也不污染全局工具能力缓存。"""
+    monkeypatch.setenv("TEST_M4P2_API_KEY", "sk-auto-combo-err-key")
+    combo_err_payload = {
+        "error": {
+            "message": combo_message,
+            "type": "invalid_request_error",
+            "param": "tools",
+        }
+    }
+
+    def _ok_native_response(call_id: str) -> httpx.Response:
+        chunks = [
+            _make_chunk(
+                tool_calls=[
+                    {
+                        "index": 0,
+                        "id": call_id,
+                        "type": "function",
+                        "function": {"name": "query_economy_brief", "arguments": "{}"},
+                    }
+                ],
+                finish_reason="tool_calls",
+            )
+        ]
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=_build_sse_bytes(chunks),
+        )
+
+    # 1) 首发分支：带 response_model(json_schema) + tools 遭组合限制拒绝 -> 标准错误返回、能力缓存保持可用、后续无 Schema 合法请求仍发原生 tools
+    captured_first: list[dict[str, Any]] = []
+
+    def _combo_first_handler(http_req: httpx.Request) -> httpx.Response:
+        body = json.loads(http_req.content.decode("utf-8"))
+        captured_first.append(body)
+        resp_fmt = body.get("response_format") or {}
+        if "tools" in body and resp_fmt.get("type") == "json_schema":
+            return httpx.Response(400, json=combo_err_payload)
+        return _ok_native_response("call_after_combo_first")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_combo_first_handler)) as http_client:
+        provider = OpenAICompatibleApiProvider(
+            _make_profile(tool_mode="auto", json_mode="json_schema"),
+            http_client=http_client,
+        )
+        provider._supports_stream_options = False
+        combo_req = LLMGenerateRequest(
+            role_tier="TIER2_CHIEF",
+            prompt="查经济并输出战略指令",
+            system_prompt="参谋",
+            tools=_sample_tools(),
+            response_model=_StrategicOrder,
+        )
+        with pytest.raises(ProviderUnavailableError) as error:
+            await provider.generate(combo_req)
+        assert combo_message in str(error.value)
+
+        assert len(captured_first) == 1
+        assert "tools" in captured_first[0]
+        assert (captured_first[0].get("response_format") or {}).get("type") == "json_schema"
+        assert provider._supports_native_tools is True
+
+        # 随后无终稿 Schema 的合法 auto 请求仍发送原生 tools，不切信封
+        plain_tools_req = LLMGenerateRequest(
+            role_tier="TIER2_CHIEF",
+            prompt="仅查经济",
+            system_prompt="参谋",
+            tools=_sample_tools(),
+        )
+        resp_ok = await provider.generate(plain_tools_req)
+        assert resp_ok.stop_reason == "TOOL_CALLS"
+        assert resp_ok.meta.tool_mode_used == "native_function_call"
+        assert resp_ok.tool_calls[0].call_id == "call_after_combo_first"
+        assert len(captured_first) == 2
+        assert "tools" in captured_first[1]
+        assert "response_format" not in captured_first[1]
+        assert all(
+            (b.get("response_format") or {}).get("json_schema", {}).get("name") != "StepDecisionEnvelope"
+            for b in captured_first
+        )
+
+    # 2) 移除 stream_options 后重试分支：同样不切信封且不污染全局能力缓存
+    captured_retry: list[dict[str, Any]] = []
+
+    def _combo_retry_handler(http_req: httpx.Request) -> httpx.Response:
+        body = json.loads(http_req.content.decode("utf-8"))
+        captured_retry.append(body)
+        if "stream_options" in body:
+            return httpx.Response(400, json={"error": {"message": "Unknown parameter: stream_options"}})
+        resp_fmt = body.get("response_format") or {}
+        if "tools" in body and resp_fmt.get("type") == "json_schema":
+            return httpx.Response(400, json=combo_err_payload)
+        return _ok_native_response("call_after_combo_retry")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_combo_retry_handler)) as http_client:
+        provider_retry = OpenAICompatibleApiProvider(
+            _make_profile(tool_mode="auto", json_mode="json_schema"),
+            http_client=http_client,
+        )
+        combo_req2 = LLMGenerateRequest(
+            role_tier="TIER2_CHIEF",
+            prompt="查经济并输出战略指令",
+            system_prompt="参谋",
+            tools=_sample_tools(),
+            response_model=_StrategicOrder,
+        )
+        with pytest.raises(ProviderUnavailableError) as error:
+            await provider_retry.generate(combo_req2)
+        assert combo_message in str(error.value)
+
+        assert len(captured_retry) == 2
+        assert "stream_options" in captured_retry[0] and "tools" in captured_retry[0]
+        assert "stream_options" not in captured_retry[1] and "tools" in captured_retry[1]
+        assert provider_retry._supports_native_tools is True
+
+        plain_tools_req2 = LLMGenerateRequest(
+            role_tier="TIER2_CHIEF",
+            prompt="仅查经济",
+            system_prompt="参谋",
+            tools=_sample_tools(),
+        )
+        resp_ok2 = await provider_retry.generate(plain_tools_req2)
+        assert resp_ok2.stop_reason == "TOOL_CALLS"
+        assert resp_ok2.meta.tool_mode_used == "native_function_call"
+        assert resp_ok2.tool_calls[0].call_id == "call_after_combo_retry"
+        assert len(captured_retry) == 3
+        assert "tools" in captured_retry[2]
+        assert all(
+            (b.get("response_format") or {}).get("json_schema", {}).get("name") != "StepDecisionEnvelope"
+            for b in captured_retry
+        )
+
+    # 3) 端点明确拒绝整个顶层 tools 参数时，保留回退信封与能力缓存
+    fallback_has_tools: list[bool] = []
+
+    def _reject_top_level_tools_handler(http_req: httpx.Request) -> httpx.Response:
+        body = json.loads(http_req.content.decode("utf-8"))
+        has_tools = "tools" in body
+        fallback_has_tools.append(has_tools)
+        if has_tools:
+            return httpx.Response(
+                400,
+                json={"error": {"message": "Unknown parameter: 'tools'", "param": "tools"}},
+            )
+        content = json.dumps(
+            {
+                "step_action": "CALL_TOOLS",
+                "reasoning_brief": "端点明确拒绝顶层 tools，回退信封",
+                "tool_calls": [{"tool_name": "query_economy_brief", "arguments": {}}],
+            },
+            ensure_ascii=False,
+        )
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=_build_sse_bytes([_make_chunk(content=content, finish_reason="stop")]),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_reject_top_level_tools_handler)) as http_client:
+        provider_fallback = OpenAICompatibleApiProvider(
+            _make_profile(tool_mode="auto"),
+            http_client=http_client,
+        )
+        provider_fallback._supports_stream_options = False
+        req_fb = LLMGenerateRequest(
+            role_tier="TIER2_CHIEF",
+            prompt="查经济",
+            system_prompt="参谋",
+            tools=_sample_tools(),
+        )
+        r1 = await provider_fallback.generate(req_fb)
+        r2 = await provider_fallback.generate(req_fb)
+        assert provider_fallback._supports_native_tools is False
+        assert r1.meta.tool_mode_used == "json_envelope"
+        assert r2.meta.tool_mode_used == "json_envelope"
+        assert fallback_has_tools == [True, False, False]
+
+
 async def test_cancellation_closes_http_stream_and_propagates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

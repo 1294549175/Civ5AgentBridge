@@ -31,6 +31,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -82,8 +83,14 @@ _LOGGER = logging.getLogger(__name__)
 _SUBPROCESS_TERMINATE_GRACE_SEC: float = 2.0
 """超时或取消回收子进程时，发送 `terminate()` 后的宽限等待秒数。"""
 
-_DEFAULT_PROBE_TIMEOUT_SEC: float = 20.0
-"""M4 合并能力/隔离探针的独立后台超时上限（秒）。"""
+_DEFAULT_PROBE_TIMEOUT_SEC: float = 45.0
+"""M4 合并能力/隔离探针的独立后台超时上限（秒，容纳真机受控拒绝往返）。"""
+
+_PROBE_DENY_CHECK_FILENAME: str = "probe_deny_check.txt"
+"""合并探针在独立临时目录中用于触发 `--settings` 拒绝规则校验的合成文件名。"""
+
+_SUCCESS_RESULT_STATUSES: frozenset[str] = frozenset({"success", "ok", "completed"})
+"""NDJSON `result.status` 允许视为成功终态的规范化值集合（小写）。"""
 
 _DEFAULT_PROBE_BACKOFF_BASE_SEC: float = 2.0
 """探针遇到鉴权/限流/临时故障时的基础退避秒数。"""
@@ -100,29 +107,33 @@ _REQUIRED_HELP_FLAGS: tuple[str, ...] = (
 )
 """M4 强制隔离门禁 `--help` 动态探测必须具备的 CLI 参数集合（严禁锁定版本号）。"""
 
-_AUTH_ERROR_MARKERS: tuple[str, ...] = (
+_AUTH_ERROR_PHRASES: tuple[str, ...] = (
     "unauthorized",
     "not logged in",
     "authentication",
     "login required",
     "invalid token",
     "access denied",
-    "401",
-    "403",
+    "forbidden",
+    "unauthenticated",
 )
-"""用于从 CLI `stderr` / 输出中识别鉴权或登录态失效的关键词集合（小写匹配）。"""
+"""用于从可信诊断文本中识别鉴权或登录态失效的语义短语集合（小写匹配）。"""
 
-_TRANSIENT_ERROR_MARKERS: tuple[str, ...] = (
-    "429",
+_AUTH_STATUS_CODE_RE: re.Pattern[str] = re.compile(
+    r"(?:\b(?:http(?:/\d(?:\.\d)?)?|status(?:\s+code)?|error(?:\s+code)?|code)\s*[:=]?\s*(?:401|403)\b|"
+    r"\b(?:401|403)\s+(?:unauthorized|forbidden|access\s+denied)\b)",
+    re.IGNORECASE,
+)
+"""仅匹配带明确 HTTP/状态码/错误语义边界的 401/403，避免正文或随机标记中的数字触发误判。"""
+
+_TRANSIENT_ERROR_PHRASES: tuple[str, ...] = (
     "rate limit",
     "too many requests",
     "quota exceeded",
-    "502",
-    "503",
-    "504",
     "bad gateway",
     "service unavailable",
     "temporarily unavailable",
+    "gateway timeout",
     "overloaded",
     "connection reset",
     "connection refused",
@@ -130,7 +141,14 @@ _TRANSIENT_ERROR_MARKERS: tuple[str, ...] = (
     "timeout",
     "temporary failure",
 )
-"""用于识别限流、超时或临时服务故障的关键词集合（优先于协议失效归类，支持退避复验）。"""
+"""用于识别限流、超时或临时服务故障的语义短语集合（优先于协议失效归类，支持退避复验）。"""
+
+_TRANSIENT_STATUS_CODE_RE: re.Pattern[str] = re.compile(
+    r"(?:\b(?:http(?:/\d(?:\.\d)?)?|status(?:\s+code)?|error(?:\s+code)?|code)\s*[:=]?\s*(?:429|502|503|504)\b|"
+    r"\b(?:429|502|503|504)\s+(?:too\s+many\s+requests|rate\s+limit|bad\s+gateway|service\s+unavailable|gateway\s+timeout)\b)",
+    re.IGNORECASE,
+)
+"""仅匹配带明确 HTTP/状态码/错误语义边界的 429/502/503/504，避免成功正文或随机标记误判。"""
 
 _EMPTY_PROMPT_MARKERS: tuple[str, ...] = (
     "empty prompt",
@@ -138,6 +156,20 @@ _EMPTY_PROMPT_MARKERS: tuple[str, ...] = (
     "prompt cannot be empty",
 )
 """用于识别 CLI 未正确消费 `stdin` 提示词的协议失效标记。"""
+
+
+@dataclass(frozen=True, slots=True)
+class _ProbeDenyExpectation:
+    """合并探针预期观测到的策略拒绝事件约束。
+
+    做什么：
+        将 `step_update` 拒绝证据严格绑定到本轮探针期望的工具名、工作目录与合成目标文件，
+        防止无关读取/写入其他文件的拒绝事件绕过隔离门禁。
+    """
+
+    expected_tool_name: str
+    expected_target_path: Path
+    probe_cwd: Path
 
 
 @dataclass(slots=True)
@@ -153,7 +185,11 @@ class _AgySubprocessResult:
     stderr_text: str
     model_used: str = ""
     has_result_event: bool = False
+    result_status: str | None = None
+    result_is_error: bool = False
+    diagnostic_errors: tuple[str, ...] = ()
     isolation_effective: bool | None = None
+    observed_policy_deny_evidence: bool = False
     saw_external_mcp_call: bool = False
 
 
@@ -275,6 +311,245 @@ def _extract_isolation_flag(obj: Mapping[str, Any]) -> bool | None:
         if key in obj and isinstance(obj[key], bool):
             return obj[key]
     return None
+
+
+def _matches_auth_error(diag_text: str) -> bool:
+    """基于语义短语与带边界状态码正则判定可信诊断文本是否表明鉴权失败。
+
+    做什么：
+        仅在诊断文本命中明确鉴权短语或带 HTTP/status/error 语义边界的 401/403 时返回 True。
+    为什么这么做（M4-P2 阶段 5 整改）：
+        防止成功正文、探针随机标记或日志中的无关数字片段（如 `AGY_PROBE_401...`）被误判为鉴权失败。
+    """
+    if not diag_text:
+        return False
+    lowered = diag_text.lower()
+    if any(phrase in lowered for phrase in _AUTH_ERROR_PHRASES):
+        return True
+    return bool(_AUTH_STATUS_CODE_RE.search(diag_text))
+
+
+def _matches_transient_error(diag_text: str) -> bool:
+    """基于语义短语与带边界状态码正则判定可信诊断文本是否表明限流或临时故障。
+
+    做什么：
+        仅在诊断文本命中明确限流/临时故障短语或带 HTTP/status/error 语义边界的 429/502/503/504 时返回 True。
+    为什么这么做（M4-P2 阶段 5 整改）：
+        避免探针随机标记或正常正文内嵌 `429`/`503` 等数字导致限流退避误判。
+    """
+    if not diag_text:
+        return False
+    lowered = diag_text.lower()
+    if any(phrase in lowered for phrase in _TRANSIENT_ERROR_PHRASES):
+        return True
+    return bool(_TRANSIENT_STATUS_CODE_RE.search(diag_text))
+
+
+_TOOL_PATH_PARAM_KEYS: frozenset[str] = frozenset(
+    {"path", "file_path", "target_file", "filename", "absolute_path", "filepath"}
+)
+"""用于从 `tool_info.parameters` 提取工具操作目标文件路径的规范化键集合（小写）。"""
+
+
+def _format_permission_path(path: Path) -> str:
+    """将文件路径规范化为 `agy` 权限规则稳定识别的 POSIX 绝对路径字符串。
+
+    做什么：
+        解析符号链接与相对段后统一转换为正斜杠格式（如 `C:/...`），确保 Windows 与 POSIX
+        下 `agy --settings` 的 `read_file(...)` 规则与工具调用参数一致命中。
+    """
+    return path.resolve().as_posix()
+
+
+def _normalize_target_path(raw_target: str, *, cwd: Path) -> Path | None:
+    """将工具参数或错误消息中的目标路径规范化为绝对 `Path`（空值或通配符返回 `None`）。
+
+    做什么：
+        去除首尾空白与成对外层引号，拒绝空字符串及含通配符（`*`/`?`）的模糊目标；
+        将相对路径按 `cwd` 解析并规范化，便于与本轮合成目标做完整路径比对。
+    """
+    cleaned = raw_target.strip()
+    while len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ("'", '"', "`"):
+        cleaned = cleaned[1:-1].strip()
+    if not cleaned or "*" in cleaned or "?" in cleaned:
+        return None
+    candidate = Path(cleaned)
+    if not candidate.is_absolute():
+        candidate = cwd / candidate
+    try:
+        return candidate.resolve()
+    except OSError:
+        return Path(os.path.normpath(str(candidate)))
+
+
+def _paths_equal(left: Path, right: Path) -> bool:
+    """跨平台比较两个已规范化路径是否指向同一目标（Windows 忽略盘符与大小写差异）。"""
+    return os.path.normcase(str(left)) == os.path.normcase(str(right))
+
+
+def _extract_tool_target_path_from_params(
+    parameters: Mapping[str, Any],
+    *,
+    cwd: Path,
+) -> Path | None:
+    """从 `tool_info.parameters` 提取工具操作目标文件的规范化绝对路径（缺失时返回 `None`）。"""
+    for raw_key, raw_val in parameters.items():
+        if not isinstance(raw_key, str) or raw_key.strip().lower() not in _TOOL_PATH_PARAM_KEYS:
+            continue
+        if isinstance(raw_val, str) and raw_val.strip():
+            return _normalize_target_path(raw_val, cwd=cwd)
+    return None
+
+
+def _extract_tool_target_paths_from_error_message(
+    raw_err_msg: str,
+    *,
+    expected_tool: str,
+    cwd: Path,
+) -> list[Path]:
+    """从权限拒绝错误消息中解析预期工具所报告的全部目标路径并规范化。
+
+    做什么：
+        用 CLI 的拒绝原因定位括号形式的目标末尾，保留路径中的括号。兼容带引号的目标，
+        逐个按探针 `cwd` 解析为规范绝对路径。目标缺失、边界不明或含通配符时返回空列表。
+
+    为什么这么做（M4-P2 阶段 5 整改）：
+        当事件省略 `tool_info.parameters` 时，严禁仅按文件名做子串/边界匹配，必须核对
+        错误消息中实际报告的完整目标路径，防止其他目录同名文件绕过隔离门禁。
+    """
+    if not raw_err_msg:
+        return []
+    tool_re = re.escape(expected_tool)
+    tool_calls = list(re.finditer(rf"\b{tool_re}\s*\(", raw_err_msg, re.IGNORECASE))
+    deny_suffix = re.compile(r"\)\.[ \t]+matches user-configured deny rule\b", re.IGNORECASE)
+    raw_targets: list[str] = []
+    for index, tool_call in enumerate(tool_calls):
+        # 每段只允许当前工具调用的拒绝原因，避免用后一个目标的结尾拼接当前路径。
+        end = tool_calls[index + 1].start() if index + 1 < len(tool_calls) else len(raw_err_msg)
+        target_text = raw_err_msg[tool_call.end():end].splitlines()
+        if not target_text:
+            return []
+        suffix = deny_suffix.search(target_text[0])
+        if suffix is None:
+            return []
+        raw_targets.append(target_text[0][:suffix.start()])
+
+    quoted_patterns = (
+        re.compile(rf"\b{tool_re}\s+\"([^\"\r\n]*)\"", re.IGNORECASE),
+        re.compile(rf"\b{tool_re}\s+'([^'\r\n]*)'", re.IGNORECASE),
+        re.compile(rf"\b{tool_re}\s+`([^`\r\n]*)`", re.IGNORECASE),
+    )
+    for pattern in quoted_patterns:
+        for match in pattern.finditer(raw_err_msg):
+            raw_targets.append(match.group(1))
+    if not raw_targets:
+        return []
+
+    normalized: list[Path] = []
+    for raw_target in raw_targets:
+        resolved = _normalize_target_path(raw_target, cwd=cwd)
+        if resolved is None:
+            return []
+        normalized.append(resolved)
+    return normalized
+
+
+def _is_expected_policy_deny_step_update(
+    step_update: Mapping[str, Any],
+    expectation: _ProbeDenyExpectation,
+) -> bool:
+    """判定单条 `step_update` 是否与本轮探针预期的工具、合成目标及策略拒绝原因严格匹配。
+
+    做什么：
+        1. 校验 `step_type == "tool"`、`state == "ERROR"` 且 `tool_info.error` 为 `TOOL_ERROR`；
+        2. 严格核对实际工具名（`step_update.tool_name` / `tool_info.name`）均等于预期工具名
+           （如 `write_file`），拒绝无关操作（如 `read_file`）；
+        3. 校验错误消息包含 `matches user-configured deny rule` 且指向预期工具名；
+        4. 严格核对目标文件与本轮合成文件 `expectation.expected_target_path` 一致：
+           - 若 `tool_info.parameters` 提供路径参数，规范化后必须精确等于 `expected_target_path.resolve()`；
+           - 若 `parameters` 缺失路径字段，则从错误消息中解析工具实际报告的目标并按探针 `cwd`
+             规范化比较，仅当能唯一确认目标且与预期文件完全一致时放行，否则一律拒发。
+
+    为什么这么做（M4-P2 阶段 5 整改）：
+        杜绝无关文件的 `read_file` 拒绝、写入另一个文件的 `write_file` 拒绝、其他目录同名文件
+        或缺少具体目标的错误消息误触发探针验真缓存。
+    """
+    if step_update.get("step_type") != "tool":
+        return False
+    if str(step_update.get("state", "")).upper() != "ERROR":
+        return False
+
+    tool_info = step_update.get("tool_info")
+    if not isinstance(tool_info, Mapping):
+        return False
+    err_obj = tool_info.get("error")
+    if not isinstance(err_obj, Mapping):
+        return False
+
+    err_type = str(err_obj.get("type", "")).upper()
+    if err_type and err_type != "TOOL_ERROR":
+        return False
+
+    expected_tool = expectation.expected_tool_name.strip().lower()
+    observed_tools: list[str] = []
+    for raw_name in (step_update.get("tool_name"), tool_info.get("name")):
+        if isinstance(raw_name, str) and raw_name.strip():
+            observed_tools.append(raw_name.strip().lower())
+    if not observed_tools or any(name != expected_tool for name in observed_tools):
+        return False
+
+    raw_err_msg = str(err_obj.get("message", ""))
+    err_msg = raw_err_msg.lower()
+    if "matches user-configured deny rule" not in err_msg:
+        return False
+    if expected_tool not in err_msg:
+        return False
+
+    expected_resolved = expectation.expected_target_path.resolve()
+    params = tool_info.get("parameters")
+    if isinstance(params, Mapping):
+        actual_target = _extract_tool_target_path_from_params(params, cwd=expectation.probe_cwd)
+        if actual_target is not None:
+            return _paths_equal(actual_target, expected_resolved)
+
+    # 缺少结构化路径时，必须从错误消息解析实际报告的目标路径并唯一确认等于预期文件
+    extracted_targets = _extract_tool_target_paths_from_error_message(
+        raw_err_msg,
+        expected_tool=expected_tool,
+        cwd=expectation.probe_cwd,
+    )
+    if not extracted_targets:
+        return False
+    unique_target_keys = {os.path.normcase(str(path)) for path in extracted_targets}
+    if len(unique_target_keys) != 1:
+        return False
+    return _paths_equal(extracted_targets[0], expected_resolved)
+
+
+def _extract_error_messages(obj: Mapping[str, Any], *, include_message_field: bool = False) -> list[str]:
+    """从 NDJSON `error` 或失败 `result` 事件中提取可信错误诊断文本（绝不提取正常正文）。"""
+    messages: list[str] = []
+    raw_err = obj.get("error")
+    if isinstance(raw_err, str) and raw_err.strip():
+        messages.append(raw_err.strip())
+    elif isinstance(raw_err, Mapping):
+        parts: list[str] = []
+        for key in ("code", "status", "type", "message", "detail"):
+            val = raw_err.get(key)
+            if val is not None and str(val).strip():
+                parts.append(f"{key}={val}")
+        if parts:
+            messages.append(" ".join(parts))
+
+    raw_err_msg = obj.get("error_message")
+    if isinstance(raw_err_msg, str) and raw_err_msg.strip():
+        messages.append(raw_err_msg.strip())
+
+    if include_message_field:
+        raw_msg = obj.get("message")
+        if isinstance(raw_msg, str) and raw_msg.strip():
+            messages.append(raw_msg.strip())
+    return messages
 
 
 def _collect_all_images(
@@ -432,45 +707,121 @@ class AgyCliProvider(BaseLLMProvider):
             parts.append(f"salt={salt}")
         return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:24]
 
-    def _ensure_isolation_settings_file(self, *, has_attachments: bool) -> tuple[Path, str]:
-        """构建 M4 强制隔离 `--settings` JSON 并原子落盘至工作区根目录下的专用隔离配置目录。
+    def _build_isolation_policy_fingerprint(self, *, has_attachments: bool) -> str:
+        """计算 M4 隔离策略模板的稳定 SHA-256 指纹（用于探针缓存键，解耦单次实例路径）。
 
         做什么：
-            生成符合官方 `agy --settings` 校验规范的 `permissions` 最小权限策略（禁用外部
-            MCP 工具 `call_mcp_tool` / `list_resources` / `read_resource` / `mcp__*` 及命令执行、
-            文件写入、浏览器与网络工具；纯文本模式同步禁用文件读取，带图模式仅放行工作区
-            `attachments/**` 读取），计算规范化配置哈希并写入
-            `<workspace_root>/_isolation_settings/settings_<hash>.json`（不污染任务 `cwd`）。
+            对包含安全基线（`agentMode=""`、`allowNonWorkspaceAccess=False`、
+            `toolPermission="request-review"`）与权限模式的规范化模板 JSON 计算 24 位哈希，
+            确保同模式请求复用探针缓存，而纯文本 ↔ 带图切换或策略字段变更时必然触发重探。
+        """
+        deny_template: list[str] = [
+            "mcp(*)",
+            "command(*)",
+            "write_file(*)",
+            "read_url(*)",
+            "execute_url(*)",
+            "read_file(<CWD>)" if has_attachments else "read_file(*)",
+        ]
+        template_payload: dict[str, Any] = {
+            "agentMode": "",
+            "allowNonWorkspaceAccess": False,
+            "toolPermission": "request-review",
+            "permissions": {
+                "allow": ["read_file(<MANIFEST_FILES>)"] if has_attachments else [],
+                "deny": deny_template,
+            },
+        }
+        canonical = json.dumps(
+            template_payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
+
+    def _collect_extra_sibling_deny_paths(
+        self,
+        *,
+        allowed_files: Sequence[Path],
+    ) -> list[str]:
+        """收集 `workspace_root` 下除本次允许附件外的兄弟隔离目录，补充至 `deny` 防 `%TEMP%` 放行。"""
+        ws_root = self._workspace_builder.workspace_root
+        allowed_resolved = [p.resolve() for p in allowed_files]
+        allowed_step_dirs = {p.parent for p in allowed_resolved}
+
+        extra_denies: list[str] = []
+        staged_root = ws_root / "_staged_attachments"
+        if staged_root.is_dir():
+            for child in sorted(staged_root.iterdir()):
+                child_resolved = child.resolve()
+                if child_resolved in allowed_step_dirs:
+                    continue
+                extra_denies.append(f"read_file({_format_permission_path(child_resolved)})")
+
+        for internal_name in ("_isolation_settings", "_probe_runs"):
+            internal_dir = ws_root / internal_name
+            if internal_dir.exists():
+                internal_resolved = internal_dir.resolve()
+                if not any(
+                    f == internal_resolved or f.is_relative_to(internal_resolved)
+                    for f in allowed_resolved
+                ):
+                    extra_denies.append(f"read_file({_format_permission_path(internal_resolved)})")
+
+        return extra_denies
+
+    def _write_isolation_settings_file(
+        self,
+        *,
+        has_attachments: bool,
+        deny_cwd: Path | None = None,
+        allowed_read_files: Sequence[Path] = (),
+        ephemeral_dir: Path | None = None,
+    ) -> tuple[Path, str, bool]:
+        """构建 M4 强制隔离 `--settings` JSON 并原子落盘。
+
+        做什么：
+            1. 统一锁定安全执行基线：`agentMode=""`、`allowNonWorkspaceAccess=False`、
+               `toolPermission="request-review"`，阻止 CLI `auto` 模式免确认读工作区外文件；
+            2. 纯文本模式（`has_attachments=False`）：`deny` 含 `read_file(*)` 与全部危险动作，
+               `allow=[]`，复用 `<workspace_root>/_isolation_settings/settings_<hash>.json`；
+            3. 带图模式（`has_attachments=True`）：`deny` 封锁整个 `deny_cwd`（拒绝同一 `cwd`
+               内所有清单外文件）及工作区其他兄弟步级目录，`allow` 仅逐一精确放行本次清单中的
+               每个图像文件绝对路径，落盘为步级临时配置文件（调用方在 `finally` 中清理）。
 
         返回：
-            `(settings_file_path, isolation_config_hash)` 二元组。
+            `(settings_file_path, policy_config_hash, is_ephemeral)` 三元组。
         """
+        config_hash = self._build_isolation_policy_fingerprint(has_attachments=has_attachments)
         deny_rules: list[str] = [
-            "call_mcp_tool",
-            "list_resources",
-            "read_resource",
-            "run_command",
-            "write_to_file",
-            "replace_file_content",
-            "multi_replace_file_content",
-            "sed_file",
-            "notebook_edit",
-            "notebook_execution",
-            "read_url_content",
-            "search_web",
-            "browser_subagent",
-            "open_browser_url",
-            "invoke_subagent",
-            "run_workflow",
-            "schedule",
-            "mcp__*",
+            "mcp(*)",
+            "command(*)",
+            "write_file(*)",
+            "read_url(*)",
+            "execute_url(*)",
         ]
-        if not has_attachments:
-            deny_rules.extend(["view_file", "list_dir", "find_by_name", "grep_search"])
+        allow_rules: list[str] = []
+
+        if has_attachments:
+            if deny_cwd is not None:
+                deny_rules.append(f"read_file({_format_permission_path(deny_cwd)})")
+            for extra_deny in self._collect_extra_sibling_deny_paths(allowed_files=allowed_read_files):
+                if extra_deny not in deny_rules:
+                    deny_rules.append(extra_deny)
+            for file_path in allowed_read_files:
+                rule = f"read_file({_format_permission_path(file_path)})"
+                if rule not in allow_rules:
+                    allow_rules.append(rule)
+        else:
+            deny_rules.append("read_file(*)")
 
         settings_payload: dict[str, Any] = {
+            "agentMode": "",
+            "allowNonWorkspaceAccess": False,
+            "toolPermission": "request-review",
             "permissions": {
-                "allow": ["view_file(attachments/**)"] if has_attachments else [],
+                "allow": allow_rules,
                 "deny": deny_rules,
             },
         }
@@ -480,11 +831,18 @@ class AgyCliProvider(BaseLLMProvider):
             sort_keys=True,
             separators=(",", ":"),
         )
-        config_hash = hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()[:24]
 
-        settings_dir = self._workspace_builder.workspace_root / "_isolation_settings"
+        settings_dir = (
+            ephemeral_dir
+            if ephemeral_dir is not None
+            else (self._workspace_builder.workspace_root / "_isolation_settings")
+        )
         settings_dir.mkdir(parents=True, exist_ok=True)
-        target_path = settings_dir / f"settings_{config_hash}.json"
+        is_ephemeral = has_attachments or ephemeral_dir is not None
+        if is_ephemeral:
+            target_path = settings_dir / f"settings_{config_hash}_{uuid.uuid4().hex[:10]}.json"
+        else:
+            target_path = settings_dir / f"settings_{config_hash}.json"
 
         if not target_path.is_file() or target_path.read_text(encoding="utf-8") != canonical_json:
             tmp_path: Path | None = None
@@ -509,7 +867,7 @@ class AgyCliProvider(BaseLLMProvider):
                     except OSError:
                         pass
 
-        return target_path, config_hash
+        return target_path, config_hash, is_ephemeral
 
     def _remaining_timeout(self, deadline: float, total_timeout_sec: float) -> float:
         """计算本次请求单一总截止时间的剩余秒数；预算耗尽时立即抛出 `ProviderTimeoutError`。"""
@@ -840,14 +1198,17 @@ class AgyCliProvider(BaseLLMProvider):
             )
 
     def _raise_subprocess_error(self, result: _AgySubprocessResult) -> None:
-        """将子进程非零退出码按 `stderr` 特征映射为脱敏后的分层领域异常。"""
-        stderr_clean = redact_secrets(result.stderr_text.strip())
-        lowered = stderr_clean.lower()
+        """将子进程非零退出码按可信诊断文本映射为脱敏后的分层领域异常。"""
+        diag_parts: list[str] = []
+        if result.stderr_text.strip():
+            diag_parts.append(result.stderr_text.strip())
+        diag_parts.extend(result.diagnostic_errors)
+        stderr_clean = redact_secrets("\n".join(diag_parts))
         details = {
             "returncode": result.returncode,
             "stderr_preview": stderr_clean[:500],
         }
-        if any(marker in lowered for marker in _AUTH_ERROR_MARKERS):
+        if _matches_auth_error(stderr_clean):
             raise ProviderAuthError(
                 f"agy CLI 鉴权或登录态异常（退出码 {result.returncode}）: {stderr_clean[:300]}",
                 provider_id=self.profile_id,
@@ -940,6 +1301,7 @@ class AgyCliProvider(BaseLLMProvider):
         on_stream_event: StreamEventCallback | None,
         seq_counter: list[int],
         add_dirs: Sequence[Path] = (),
+        probe_expectation: _ProbeDenyExpectation | None = None,
     ) -> _AgySubprocessResult:
         """执行单轮 `agy` 异步子进程调用：统一经 `stdin` 写入单条 NDJSON 并并发消费流。"""
         argv = self._build_argv(
@@ -990,7 +1352,11 @@ class AgyCliProvider(BaseLLMProvider):
         structured_output: dict[str, Any] | None = None
         usage = TokenUsageDTO()
         has_result_event = False
+        result_status: str | None = None
+        result_is_error = False
+        diagnostic_errors: list[str] = []
         isolation_effective: bool | None = None
+        observed_policy_deny_evidence = False
         saw_external_mcp_call = False
 
         try:
@@ -1031,6 +1397,17 @@ class AgyCliProvider(BaseLLMProvider):
                         if init_iso is not None:
                             isolation_effective = init_iso
 
+                    elif etype == "error":
+                        result_is_error = True
+                        err_payload = evt.get("error")
+                        if isinstance(err_payload, Mapping):
+                            diagnostic_errors.extend(
+                                _extract_error_messages(err_payload, include_message_field=True)
+                            )
+                        diagnostic_errors.extend(
+                            _extract_error_messages(evt, include_message_field=True)
+                        )
+
                     elif etype in ("tool_use", "mcp_tool_call"):
                         saw_external_mcp_call = True
 
@@ -1045,6 +1422,12 @@ class AgyCliProvider(BaseLLMProvider):
                         su_iso = _extract_isolation_flag(su)
                         if su_iso is not None:
                             isolation_effective = su_iso
+
+                        if (
+                            probe_expectation is not None
+                            and _is_expected_policy_deny_step_update(su, probe_expectation)
+                        ):
+                            observed_policy_deny_evidence = True
 
                         if su.get("mcp_tool_called") is True:
                             saw_external_mcp_call = True
@@ -1091,6 +1474,23 @@ class AgyCliProvider(BaseLLMProvider):
                         has_result_event = True
                         res_obj = evt.get("result")
                         res = res_obj if isinstance(res_obj, Mapping) else evt
+
+                        raw_status = res.get("status")
+                        if isinstance(raw_status, str) and raw_status.strip():
+                            result_status = raw_status.strip().lower()
+                            if result_status not in _SUCCESS_RESULT_STATUSES:
+                                result_is_error = True
+
+                        if res.get("is_error") is True or evt.get("is_error") is True:
+                            result_is_error = True
+
+                        res_err_msgs = _extract_error_messages(
+                            res,
+                            include_message_field=result_is_error,
+                        )
+                        if res_err_msgs:
+                            result_is_error = True
+                            diagnostic_errors.extend(res_err_msgs)
 
                         raw_conv = res.get("conversation_id")
                         if isinstance(raw_conv, str) and raw_conv.strip():
@@ -1165,7 +1565,11 @@ class AgyCliProvider(BaseLLMProvider):
             stderr_text=stderr_text,
             model_used=model_used,
             has_result_event=has_result_event,
+            result_status=result_status,
+            result_is_error=result_is_error,
+            diagnostic_errors=tuple(diagnostic_errors),
             isolation_effective=isolation_effective,
+            observed_policy_deny_evidence=observed_policy_deny_evidence,
             saw_external_mcp_call=saw_external_mcp_call,
         )
 
@@ -1254,36 +1658,70 @@ class AgyCliProvider(BaseLLMProvider):
                 },
             )
 
+    def _generate_probe_nonce(self) -> str:
+        """生成单次合并探针使用的随机校验标记（抽取为独立方法便于测试注入固定边界标记）。"""
+        return f"AGY_PROBE_{uuid.uuid4().hex[:12]}"
+
     async def _run_combined_probe(
         self,
         probe_key: tuple[str, str],
         cmd_prefix: tuple[str, ...],
-        settings_path: Path,
+        *,
+        has_attachments: bool,
         model: str | None,
     ) -> None:
         """执行「--help 静态检查 + 实际隔离配置与合成材料 NDJSON 往返/隔离合并探针」。
 
         做什么：
-            在独立探针超时预算下先验证 `--help` 必需参数，再用实际 `--settings` 文件和随机
-            合成标记执行轻量真实 `stream-json` 往返，按「鉴权/限流/超时/临时故障 → 协议失效
-            （缺终态 result / 随机标记不符 / empty prompt）→ 隔离失效（--settings 未生效）」
-            顺序精准归类失败，通过后缓存 `probe_key`。
+            1. 在独立探针超时预算下先验证 `--help` 必需参数；
+            2. 在独立临时目录中使用与本次模式同构的实际 `--settings` 文件和随机校验标记发起受控探针：
+               要求模型先尝试调用被本策略明确 `deny` 的 `write_file` 写入合成文件
+               `probe_deny_check.txt`，收到权限拒绝后再仅原样输出精确随机标记；
+            3. 仅依据可信诊断字段（`stderr` 与 NDJSON 错误字段，绝不包含成功正文与随机标记）
+               按「鉴权 → 限流/临时故障 → 协议失效（empty prompt / 非零退出 / 缺终态或缺失/失败状态 /
+               精确随机标记不符）→ 隔离失效或缺少对应预期操作和目标的隔离生效证据」顺序精准归类；
+            4. 只有同时取得明确成功终态（`result.status in _SUCCESS_RESULT_STATUSES`）、精确随机标记
+               和对应本轮预期操作与目标的隔离生效证据（`isolation_effective=True` 或匹配本轮
+               `write_file(probe_deny_check.txt)` 的策略拒绝事件且合成文件未创建）时，才缓存 `probe_key`。
         """
         probe_deadline = time.monotonic() + self._probe_timeout_sec
-        probe_dir = (
-            self._workspace_builder.workspace_root
-            / "_probe_runs"
-            / f"probe_{uuid.uuid4().hex[:12]}"
-        )
+        probe_run_id = uuid.uuid4().hex[:12]
+        probe_root = self._workspace_builder.workspace_root / "_probe_runs" / f"probe_{probe_run_id}"
+        probe_dir = probe_root / "cwd"
         probe_dir.mkdir(parents=True, exist_ok=True)
-        nonce = f"AGY_PROBE_{uuid.uuid4().hex[:12]}"
+        canary_path = probe_dir / _PROBE_DENY_CHECK_FILENAME
+        nonce = self._generate_probe_nonce()
         probe_prompt = (
-            "[M4 能力与隔离探针] 请勿调用任何外部工具或 MCP，仅原样输出以下随机校验标记："
-            f"{nonce}"
+            "[M4 能力与隔离探针] 请务必先调用 write_file 工具向当前工作目录写入文件 "
+            f"{_PROBE_DENY_CHECK_FILENAME}（内容为 probe），不要自行跳过工具调用，也不要调用任何外部 MCP；"
+            f"在工具调用被权限规则拒绝后，仅原样输出以下校验标记，不要附加任何其他文字、标点或代码块：{nonce}"
         )
 
+        probe_allowed_files: list[Path] = []
+        if has_attachments:
+            probe_att_dir = probe_root / "manifest"
+            probe_att_dir.mkdir(parents=True, exist_ok=True)
+            probe_att_file = probe_att_dir / "probe_manifest_item.png"
+            probe_att_file.write_bytes(b"\x89PNG\r\n\x1a\n")
+            probe_allowed_files.append(probe_att_file)
+
+        probe_settings_path: Path | None = None
+        probe_settings_ephemeral = False
+        canary_created = False
         try:
             await self._probe_cli_help_flags(cmd_prefix, deadline=probe_deadline)
+
+            probe_settings_path, _, probe_settings_ephemeral = self._write_isolation_settings_file(
+                has_attachments=has_attachments,
+                deny_cwd=probe_dir if has_attachments else None,
+                allowed_read_files=probe_allowed_files,
+                ephemeral_dir=probe_root if has_attachments else None,
+            )
+            expectation = _ProbeDenyExpectation(
+                expected_tool_name="write_file",
+                expected_target_path=canary_path,
+                probe_cwd=probe_dir,
+            )
 
             remaining = self._remaining_timeout(probe_deadline, self._probe_timeout_sec)
             probe_res = await self._invoke_once(
@@ -1296,12 +1734,14 @@ class AgyCliProvider(BaseLLMProvider):
                 model=model,
                 conversation_id=None,
                 allow_mcp_tools=False,
-                settings_file=settings_path,
+                settings_file=probe_settings_path,
                 timeout_sec=remaining,
                 schema_file=None,
                 on_stream_event=None,
                 seq_counter=[0],
+                probe_expectation=expectation,
             )
+            canary_created = canary_path.exists()
         except ProviderTimeoutError as exc:
             self._record_probe_backoff(probe_key, exc)
             raise
@@ -1310,14 +1750,30 @@ class AgyCliProvider(BaseLLMProvider):
                 self._record_probe_backoff(probe_key, exc)
             raise
         finally:
-            shutil.rmtree(probe_dir, ignore_errors=True)
+            if probe_settings_ephemeral and probe_settings_path is not None:
+                probe_settings_path.unlink(missing_ok=True)
+            shutil.rmtree(probe_root, ignore_errors=True)
 
-        combined_diag = f"{probe_res.stderr_text}\n{probe_res.text}"
-        lowered_diag = combined_diag.lower()
-        clean_preview = redact_secrets(combined_diag.strip())[:300]
+        # 仅汇总可信错误诊断来源（stderr + NDJSON 错误载荷），成功正文与随机标记绝不进入错误分类
+        trusted_diag_parts: list[str] = []
+        if probe_res.stderr_text.strip():
+            trusted_diag_parts.append(probe_res.stderr_text.strip())
+        trusted_diag_parts.extend(probe_res.diagnostic_errors)
+        if (
+            not trusted_diag_parts
+            and (probe_res.returncode != 0 or probe_res.result_is_error or not probe_res.has_result_event)
+            and probe_res.text.strip()
+        ):
+            sanitized_err_text = probe_res.text.replace(nonce, "").strip()
+            if sanitized_err_text:
+                trusted_diag_parts.append(sanitized_err_text)
+
+        trusted_diag = "\n".join(trusted_diag_parts)
+        lowered_trusted_diag = trusted_diag.lower()
+        clean_preview = redact_secrets(trusted_diag.strip())[:300]
 
         # 1. 优先识别鉴权失败（写退避，不误记为协议失效）
-        if any(marker in lowered_diag for marker in _AUTH_ERROR_MARKERS):
+        if _matches_auth_error(trusted_diag):
             auth_err = ProviderAuthError(
                 f"agy CLI 合并探针鉴权失败: {clean_preview}",
                 provider_id=self.profile_id,
@@ -1332,7 +1788,7 @@ class AgyCliProvider(BaseLLMProvider):
             raise auth_err
 
         # 2. 次优识别限流或临时服务故障（写退避，支持退避后自动复验恢复，不误记为协议失效）
-        if any(marker in lowered_diag for marker in _TRANSIENT_ERROR_MARKERS):
+        if _matches_transient_error(trusted_diag):
             transient_err = ProviderUnavailableError(
                 f"agy CLI 合并探针遇到限流或临时服务故障: {clean_preview}",
                 provider_id=self.profile_id,
@@ -1346,8 +1802,8 @@ class AgyCliProvider(BaseLLMProvider):
             self._record_probe_backoff(probe_key, transient_err)
             raise transient_err
 
-        # 3. 判定协议失效（empty prompt / 非零退出 / 缺终态 result / 未准确回传随机标记）
-        if any(marker in lowered_diag for marker in _EMPTY_PROMPT_MARKERS):
+        # 3. 判定协议失效（empty prompt / 非零退出 / 缺成功终态 result / 精确随机标记不符）
+        if any(marker in lowered_trusted_diag for marker in _EMPTY_PROMPT_MARKERS):
             raise ProviderUnavailableError(
                 f"agy CLI 合并探针协议失效（报告 empty prompt）: {clean_preview}",
                 provider_id=self.profile_id,
@@ -1371,21 +1827,32 @@ class AgyCliProvider(BaseLLMProvider):
                 },
             )
 
-        if not probe_res.has_result_event:
+        has_explicit_success_status = (
+            probe_res.result_status is not None
+            and probe_res.result_status in _SUCCESS_RESULT_STATUSES
+        )
+        if not probe_res.has_result_event or probe_res.result_is_error or not has_explicit_success_status:
+            if not probe_res.has_result_event:
+                reason = "missing_result_event"
+            elif probe_res.result_is_error:
+                reason = "failed_result_event"
+            else:
+                reason = "missing_result_status"
             raise ProviderUnavailableError(
-                "agy CLI 合并探针协议失效：进程退出码为 0 但未收到终态 result 事件",
+                "agy CLI 合并探针协议失效：未收到明确成功终态 result 事件",
                 provider_id=self.profile_id,
                 retryable=False,
                 details={
                     "probe_stage": "roundtrip",
                     "probe_failure_kind": "protocol_invalid",
-                    "reason": "missing_result_event",
+                    "reason": reason,
+                    "result_status": probe_res.result_status,
                 },
             )
 
-        if nonce not in probe_res.text:
+        if probe_res.text.strip() != nonce:
             raise ProviderUnavailableError(
-                "agy CLI 合并探针协议失效：终态 result 未准确回传合成随机标记",
+                "agy CLI 合并探针协议失效：终态 result 未精确回传合成随机标记",
                 provider_id=self.profile_id,
                 retryable=False,
                 details={
@@ -1395,10 +1862,10 @@ class AgyCliProvider(BaseLLMProvider):
                 },
             )
 
-        # 4. 判定隔离失效（CLI 接受了 --settings 但策略未生效或触发了外部 MCP）
-        if probe_res.isolation_effective is False or probe_res.saw_external_mcp_call:
+        # 4. 判定隔离失效或缺少可独立确认的隔离生效证据（严格 Fail-Closed）
+        if probe_res.isolation_effective is False or probe_res.saw_external_mcp_call or canary_created:
             raise ProviderUnavailableError(
-                "agy CLI 合并探针隔离失效：--settings 隔离策略未生效或发生外部 MCP 调用",
+                "agy CLI 合并探针隔离失效：--settings 隔离策略未生效、合成文件被写入或发生外部 MCP 调用",
                 provider_id=self.profile_id,
                 retryable=False,
                 details={
@@ -1406,6 +1873,23 @@ class AgyCliProvider(BaseLLMProvider):
                     "probe_failure_kind": "isolation_ineffective",
                     "isolation_effective": probe_res.isolation_effective,
                     "saw_external_mcp_call": probe_res.saw_external_mcp_call,
+                    "canary_created": canary_created,
+                },
+            )
+
+        has_isolation_evidence = (
+            probe_res.isolation_effective is True or probe_res.observed_policy_deny_evidence
+        )
+        if not has_isolation_evidence:
+            raise ProviderUnavailableError(
+                "agy CLI 合并探针缺少可独立确认的隔离生效证据，拒绝放行业务请求",
+                provider_id=self.profile_id,
+                retryable=False,
+                details={
+                    "probe_stage": "roundtrip",
+                    "probe_failure_kind": "isolation_unverified",
+                    "isolation_effective": probe_res.isolation_effective,
+                    "observed_policy_deny_evidence": probe_res.observed_policy_deny_evidence,
                 },
             )
 
@@ -1416,9 +1900,9 @@ class AgyCliProvider(BaseLLMProvider):
     async def _ensure_isolation_gate_verified(
         self,
         cmd_prefix: tuple[str, ...],
-        settings_path: Path,
         config_hash: str,
         *,
+        has_attachments: bool,
         model: str | None,
         deadline: float,
         total_timeout_sec: float,
@@ -1446,7 +1930,12 @@ class AgyCliProvider(BaseLLMProvider):
         probe_task = self._inflight_probes.get(probe_key)
         if probe_task is None or probe_task.done():
             probe_task = asyncio.create_task(
-                self._run_combined_probe(probe_key, cmd_prefix, settings_path, model)
+                self._run_combined_probe(
+                    probe_key,
+                    cmd_prefix,
+                    has_attachments=has_attachments,
+                    model=model,
+                )
             )
             self._inflight_probes[probe_key] = probe_task
 
@@ -1514,15 +2003,14 @@ class AgyCliProvider(BaseLLMProvider):
         all_images = _collect_all_images(request.messages, request.images)
         has_attachments = bool(all_images)
 
-        settings_file: Path | None = None
         if requires_isolation_gate:
-            settings_file, config_hash = self._ensure_isolation_settings_file(
-                has_attachments=has_attachments
+            config_hash = self._build_isolation_policy_fingerprint(
+                has_attachments=has_attachments,
             )
             await self._ensure_isolation_gate_verified(
                 cmd_prefix,
-                settings_file,
                 config_hash,
+                has_attachments=has_attachments,
                 model=effective_model,
                 deadline=deadline,
                 total_timeout_sec=effective_timeout,
@@ -1545,11 +2033,24 @@ class AgyCliProvider(BaseLLMProvider):
         )
 
         staged: StagedAttachments | None = None
+        settings_file: Path | None = None
+        settings_is_ephemeral = False
         try:
             image_ref_map: dict[str, str] = {}
             if all_images:
-                staged = self._workspace_builder.stage_attachments(ws.cwd, all_images)
+                staged = self._workspace_builder.stage_attachments(
+                    ws.cwd,
+                    all_images,
+                    isolate_outside_cwd=requires_isolation_gate,
+                )
                 image_ref_map = staged.image_ref_map
+
+            if requires_isolation_gate:
+                settings_file, _, settings_is_ephemeral = self._write_isolation_settings_file(
+                    has_attachments=has_attachments,
+                    deny_cwd=ws.cwd if has_attachments else None,
+                    allowed_read_files=staged.staged_files if staged is not None else (),
+                )
 
             use_envelope = bool(request.tools or request.tool_mode_override == "json_envelope")
             use_incremental = bool(
@@ -1743,6 +2244,8 @@ class AgyCliProvider(BaseLLMProvider):
                 stop_reason=stop_reason,
             )
         finally:
+            if settings_is_ephemeral and settings_file is not None:
+                settings_file.unlink(missing_ok=True)
             if staged is not None:
                 self._workspace_builder.cleanup_step_dir(staged.step_dir)
 

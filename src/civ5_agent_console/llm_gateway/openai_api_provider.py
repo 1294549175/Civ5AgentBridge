@@ -116,12 +116,77 @@ _TOOLS_KEYWORD_RE: re.Pattern[str] = re.compile(
     r"\b(tools?|tool_choice|function_call(?:ing)?|functions?)\b",
     re.IGNORECASE,
 )
-_UNSUPPORTED_KEYWORD_RE: re.Pattern[str] = re.compile(
-    r"(not\s+support|unsupported|does\s+not\s+support|doesn'?t\s+support|"
-    r"unknown\s+param|unrecognized|not\s+allowed|not\s+implemented|invalid\s+param|"
-    r"cannot\s+use\s+tools|extra\s+inputs?\s+are\s+not\s+permitted)",
+_TOP_LEVEL_TOOL_PARAM_NAMES: frozenset[str] = frozenset(
+    {"tools", "tool_choice", "functions", "function_call"}
+)
+_VALUE_VALIDATION_ERROR_CODES: frozenset[str] = frozenset(
+    {
+        "invalid_value",
+        "unsupported_value",
+        "invalid_type",
+        "missing_required_parameter",
+        "invalid_json_schema",
+    }
+)
+"""表明请求参数值或 Schema 校验失败的结构化错误码集合（绝不视为端点不支持原生工具）。"""
+
+_TOOL_VALIDATION_ERROR_RE: re.Pattern[str] = re.compile(
+    r"(?:\b(?:tools|functions)\s*(?:\[\s*\d+\s*\]|\.\d+)|"
+    r"\bfunction\.(?:parameters|name|description|strict)\b|"
+    r"not\s+a\s+valid\s+json\s+schema|invalid\s+(?:json\s+)?schema|"
+    r"schema\s+validation|"
+    r"unsupported\s+value|invalid\s+value(?:\s+for)?|"
+    r"not\s+supported\s+for\s+(?:the\s+)?param(?:eter)?|"
+    r"(?:must\s+be\s+one\s+of|allowed\s+values|valid\s+values|expected\s+one\s+of)|"
+    r"must\s+be\s+an?\s+(?:object|array|string|boolean))",
     re.IGNORECASE,
 )
+"""匹配工具定义 Schema 或参数取值校验错误（命中时表明端点支持工具但入参非法，绝不回退信封）。"""
+
+_TOOL_COMBINATION_RESTRICTION_RE: re.Pattern[str] = re.compile(
+    r"(?:"
+    r"\b(?:when|while|if)\b"
+    r"|"
+    r"\b(?:together\s+with|in\s+combination\s+with|combined\s+with|alongside|along\s+with|"
+    r"mutually\s+exclusive|incompatible\s+with|"
+    r"cannot\s+be\s+(?:used|combined)\s+with|cannot\s+specify\s+both|"
+    r"conflict(?:s|ing)?\s+with)\b"
+    r"|"
+    r"\b(?:not\s+(?:allowed|supported|permitted)|unsupported|cannot\s+(?:use|be\s+used))\s+(?:with|in)\s+"
+    r"(?:['\"`]?response_format['\"`]?|['\"`]?json_schema['\"`]?|['\"`]?json_object['\"`]?|"
+    r"['\"`]?json\s+mode['\"`]?|structured[\s_-]?outputs?|['\"`]?stream(?:ing)?['\"`]?|['\"`]?reasoning['\"`]?|"
+    r"['\"`]?thinking['\"`]?|['\"`]?modalities['\"`]?|['\"`]?audio['\"`]?|"
+    r"['\"`]?parallel_tool_calls['\"`]?)\b"
+    r")",
+    re.IGNORECASE,
+)
+"""匹配请求参数组合或条件限制报错（如 `tools` 与 `response_format=json_schema` 互斥），绝不缓存为全局不支持工具。"""
+
+_TOOLS_CAPABILITY_UNSUPPORTED_RE: re.Pattern[str] = re.compile(
+    r"(?:"
+    r"(?:does\s+not|doesn'?t|do\s+not|don'?t|not|cannot|can'?t)\s+"
+    r"(?:support|use|accept|allow)\s+[^.:\n]{0,40}\b(?:tools?|tool_choice|function[\s_-]?call(?:s|ing)?|functions?)\b"
+    r"|"
+    r"\b(?:tools?|tool_choice|function[\s_-]?call(?:s|ing)?|functions?)\b(?![.\[])"
+    r"[^.:\n]{0,40}\b(?:(?:is|are)\s+)?(?:not\s+supported|unsupported|not\s+implemented|not\s+allowed|disabled)\b"
+    r")",
+    re.IGNORECASE,
+)
+"""匹配端点或模型明确声明不支持原生工具调用或函数调用的能力报错。"""
+
+_TOP_LEVEL_TOOL_PARAM_REJECTED_RE: re.Pattern[str] = re.compile(
+    r"(?:"
+    r"(?:unknown\s+param(?:eter)?|unrecognized\s+(?:request\s+argument|param(?:eter)?|field)|"
+    r"unsupported\s+param(?:eter)?|extra\s+inputs?\s+are\s+not\s+permitted)"
+    r"[^.\n]{0,60}['\"`]?\b(?:tools|tool_choice|functions|function_call)\b['\"`]?(?![.\[])"
+    r"|"
+    r"['\"`]?\b(?:tools|tool_choice|functions|function_call)\b['\"`]?(?![.\[])"
+    r"[^.\n]{0,40}(?:unknown\s+param(?:eter)?|unrecognized|unsupported\s+param(?:eter)?|"
+    r"extra\s+inputs?\s+are\s+not\s+permitted)"
+    r")",
+    re.IGNORECASE,
+)
+"""匹配端点明确拒绝顶层 `tools`/`tool_choice`/`functions`/`function_call` 参数本身的报错。"""
 
 
 @dataclass(slots=True)
@@ -396,30 +461,100 @@ def _extract_status_error_text(exc: openai.APIStatusError) -> str:
     return " ".join(parts)
 
 
+def _extract_error_param_field(exc: openai.APIStatusError) -> str:
+    """从 `openai.APIStatusError.body` 中提取结构化 `param` 定位字段（缺失时返回空串）。"""
+    body = getattr(exc, "body", None)
+    if isinstance(body, Mapping):
+        err_obj = body.get("error")
+        if isinstance(err_obj, Mapping):
+            raw_param = err_obj.get("param")
+            if isinstance(raw_param, str):
+                return raw_param.strip()
+        raw_top_param = body.get("param")
+        if isinstance(raw_top_param, str):
+            return raw_top_param.strip()
+    return ""
+
+
+def _extract_error_code_field(exc: openai.APIStatusError) -> str:
+    """从 `openai.APIStatusError.body` 提取结构化 `code` 字段（小写去空白，缺失时返回空串）。"""
+    body = getattr(exc, "body", None)
+    if isinstance(body, Mapping):
+        err_obj = body.get("error")
+        if isinstance(err_obj, Mapping):
+            raw_code = err_obj.get("code")
+            if isinstance(raw_code, str):
+                return raw_code.strip().lower()
+        raw_top_code = body.get("code")
+        if isinstance(raw_top_code, str):
+            return raw_top_code.strip().lower()
+    return ""
+
+
 def _is_tools_unsupported_error(exc: openai.APIStatusError) -> bool:
     """精准判定 HTTP 400/422/501 异常是否明确表明端点不支持原生 `tools` / Function Calling。
 
     做什么：
-        检查状态码与合并错误文本，要求同时命中工具关键词（如 `tools`/`tool_choice`/
-        `function calling`）与不支持/未知参数语义，并显式排除仅指向 `stream_options` 的报错。
+        1. 校验状态码属于 `(400, 422, 501)`；
+        2. 优先识别并排除结构化值校验错误码、嵌套工具定义路径（如 `tools[0].function.parameters`）、
+           参数取值/枚举/Schema 校验错误（如 `Unsupported value: 'required' is not supported
+           for parameter 'tool_choice'.`）以及请求组合/条件限制错误（如 `Tools are not allowed
+           when response_format is set to json_schema`），绝不将其当作端点全局不支持原生工具；
+        3. 排除仅指向 `stream_options` 的报错；
+        4. 仅当错误文本明确声明端点/模型不支持工具调用，或明确拒绝顶层 `tools`/`tool_choice`/
+           `functions`/`function_call` 参数本身时返回 `True`。
 
-    为什么这么做（M4-P2）：
-        严格守住“`auto` 仅在明确识别端点拒绝原生 `tools` 时切换同一后端的 JSON 信封”约定，
-        避免将 `stream_options` 降级或普通参数校验错误误判为不支持原生工具。
+    为什么这么做（M4-P2 阶段 5 整改）：
+        严格守住“`auto` 仅在端点明确拒绝顶层原生工具参数或声明不支持工具调用时，才切换到同一后端的
+        JSON 信封并缓存能力”约定，防止参数值、Schema 校验或请求组合限制永久污染 `_supports_native_tools`。
     """
     status_code = getattr(exc, "status_code", None)
     if status_code not in (400, 422, 501):
         return False
 
     combined_text = _extract_status_error_text(exc)
+    param_field = _extract_error_param_field(exc).lower()
+    error_code = _extract_error_code_field(exc)
+
+    if error_code in _VALUE_VALIDATION_ERROR_CODES:
+        return False
+
+    # 嵌套工具定义路径（如 tools[0].function.parameters）属于参数校验错误，绝非端点不支持工具
+    if param_field and (
+        param_field.startswith("tools[")
+        or param_field.startswith("tools.")
+        or param_field.startswith("functions[")
+        or param_field.startswith("functions.")
+    ):
+        return False
+
+    if _TOOL_VALIDATION_ERROR_RE.search(combined_text):
+        return False
+
+    # 请求组合/条件限制（如 tools 与 response_format=json_schema 互斥）属于单次请求约束，不得污染全局能力缓存
+    if _TOOL_COMBINATION_RESTRICTION_RE.search(combined_text):
+        return False
+
     lowered = combined_text.lower()
     if "stream_options" in lowered and not _TOOLS_KEYWORD_RE.search(combined_text):
         return False
 
-    return bool(
-        _TOOLS_KEYWORD_RE.search(combined_text)
-        and _UNSUPPORTED_KEYWORD_RE.search(combined_text)
-    )
+    if _TOOLS_CAPABILITY_UNSUPPORTED_RE.search(combined_text):
+        return True
+
+    if _TOP_LEVEL_TOOL_PARAM_REJECTED_RE.search(combined_text):
+        return True
+
+    # 结构化 param 精确指向顶层工具参数，且消息明确表达参数本身未知/不被允许/未实现
+    if param_field in _TOP_LEVEL_TOOL_PARAM_NAMES and re.search(
+        r"(?:unknown\s+param(?:eter)?|unrecognized|unsupported\s+param(?:eter)?|"
+        r"not\s+allowed|not\s+implemented|extra\s+inputs?\s+are\s+not\s+permitted)",
+        combined_text,
+        re.IGNORECASE,
+    ):
+        return True
+
+    return False
 
 
 def _format_image_caption_line(
