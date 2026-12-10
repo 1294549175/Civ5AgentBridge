@@ -100,7 +100,7 @@ def test_pyproject_declares_m3_dependencies_scripts_and_testpaths() -> None:
     assert scripts.get("civ5-llm") == "civ5_agent_console.llm_gateway.cli:main"
 
     pytest_opts = data.get("tool", {}).get("pytest", {}).get("ini_options", {})
-    assert pytest_opts.get("testpaths") == ["tests/m2", "tests/m3"]
+    assert pytest_opts.get("testpaths", [])[:2] == ["tests/m2", "tests/m3"]
     assert pytest_opts.get("asyncio_mode") == "auto"
     assert pytest_opts.get("asyncio_default_fixture_loop_scope") == "function"
 

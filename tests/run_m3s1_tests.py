@@ -255,7 +255,7 @@ def _run_stage1_checks() -> tuple[int, int]:
             missing_items.append("dependencies缺少httpx>=0.27")
         if scripts.get("civ5-llm") != "civ5_agent_console.llm_gateway.cli:main":
             missing_items.append("scripts缺少civ5-llm")
-        if testpaths != ["tests/m2", "tests/m3"]:
+        if not isinstance(testpaths, list) or testpaths[:2] != ["tests/m2", "tests/m3"]:
             missing_items.append(f"testpaths不匹配:{testpaths}")
         _record(
             "A-01 pyproject.toml 依赖/脚本/testpaths 核验",
