@@ -19,11 +19,11 @@
 | **本工作单元范围** | `M4-Pkg4`（包 4：基础支撑子包 `orchestrator/foundation/`）：共享存储底座 `_storage.py` + ① `MediaAssetStore` + ② `HandoffStore` + ③ `TrajectoryLogger` + ④ `ModelFactory`（依赖 ①）+ 包导出 `__init__.py` + ⑤ 全量验收测试 + ⑥ 结论、上位文档更新与功能/调用接口说明书 |
 | **Plan 起始基线提交** | `Civ5AgentBridge` 仓库 `HEAD = c820b24`（`S5-B` 白名单与封版零侵入审计以本提交为基准） |
 | **前置依赖就绪度** | ✅ **已就绪**（硬前置 `M4-C0` 已全量签收，封版 `llm_gateway`［`M4-P2`］已就绪；`docs/M4/docs/模块4设计进度.md` §4.2 当前无指向 `foundation` 的 `OPEN` 工单） |
-| **验收基线状态** | [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md)（`v1.0-rc12` 已通过 Codex `gpt-6.2-sol`（`medium`）第 12 轮全量复审 `PASS`，共 `AC-01` ~ `AC-12` 项；待用户最终确认后正式冻结为 `v1.0`） |
-| **总体完成进度** | **`0 / 6` 实施与结项阶段完成**（`Plan` 阶段已通过 Codex 全量复审 `PASS`，待用户确认冻结后启动 `S1`） |
-| **当前所处阶段** | **`Plan`（Codex 全量复审 `PASS` · 待用户最终确认并正式冻结 `v1.0`）** |
-| **下一推荐接力动作** | 经用户回复确认批准计划并正式冻结 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md) 为 `v1.0` 后，启动新会话认领 **`S1`（① `MediaAssetStore` 与共享存储底座 `_storage.py` + `tests/run_m4pkg4_tests.py` 验收运行器骨架）** |
-| **最近一次实测摘要** | 2026-12-11 `Session 0`（`Plan`）：完成 5 项决策锁定与计划/验收文档编制，历经 12 轮 Codex `gpt-6.2-sol`（`medium`）评审闭环，第 12 轮全量复审 `VERDICT: PASS`（0×P0 / 0×P1 / 0×P2）；`git status` 核验源码零改动 |
+| **验收基线状态** | [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md)（**`v1.0` 正式冻结锁定**，2026-12-11 经 Codex 第 12 轮全量复审 `PASS` 且经用户确认正式冻结，共 `AC-01` ~ `AC-12` 项） |
+| **总体完成进度** | **`Plan ✅ 已完成` · `0 / 6` 实施与结项阶段完成**（`S1` ~ `S6` 待启动） |
+| **当前所处阶段** | **`S1` 待认领（`Plan` 已正式结项并冻结 `v1.0`）** |
+| **下一推荐接力动作** | 启动新会话认领 **`S1`（① `MediaAssetStore` 与共享存储底座 `_storage.py` + `tests/run_m4pkg4_tests.py` 验收运行器骨架）** |
+| **最近一次实测摘要** | 2026-12-11 `Session 0`（`Plan`）：完成 5 项决策锁定与计划/验收文档编制，历经 12 轮 Codex `gpt-6.2-sol`（`medium`）评审闭环，第 12 轮全量复审 `VERDICT: PASS`（0×P0 / 0×P1 / 0×P2），经用户确认正式冻结为 `v1.0` 并标记 `Plan` 完成；`git status` 核验源码零改动 |
 
 ---
 
@@ -45,7 +45,7 @@
 
 ```mermaid
 flowchart LR
-    Plan["Plan（进行中）<br/>计划分解 + 验收基线<br/>+ Codex评审闭环"] --> S1["S1（阶段①）<br/>_storage.py +<br/>MediaAssetStore +<br/>run_m4pkg4_tests.py"]
+    Plan["Plan（已完成）<br/>计划分解 + 验收冻结 v1.0<br/>+ Codex 复审 PASS"] --> S1["S1（阶段①）<br/>_storage.py +<br/>MediaAssetStore +<br/>run_m4pkg4_tests.py"]
     S1 --> S2["S2（阶段②）<br/>HandoffStore"]
     S2 --> S3["S3（阶段③）<br/>TrajectoryLogger"]
     S3 --> S4["S4（阶段④ · 依赖①）<br/>ModelFactory +<br/>foundation/__init__.py"]
@@ -56,7 +56,7 @@ flowchart LR
 
 | 阶段编号 | 阶段名称 | 进入前置条件 | 计划涉及文件 / 产物 | 阶段退出门禁 | 当前状态 | 实测与评审摘要 | 完成日期 |
 | :---: | :--- | :--- | :--- | :--- | :---: | :--- | :---: |
-| **`Plan`** | **详细设计计划、验收基线冻结与 Codex 评审** | `M4-C0 ✅` | `docs/M4/foundation/M4-Pkg4任务进度.md`<br>`docs/M4/foundation/M4-Pkg4验收要求.md` | 5 项决策锁定；详细计划（无具体实现代码）与验收基线落盘；Codex `gpt-6.2-sol`（`medium`）全量复审 `PASS`（或全部异议经用户书面裁定不采纳）；经用户确认将验收要求正式冻结为 `v1.0` 且源码零改动 | `🔄 待用户确认冻结` | Codex 第 12 轮全量复审 `VERDICT: PASS`（零遗留、零新缺陷），待用户最终确认冻结 `v1.0` | — |
+| **`Plan`** | **详细设计计划、验收基线冻结与 Codex 评审** | `M4-C0 ✅` | `docs/M4/foundation/M4-Pkg4任务进度.md`<br>`docs/M4/foundation/M4-Pkg4验收要求.md` | 5 项决策锁定；详细计划（无具体实现代码）与验收基线落盘；Codex `gpt-6.2-sol`（`medium`）全量复审 `PASS`（或全部异议经用户书面裁定不采纳）；经用户确认将验收要求正式冻结为 `v1.0` 且源码零改动 | `✅ 已完成` | Codex 第 12 轮全量复审 `VERDICT: PASS`（零遗留、零新缺陷），经用户确认正式冻结为 `v1.0` | 2026-12-11 |
 | **`S1`** | **阶段 ①：`MediaAssetStore` 与共享存储/验收底座** | `Plan ✅`（评审闭环且验收要求已正式冻结 `v1.0`） | `src/civ5_agent_console/orchestrator/foundation/__init__.py`（渐进导出）<br>`src/civ5_agent_console/orchestrator/foundation/_storage.py`<br>`src/civ5_agent_console/orchestrator/foundation/media_asset_store.py`<br>`tests/m4/foundation/__init__.py`<br>`tests/m4/foundation/test_media_asset_store.py`<br>`tests/run_m4pkg4_tests.py` | `AC-01`、`AC-02`（阶段 1 AST 基线）、`AC-03` 全绿；`run_m4pkg4_tests.py` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `⏳ 待启动` | — | — |
 | **`S2`** | **阶段 ②：`HandoffStore`** | `S1 ✅` | `src/civ5_agent_console/orchestrator/foundation/handoff_store.py`<br>`src/civ5_agent_console/orchestrator/foundation/__init__.py`<br>`tests/m4/foundation/test_handoff_store.py` | `AC-04` 全绿；`run_m4pkg4_tests.py` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `⏳ 待启动` | — | — |
 | **`S3`** | **阶段 ③：`TrajectoryLogger`** | `S2 ✅` | `src/civ5_agent_console/orchestrator/foundation/trajectory_logger.py`<br>`src/civ5_agent_console/orchestrator/foundation/__init__.py`<br>`tests/m4/foundation/test_trajectory_logger.py` | `AC-05` 全绿；`run_m4pkg4_tests.py` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `⏳ 待启动` | — | — |
@@ -334,7 +334,7 @@ src/civ5_agent_console/orchestrator/foundation/
 - [x] 完成 `/grill-me` 逐项访谈并锁定 5 项专项决策（`P4-D1` ~ `P4-D5`）。
 - [x] 创建 `docs/M4/foundation/M4-Pkg4任务进度.md` 与 `docs/M4/foundation/M4-Pkg4验收要求.md`，完成前十一轮 Codex 评审问题全量修复。
 - [x] 完成 Codex `gpt-6.2-sol`（`medium`）第 12 轮全量复审 `PASS`（0×P0 / 0×P1 / 0×P2，零遗留、零新缺陷）。
-- [ ] 待用户最终回复确认批准计划并将 `M4-Pkg4验收要求.md` 正式冻结为 `v1.0` 后进入 `S1`。
+- [x] 经用户最终回复确认批准计划并将 `M4-Pkg4验收要求.md` 正式冻结为 `v1.0`，正式标记 `Plan` 完成。
 
 ### 阶段 S1：阶段 ① `MediaAssetStore` 与共享存储/验收底座
 - [ ] 新建 `src/civ5_agent_console/orchestrator/foundation/_storage.py`（Windows 设备名/尾点/符号链接防穿越、严格整数校验、UTC 时间戳、句柄关闭后 `os.replace` 原子写盘、`ManagedLockedIoExecutor`，100% 中文 docstring）。
@@ -396,7 +396,7 @@ src/civ5_agent_console/orchestrator/foundation/
 
 ### 交接窗口 `Session 0` — 2026-12-11（`Plan`：任务分解、`/grill-me` 决策锁定、验收基线编制与 Codex 评审闭环）
 * **认领阶段**：`Plan`（规划与冻结验收基线制定）
-* **阶段结果**：`✅ Codex 第 12 轮全量复审 PASS（v1.0-rc12）· 待用户确认正式冻结 v1.0 后进入 S1`
+* **阶段结果**：`✅ Plan 已完成（Codex 第 12 轮全量复审 PASS，验收要求已正式冻结为 v1.0），下一阶段进入 S1`
 * **完成事项**：
   1. 完整研读上位 [`模块4设计进度.md`](../docs/模块4设计进度.md)、[`模块4设计说明.md`](../docs/模块4设计说明.md)、[`模块4内部接口说明.md`](../docs/模块4内部接口说明.md) 与 `M4-C0`（`ports.py`、`schemas/{orchestrator,jev,events}.py`）、`llm_gateway` 源码，锁定起始基线提交 `c820b24`；
   2. 通过 `/grill-me` 与用户逐一拍板锁定全部 5 项 `M4-Pkg4` 专项决策（`P4-D1` ~ `P4-D5`）；
@@ -418,7 +418,7 @@ src/civ5_agent_console/orchestrator/foundation/
   * 第 10 轮 Codex `gpt-6.2-sol`（`medium`）全量复审：`NEEDS_REVISION`（0×P0 + 2×P1 + 0×P2：`bind_task` 释放非重入锁后再调用 `request_task_cancel_once` 消除死锁、`resolve_foundation_root` 显式拦截 Windows 盘符相对路径如 `D:store`；均已采纳修复升级至 `v1.0-rc11`）；
   * 第 11 轮 Codex `gpt-6.2-sol`（`medium`）全量复审：`NEEDS_REVISION`（0×P0 + 3×P1 + 2×P2：`AC-07.2` 死锁回归用例改用独立子进程 + 父进程墙钟超时、主推理/摘要/Kev 等待路径先收集终态防外层取消被清理异常覆盖、`ManagedLockedIoExecutor.aclose_and_drain` 用 `return_exceptions=True` 隔离单条写盘失败继续排空、`cancel()` 跨线程回调统一复用 `request_task_cancel_once`、`AC-11` 补齐 `git log --name-status c820b24..HEAD` 逐提交路径审计；全部 5 项已采纳修复升级至 `v1.0-rc12`）；
   * 第 12 轮 Codex `gpt-6.2-sol`（`medium`）全量复审：**`VERDICT: PASS`**（0×P0 / 0×P1 / 0×P2，确认前 11 轮全部整改项 100% 闭环且零新缺陷，两份文档版本、条款、阶段计划与命令清单完全自洽，具备提交用户确认冻结并进入 `S1` 的条件）。
-* **交接给下一会话的接力起手指令（待 Plan 评审 `PASS` 且冻结后认领阶段 `S1`）**：
+* **交接给下一会话的接力起手指令（认领阶段 `S1`）**：
   1. 阅读本文档 §一~§五（`S1` 清单）与冻结版 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md)（重点 `AC-01`、`AC-02`、`AC-03`、`AC-09`）；
   2. 新建 `orchestrator/foundation/_storage.py`、`media_asset_store.py`、`__init__.py`、`tests/m4/foundation/test_media_asset_store.py` 与 `tests/run_m4pkg4_tests.py`；
   3. 跑通 `python Civ5AgentBridge\tests\run_m4pkg4_tests.py` 并通过 Codex `gpt-6.2-sol`（`medium`）评审 `PASS` 后，更新本文档并追加 `Session 1` 交接卡片。

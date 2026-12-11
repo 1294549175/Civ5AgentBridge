@@ -1,9 +1,9 @@
-# M4-Pkg4（基础支撑子包 `orchestrator/foundation`）验收要求
+# M4-Pkg4（基础支撑子包 `orchestrator/foundation`）冻结验收要求
 
 > [!CAUTION]
-> **【冻结管控声明 · 计划阶段定稿，正式冻结后严禁擅自修改】**
-> 本文档当前状态为 **已通过 Codex `gpt-6.2-sol`（`medium`）第 12 轮全量复审 `PASS` 的候选基线 `v1.0-rc12`（修订日期 `2026-12-11`）**，待用户最终回复确认后即正式生效冻结为 **`v1.0`**。
-> 1. 正式冻结后，在后续所有开发阶段（`S1` ~ `S4`）、独立全量验收测试阶段（`S5-A` / `S5-B`）与结项文档阶段（`S6`）中，**严禁任何会话私自删减、改写、降级或放宽本文档中的任一验收条款（`AC-01` ~ `AC-12`）**；
+> **【冻结锁定声明 · 计划阶段定稿，严禁擅自修改】**
+> 本文档已完成 Codex `gpt-6.2-sol`（`medium`）第 12 轮全量复审 `VERDICT: PASS` 并经用户确认正式冻结（**冻结基线版本 `v1.0`，正式锁定日期 `2026-12-11`**）。
+> 1. 在后续所有开发阶段（`S1` ~ `S4`）、独立全量验收测试阶段（`S5-A` / `S5-B`）与结项文档阶段（`S6`）中，**严禁任何会话私自删减、改写、降级或放宽本文档中的任一验收条款（`AC-01` ~ `AC-12`）**；
 > 2. 若验收测试发现任一条款未通过，**必须修复代码或补齐测试直至 100% 满足条款**，绝不允许为迎合当前实现而修改验收要求；
 > 3. **唯一例外变更通道**：仅当遇到客观不可抗力（如上游第三方库破坏性变更或与上位架构裁定存在真实冲突）时，执行会话须先在 [`M4-Pkg4任务进度.md`](M4-Pkg4任务进度.md) §六「待审批验收/契约变更申请台账」中登记原因与备选方案，**暂停变更并等待用户显式书面批准**；获批后方可在本文档 §五「受控修订审批记录表」留痕并受控更新；
 > 4. 在 `S5` / `S6` 阶段，仅允许填写 §四「分会话验收证据签收表」中的**验收状态、实测输出摘要与签收会话/日期**，不得改动 §二 中的验收条款正文。
@@ -270,4 +270,5 @@ git -C "Civ5AgentBridge" status --short --ignored=matching
 | **`v1.0-rc9`** | 2026-12-11 | 采纳第 8 轮 Codex `gpt-6.2-sol`（`medium`）全量复审 6×P1 + 2×P2 | Kev 直调前经 `await gateway.__aenter__()` 校验关闭并明确网关独占所有权；Kev 共享 `shield` 与单次取消派发并在清理彻底完成后移出登记；`STEP_ESCALATION` 严格拒绝任何候选输出；`resolve_foundation_root` 仅词法绝对化保留原始链接供 `lstat` 检测；`AC-04.3` 明确账本与历史独立取值；轨迹去重重试保留已落盘派生字段；`AC-08.3` 显式断言 `router.resolve` 仅调用 1 次并修正“独立路由目标副本”表述；回填 `unit_hp` 按类型分支计算免 `10**400` 溢出 |
 | **`v1.0-rc10`** | 2026-12-11 | 采纳第 9-R 轮 Codex `gpt-6.2-sol`（`medium`）全量复审 2×P1 + 2×P2 | 归一化前拦截显式 `root_dir` 含 `..` 且自盘符起逐级检查祖先段重解析点；`ModelFactory.aclose()` 排空隔离单条在途任务 `CancelledError`/清理异常并在 `finally` 必关网关；`AC-05.5` 补齐 `next_turn_hp_delta == snap.hp - 10**400` 精确落盘断言；统一摘要折叠跳过条件并覆盖“不可折叠部分超预算且前序非空”用例 |
 | **`v1.0-rc11`** | 2026-12-11 | 采纳第 10 轮 Codex `gpt-6.2-sol`（`medium`）全量复审 2×P1 | `ManagedLlmCancelScope.bind_task` 释放非重入 `self._lock` 后再调用 `request_task_cancel_once(task)` 彻底消除“绑定前已取消”死锁（`AC-07.2` 增补有界超时断言）；`resolve_foundation_root` 显式拒绝 Windows 盘符相对路径如 `D:store`（`AC-01.2` 增补负向用例） |
-| **`v1.0-rc12`** | 2026-12-11 | 采纳第 11 轮 Codex `gpt-6.2-sol`（`medium`）全量复审 3×P1 + 2×P2，并通过第 12 轮全量复审 `VERDICT: PASS` | `AC-07.2` 死锁回归用例改用可终止独立子进程 + 父进程墙钟超时；主推理/摘要/Kev 取消等待统一先收集终态防外层取消被清理异常覆盖；`ManagedLockedIoExecutor.aclose_and_drain` 用 `return_exceptions=True` 隔离单条写盘失败继续排空；`cancel()` 跨线程回调统一复用 `request_task_cancel_once`；`AC-11` 与 `S5-B` 增补 `git log --name-status c820b24..HEAD` 逐提交路径审计（第 12 轮全量复审 `PASS`，待用户确认后正式冻结为 `v1.0`） |
+| **`v1.0-rc12`** | 2026-12-11 | 采纳第 11 轮 Codex `gpt-6.2-sol`（`medium`）全量复审 3×P1 + 2×P2，并通过第 12 轮全量复审 `VERDICT: PASS` | `AC-07.2` 死锁回归用例改用可终止独立子进程 + 父进程墙钟超时；主推理/摘要/Kev 取消等待统一先收集终态防外层取消被清理异常覆盖；`ManagedLockedIoExecutor.aclose_and_drain` 用 `return_exceptions=True` 隔离单条写盘失败继续排空；`cancel()` 跨线程回调统一复用 `request_task_cancel_once`；`AC-11` 与 `S5-B` 增补 `git log --name-status c820b24..HEAD` 逐提交路径审计 |
+| **`v1.0`** | 2026-12-11 | Codex `gpt-6.2-sol`（`medium`）第 12 轮全量复审 `PASS` + 用户显式书面确认正式冻结 | 基于 `v1.0-rc12` 正式冻结生效，锁定 `AC-01` ~ `AC-12` 全部刚性验收条款及 `S5-A`/`S5-B`/`S6` 验收结项流程，后续开发与验收阶段严禁擅自修改 |
