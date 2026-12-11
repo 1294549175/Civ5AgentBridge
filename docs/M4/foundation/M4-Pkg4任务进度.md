@@ -20,10 +20,10 @@
 | **Plan 起始基线提交** | `Civ5AgentBridge` 仓库 `HEAD = c820b24`（`S5-B` 白名单与封版零侵入审计以本提交为基准） |
 | **前置依赖就绪度** | ✅ **已就绪**（硬前置 `M4-C0` 已全量签收，封版 `llm_gateway`［`M4-P2`］已就绪；`docs/M4/docs/模块4设计进度.md` §4.2 当前无指向 `foundation` 的 `OPEN` 工单） |
 | **验收基线状态** | [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md)（**`v1.0` 正式冻结锁定**，2026-12-11 经 Codex 第 12 轮全量复审 `PASS` 且经用户确认正式冻结，共 `AC-01` ~ `AC-12` 项） |
-| **总体完成进度** | **`Plan ✅ 已完成` · `2 / 6` 实施与结项阶段完成**（`S1 ✅`、`S2 ✅`；`S3` ~ `S6` 待启动） |
-| **当前所处阶段** | **`S3` 待认领（`S2` 已通过 Codex 第 2 轮全量复审 `PASS` 并签结）** |
-| **下一推荐接力动作** | 启动新会话认领 **`S3`（③ `TrajectoryLogger` 及其单元测试 `tests/m4/foundation/test_trajectory_logger.py`）** |
-| **最近一次实测摘要** | 2026-12-11 `Session 2`（`S2`）：交付 `handoff_store.py`、`foundation/__init__.py`（追加导出 `HandoffStore`）与 `tests/m4/foundation/test_handoff_store.py`；历经 2 轮 Codex `gpt-6.2-sol`（`medium`）异构只读评审（第 1 轮 0×P0/1×P1/0×P2：目录/文件错位占位异常转换与单测覆盖已全部闭环），第 2 轮全量复审 `VERDICT: PASS`（0×P0/0×P1/0×P2，基线 `396c737`）；`run_m4pkg4_tests.py --strict-all` 退出码 `0`（阶段 1 静态审计 `5/5`、阶段 2 `136 passed`，专项 `test_handoff_store.py` `32 passed`），封版目录零改动且 `data/m4_foundation` 零残留 |
+| **总体完成进度** | **`Plan ✅ 已完成` · `3 / 6` 实施与结项阶段完成**（`S1 ✅`、`S2 ✅`、`S3 ✅`；`S4` ~ `S6` 待启动） |
+| **当前所处阶段** | **`S4` 待认领（`S3` 已通过 Codex 第 1 轮全量复审 `PASS` 并签结）** |
+| **下一推荐接力动作** | 启动新会话认领 **`S4`（④ `ModelFactory` 及其单元测试 `tests/m4/foundation/test_model_factory.py`）** |
+| **最近一次实测摘要** | 2026-12-11 `Session 3`（`S3`）：交付 `trajectory_logger.py`、`foundation/__init__.py`（追加导出 `TrajectoryLogger`）与 `tests/m4/foundation/test_trajectory_logger.py`；经 Codex `gpt-6.2-sol`（`medium`）第 1 轮异构只读评审一次 `VERDICT: PASS`（0×P0/0×P1/0×P2，基线 `6883590`）；`run_m4pkg4_tests.py --strict-all` 退出码 `0`（阶段 1 静态审计 `5/5`、阶段 2 `157 passed`，专项 `test_trajectory_logger.py` `21 passed`），封版目录零改动且 `data/m4_foundation` 零残留 |
 
 ---
 
@@ -59,7 +59,7 @@ flowchart LR
 | **`Plan`** | **详细设计计划、验收基线冻结与 Codex 评审** | `M4-C0 ✅` | `docs/M4/foundation/M4-Pkg4任务进度.md`<br>`docs/M4/foundation/M4-Pkg4验收要求.md` | 5 项决策锁定；详细计划（无具体实现代码）与验收基线落盘；Codex `gpt-6.2-sol`（`medium`）全量复审 `PASS`（或全部异议经用户书面裁定不采纳）；经用户确认将验收要求正式冻结为 `v1.0` 且源码零改动 | `✅ 已完成` | Codex 第 12 轮全量复审 `VERDICT: PASS`（零遗留、零新缺陷），经用户确认正式冻结为 `v1.0` | 2026-12-11 |
 | **`S1`** | **阶段 ①：`MediaAssetStore` 与共享存储/验收底座** | `Plan ✅`（评审闭环且验收要求已正式冻结 `v1.0`） | `src/civ5_agent_console/orchestrator/foundation/__init__.py`（渐进导出）<br>`src/civ5_agent_console/orchestrator/foundation/_storage.py`<br>`src/civ5_agent_console/orchestrator/foundation/media_asset_store.py`<br>`tests/m4/foundation/__init__.py`<br>`tests/m4/foundation/test_media_asset_store.py`<br>`tests/run_m4pkg4_tests.py` | `AC-01`、`AC-02`（阶段 1 AST 基线）、`AC-03` 全绿；`run_m4pkg4_tests.py` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `✅ 已完成` | `run_m4pkg4_tests.py --strict-all` 退出码 `0`（静态审计 `5/5`、`104 passed`）；Codex 第 2 轮全量复审 `VERDICT: PASS`（0×P0/0×P1/0×P2） | 2026-12-11 |
 | **`S2`** | **阶段 ②：`HandoffStore`** | `S1 ✅` | `src/civ5_agent_console/orchestrator/foundation/handoff_store.py`<br>`src/civ5_agent_console/orchestrator/foundation/__init__.py`<br>`tests/m4/foundation/test_handoff_store.py` | `AC-04` 全绿；`run_m4pkg4_tests.py` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `✅ 已完成` | `run_m4pkg4_tests.py --strict-all` 退出码 `0`（静态审计 `5/5`、`136 passed`，专项 `32 passed`）；Codex 第 2 轮全量复审 `VERDICT: PASS`（0×P0/0×P1/0×P2） | 2026-12-11 |
-| **`S3`** | **阶段 ③：`TrajectoryLogger`** | `S2 ✅` | `src/civ5_agent_console/orchestrator/foundation/trajectory_logger.py`<br>`src/civ5_agent_console/orchestrator/foundation/__init__.py`<br>`tests/m4/foundation/test_trajectory_logger.py` | `AC-05` 全绿；`run_m4pkg4_tests.py` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `⏳ 待启动` | — | — |
+| **`S3`** | **阶段 ③：`TrajectoryLogger`** | `S2 ✅` | `src/civ5_agent_console/orchestrator/foundation/trajectory_logger.py`<br>`src/civ5_agent_console/orchestrator/foundation/__init__.py`<br>`tests/m4/foundation/test_trajectory_logger.py` | `AC-05` 全绿；`run_m4pkg4_tests.py` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `✅ 已完成` | `run_m4pkg4_tests.py --strict-all` 退出码 `0`（静态审计 `5/5`、`157 passed`，专项 `21 passed`）；Codex 第 1 轮全量评审 `VERDICT: PASS`（0×P0/0×P1/0×P2） | 2026-12-11 |
 | **`S4`** | **阶段 ④：`ModelFactory`（依赖 ① `MediaAssetStore`）** | `S1 ✅`、`S3 ✅` | `src/civ5_agent_console/orchestrator/foundation/model_factory.py`<br>`src/civ5_agent_console/orchestrator/foundation/__init__.py`<br>`tests/m4/foundation/test_model_factory.py` | `AC-06`、`AC-07`、`AC-08` 全绿；`run_m4pkg4_tests.py --strict-all` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `⏳ 待启动` | — | — |
 | **`S5-A`** | **阶段 ⑤（上篇）：`M4-Pkg4` 专项全量验收与契约对账** | `S1`~`S4` 全部 `✅` | 对照 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md) 核验 `AC-01` ~ `AC-09`（及 `AC-10` Pkg4 部分） | `run_m4pkg4_tests.py`（默认/`--strict-all`/`-k` 模式）全绿零警告；`pytest -v -W error` 复核全部 `tests/m4/foundation/`；100% 中文 docstring 与 `ports.py` `inspect.signature` 逐符号对账签收 `✅` | `⏳ 待启动` | — | — |
 | **`S5-B`** | **阶段 ⑤（下篇）：全仓零回归与白名单/封版审计** | `S5-A ✅` | 对照 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md) 核验 `AC-02`、`AC-10`、`AC-11` | `run_m2_tests.py`、`run_m3_tests.py`、`run_m4p1_tests.py`、`run_m4p2_tests.py`、`run_m4c0_tests.py --strict-all`、`run_m4pkg4_tests.py --with-regression` 与根目录默认 `pytest` 全绿退出码 `0`；自 `c820b24` 起封版目录 100% 零改动 | `⏳ 待启动` | — | — |
@@ -350,10 +350,10 @@ src/civ5_agent_console/orchestrator/foundation/
 - [x] 跑通 `python Civ5AgentBridge\tests\run_m4pkg4_tests.py` 退出码 `0`，完成 Codex `gpt-6.2-sol`（`medium`）评审 `PASS`，更新进度台账与交接窗口。
 
 ### 阶段 S3：阶段 ③ `TrajectoryLogger`
-- [ ] 新建 `src/civ5_agent_console/orchestrator/foundation/trajectory_logger.py`（实现 `TrajectoryLoggerPort` + `aclose()`，遵循 `P4-D3` 单文件原子重写去重、稳定整数 `unit_id` 优先回填防短码漂移、`persist_tier3_run` 不提前清在途标记、`log_human_override` 先标签后审计幂等双写、零文明 5 规则耦合，100% 中文 docstring）。
-- [ ] 更新 `src/civ5_agent_console/orchestrator/foundation/__init__.py` 追加导出 `TrajectoryLogger`。
-- [ ] 新建 `tests/m4/foundation/test_trajectory_logger.py` 完整覆盖 `AC-05`（含崩溃时间窗故障注入与取消写入/关闭排空测试）。
-- [ ] 跑通 `python Civ5AgentBridge\tests\run_m4pkg4_tests.py` 退出码 `0`，完成 Codex `gpt-6.2-sol`（`medium`）评审 `PASS`，更新进度台账与交接窗口。
+- [x] 新建 `src/civ5_agent_console/orchestrator/foundation/trajectory_logger.py`（实现 `TrajectoryLoggerPort` + `aclose()`，遵循 `P4-D3` 单文件原子重写去重、稳定整数 `unit_id` 优先回填防短码漂移、`persist_tier3_run` 不提前清在途标记、`log_human_override` 先标签后审计幂等双写、零文明 5 规则耦合，100% 中文 docstring）。
+- [x] 更新 `src/civ5_agent_console/orchestrator/foundation/__init__.py` 追加导出 `TrajectoryLogger`。
+- [x] 新建 `tests/m4/foundation/test_trajectory_logger.py` 完整覆盖 `AC-05`（含崩溃时间窗故障注入与取消写入/关闭排空测试）。
+- [x] 跑通 `python Civ5AgentBridge\tests\run_m4pkg4_tests.py` 退出码 `0`，完成 Codex `gpt-6.2-sol`（`medium`）评审 `PASS`，更新进度台账与交接窗口。
 
 ### 阶段 S4：阶段 ④ `ModelFactory`（依赖 ① `MediaAssetStore`）
 - [ ] 新建 `src/civ5_agent_console/orchestrator/foundation/model_factory.py`（实现 `ModelFactoryPort`、`ModelFactoryConfig`、`ManagedLlmCancelScope`，落地 KV-Cache 前缀锚定、超预算一次性 LLM 摘要折叠与多工具配对链保护、`ImageRef` 延迟读盘、跨线程安全取消与单活保护、完整事件封套转发、`allow_mcp_tools=False`/`force_disable_mcp=True`、严格快速失败、`evaluate_kev` 溢出安全确定性桩与真实分支 `StructuredOutputError` 及热切一致性，100% 中文 docstring）。
@@ -480,3 +480,33 @@ src/civ5_agent_console/orchestrator/foundation/
   1. 阅读本文档 §一~§五（重点 §4.3 `TrajectoryLogger` 详细设计与 `S3` 清单）及冻结版 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md)（重点 `AC-05`、`AC-01`、`AC-02`、`AC-09`）；
   2. 复用 `_storage.py` 新建 `orchestrator/foundation/trajectory_logger.py`（实现 `TrajectoryLoggerPort` + `aclose()`），更新 `orchestrator/foundation/__init__.py` 追加导出 `TrajectoryLogger`，新建 `tests/m4/foundation/test_trajectory_logger.py` 完整覆盖 `AC-05`（含崩溃在途时间窗故障注入、`unit_id` 优先回填防短码漂移、`10**400` 任意精度整数差与 `aclose()` 排空隔离）；
   3. 跑通 `python Civ5AgentBridge\tests\run_m4pkg4_tests.py --strict-all` 并通过 Codex `gpt-6.2-sol`（`medium`）评审 `PASS` 后，更新本文档并追加 `Session 3` 交接卡片。
+
+---
+
+### 交接窗口 `Session 3` — 2026-12-11（`S3`：`TrajectoryLogger` 与单元测试 `test_trajectory_logger.py`）
+* **认领阶段**：`S3`（阶段 ③：`TrajectoryLogger`）
+* **阶段结果**：`✅ S3 已完成（Codex 第 1 轮全量评审 PASS，0×P0 / 0×P1 / 0×P2，基线 6883590），下一阶段进入 S4`
+* **完成事项**：
+  1. 复用 `_storage.py` 新建 `orchestrator/foundation/trajectory_logger.py`（`TrajectoryLogger`，与 `TrajectoryLoggerPort` 全部 6 个异步方法逐符号精确对齐，并实现 `aclose()`）：
+     * 按原始 `game_id` 经 `ManagedLockedIoExecutor.run_locked(..., check_open=self._ensure_open)` 串行化读写，物理路径采用 `encode_game_dir_name(game_id)` 与全链路 `ensure_contained_path` + 构造期/运行期目录与文件错位占位防护；
+     * `enter_tier3_inflight` / `clear_tier3_inflight` / `persist_tier3_run` 严格遵守 `M4-SYNC-03` 在途标记边界：`enter_tier3_inflight` 不覆写已有未封口旧标记、`persist_tier3_run` 仅原子落盘步进明细与 `jev_samples.jsonl` 绝不提前清除在途标记、`clear_tier3_inflight` 幂等删除；
+     * `jev_samples.jsonl`、`tier2_traces.jsonl`、`overrides.jsonl` 全部采用受管 per-game 锁下读取既有行、按主键幂等去重合并并整文件原子替换，重放原始记录时严密保留既有非空派生字段（`survived_next_turn`、`next_turn_hp_delta`、`outcome_score`、`human_override_label`）；
+     * `backfill_turn_outcomes` 实现 `current_turn == 0` 校验后返回 `0`、稳定整数 `unit_id` 优先（不回退 `short_code` 防跨回合短码漂移）、无整数 ID 时 `short_code` 唯一命中与多条歧义脱敏告警跳过、未知/阵亡判 `-1.0`、`unit_hp = 10**400` 任意精度整数差免疫 `OverflowError` 及严格零《文明 5》规则耦合；
+     * `log_human_override` 按先原子回写 `jev_samples.jsonl`/`tier2_traces.jsonl` 命中标签、再按规范 JSON SHA-256 前 16 位确定性 `override_id` 幂等落盘 `overrides.jsonl` 执行双写；
+     * `aclose()` 委托 `ManagedLockedIoExecutor.aclose_and_drain` 同步置闭并排空在途与排队写入，隔离单条 `OSError`、保护关闭等待者取消与外层写入取消锁序，关闭后拒绝全部写入/回填/在途操作；
+  2. 更新 `orchestrator/foundation/__init__.py` 追加导出 `TrajectoryLogger` 并同步更新模块级中文 docstring 与 `__all__`；
+  3. 新建 `tests/m4/foundation/test_trajectory_logger.py`（共 21 个用例，全量隔离于 `tmp_path`），完整覆盖 `AC-05.1`~`AC-05.7`、`AC-01` 路径与错位占位安全、崩溃在途时间窗故障注入、`10**400` 任意精度整数差落盘重读断言及 Windows 大小写变体并发/重启物理隔离；
+  4. 经 Codex `gpt-6.2-sol`（`medium`）第 1 轮异构只读评审一次 `VERDICT: PASS`（0×P0 / 0×P1 / 0×P2）。
+* **本会话新增/修改文件清单**：
+  * `[NEW]` `Civ5AgentBridge/src/civ5_agent_console/orchestrator/foundation/trajectory_logger.py`
+  * `[MOD]` `Civ5AgentBridge/src/civ5_agent_console/orchestrator/foundation/__init__.py`
+  * `[NEW]` `Civ5AgentBridge/tests/m4/foundation/test_trajectory_logger.py`
+  * `[MOD]` `Civ5AgentBridge/docs/M4/foundation/M4-Pkg4任务进度.md`
+* **实测与评审记录**：
+  * 第 1 轮 Codex `gpt-6.2-sol`（`medium`）异构只读评审：**`VERDICT: PASS`**（0×P0 / 0×P1 / 0×P2，基线 `6883590`，独立复跑 `pytest -q -W error` `21 passed` 与 `run_m4pkg4_tests.py --strict-all` `157 passed`、阶段 1 静态审计 `5/5`）；
+  * 实测命令：`python "Civ5AgentBridge\tests\run_m4pkg4_tests.py" --strict-all`（阶段 1 `5/5` 通过，阶段 2 **`157 passed`**，退出码 `0`）、`python "Civ5AgentBridge\tests\run_m4pkg4_tests.py" -k "TrajectoryLogger"`（`21 passed, 136 deselected`，退出码 `0`）、`.venv\Scripts\pytest.exe -v -W error "Civ5AgentBridge\tests\m4\foundation\test_trajectory_logger.py"`（**`21 passed`**，零告警，退出码 `0`）；
+  * 封版与残留核验：相对基线 `c820b24` 封版目录 `git diff --stat` 为空，`Test-Path "Civ5AgentBridge\data\m4_foundation"` 为 `False`。
+* **交接给下一会话的接力起手指令（认领阶段 `S4`）**：
+  1. 阅读本文档 §一~§五（重点 §4.4 `ModelFactory` 详细设计与 `S4` 清单）及冻结版 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md)（重点 `AC-06`、`AC-07`、`AC-08`、`AC-02`、`AC-09`）；
+  2. 新建 `orchestrator/foundation/model_factory.py`（实现 `ModelFactoryPort`、`ModelFactoryConfig`、`ManagedLlmCancelScope`，依赖 `MediaAssetStorePort` 与已封版 `llm_gateway`），更新 `orchestrator/foundation/__init__.py` 完整导出四大实现类与配置类，新建 `tests/m4/foundation/test_model_factory.py` 完整覆盖 `AC-06`、`AC-07`、`AC-08`；
+  3. 跑通 `python Civ5AgentBridge\tests\run_m4pkg4_tests.py --strict-all` 并通过 Codex `gpt-6.2-sol`（`medium`）评审 `PASS` 后，更新本文档并追加 `Session 4` 交接卡片。
