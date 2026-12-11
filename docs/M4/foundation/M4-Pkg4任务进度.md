@@ -20,10 +20,10 @@
 | **Plan 起始基线提交** | `Civ5AgentBridge` 仓库 `HEAD = c820b24`（`S5-B` 白名单与封版零侵入审计以本提交为基准） |
 | **前置依赖就绪度** | ✅ **已就绪**（硬前置 `M4-C0` 已全量签收，封版 `llm_gateway`［`M4-P2`］已就绪；`docs/M4/docs/模块4设计进度.md` §4.2 当前无指向 `foundation` 的 `OPEN` 工单） |
 | **验收基线状态** | [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md)（**`v1.0` 正式冻结锁定**，2026-12-11 经 Codex 第 12 轮全量复审 `PASS` 且经用户确认正式冻结，共 `AC-01` ~ `AC-12` 项） |
-| **总体完成进度** | **`Plan ✅ 已完成` · `0 / 6` 实施与结项阶段完成**（`S1` ~ `S6` 待启动） |
-| **当前所处阶段** | **`S1` 待认领（`Plan` 已正式结项并冻结 `v1.0`）** |
-| **下一推荐接力动作** | 启动新会话认领 **`S1`（① `MediaAssetStore` 与共享存储底座 `_storage.py` + `tests/run_m4pkg4_tests.py` 验收运行器骨架）** |
-| **最近一次实测摘要** | 2026-12-11 `Session 0`（`Plan`）：完成 5 项决策锁定与计划/验收文档编制，历经 12 轮 Codex `gpt-6.2-sol`（`medium`）评审闭环，第 12 轮全量复审 `VERDICT: PASS`（0×P0 / 0×P1 / 0×P2），经用户确认正式冻结为 `v1.0` 并标记 `Plan` 完成；`git status` 核验源码零改动 |
+| **总体完成进度** | **`Plan ✅ 已完成` · `1 / 6` 实施与结项阶段完成**（`S1 ✅`；`S2` ~ `S6` 待启动） |
+| **当前所处阶段** | **`S2` 待认领（`S1` 已通过 Codex 第 2 轮全量复审 `PASS` 并签结）** |
+| **下一推荐接力动作** | 启动新会话认领 **`S2`（② `HandoffStore` 及其单元测试 `tests/m4/foundation/test_handoff_store.py`）** |
+| **最近一次实测摘要** | 2026-12-11 `Session 1`（`S1`）：交付 `_storage.py`、`media_asset_store.py`、`foundation/__init__.py`、`tests/m4/foundation/__init__.py`、`test_media_asset_store.py` 与 `tests/run_m4pkg4_tests.py`；历经 2 轮 Codex `gpt-6.2-sol`（`medium`）异构只读评审（第 1 轮 0×P0/2×P1/1×P2 全部闭环），第 2 轮全量复审 `VERDICT: PASS`（0×P0/0×P1/0×P2）；`run_m4pkg4_tests.py --strict-all` 退出码 `0`（阶段 1 静态审计 `5/5`、阶段 2 `104 passed`），封版目录零改动且 `data/m4_foundation` 零残留 |
 
 ---
 
@@ -57,7 +57,7 @@ flowchart LR
 | 阶段编号 | 阶段名称 | 进入前置条件 | 计划涉及文件 / 产物 | 阶段退出门禁 | 当前状态 | 实测与评审摘要 | 完成日期 |
 | :---: | :--- | :--- | :--- | :--- | :---: | :--- | :---: |
 | **`Plan`** | **详细设计计划、验收基线冻结与 Codex 评审** | `M4-C0 ✅` | `docs/M4/foundation/M4-Pkg4任务进度.md`<br>`docs/M4/foundation/M4-Pkg4验收要求.md` | 5 项决策锁定；详细计划（无具体实现代码）与验收基线落盘；Codex `gpt-6.2-sol`（`medium`）全量复审 `PASS`（或全部异议经用户书面裁定不采纳）；经用户确认将验收要求正式冻结为 `v1.0` 且源码零改动 | `✅ 已完成` | Codex 第 12 轮全量复审 `VERDICT: PASS`（零遗留、零新缺陷），经用户确认正式冻结为 `v1.0` | 2026-12-11 |
-| **`S1`** | **阶段 ①：`MediaAssetStore` 与共享存储/验收底座** | `Plan ✅`（评审闭环且验收要求已正式冻结 `v1.0`） | `src/civ5_agent_console/orchestrator/foundation/__init__.py`（渐进导出）<br>`src/civ5_agent_console/orchestrator/foundation/_storage.py`<br>`src/civ5_agent_console/orchestrator/foundation/media_asset_store.py`<br>`tests/m4/foundation/__init__.py`<br>`tests/m4/foundation/test_media_asset_store.py`<br>`tests/run_m4pkg4_tests.py` | `AC-01`、`AC-02`（阶段 1 AST 基线）、`AC-03` 全绿；`run_m4pkg4_tests.py` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `⏳ 待启动` | — | — |
+| **`S1`** | **阶段 ①：`MediaAssetStore` 与共享存储/验收底座** | `Plan ✅`（评审闭环且验收要求已正式冻结 `v1.0`） | `src/civ5_agent_console/orchestrator/foundation/__init__.py`（渐进导出）<br>`src/civ5_agent_console/orchestrator/foundation/_storage.py`<br>`src/civ5_agent_console/orchestrator/foundation/media_asset_store.py`<br>`tests/m4/foundation/__init__.py`<br>`tests/m4/foundation/test_media_asset_store.py`<br>`tests/run_m4pkg4_tests.py` | `AC-01`、`AC-02`（阶段 1 AST 基线）、`AC-03` 全绿；`run_m4pkg4_tests.py` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `✅ 已完成` | `run_m4pkg4_tests.py --strict-all` 退出码 `0`（静态审计 `5/5`、`104 passed`）；Codex 第 2 轮全量复审 `VERDICT: PASS`（0×P0/0×P1/0×P2） | 2026-12-11 |
 | **`S2`** | **阶段 ②：`HandoffStore`** | `S1 ✅` | `src/civ5_agent_console/orchestrator/foundation/handoff_store.py`<br>`src/civ5_agent_console/orchestrator/foundation/__init__.py`<br>`tests/m4/foundation/test_handoff_store.py` | `AC-04` 全绿；`run_m4pkg4_tests.py` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `⏳ 待启动` | — | — |
 | **`S3`** | **阶段 ③：`TrajectoryLogger`** | `S2 ✅` | `src/civ5_agent_console/orchestrator/foundation/trajectory_logger.py`<br>`src/civ5_agent_console/orchestrator/foundation/__init__.py`<br>`tests/m4/foundation/test_trajectory_logger.py` | `AC-05` 全绿；`run_m4pkg4_tests.py` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `⏳ 待启动` | — | — |
 | **`S4`** | **阶段 ④：`ModelFactory`（依赖 ① `MediaAssetStore`）** | `S1 ✅`、`S3 ✅` | `src/civ5_agent_console/orchestrator/foundation/model_factory.py`<br>`src/civ5_agent_console/orchestrator/foundation/__init__.py`<br>`tests/m4/foundation/test_model_factory.py` | `AC-06`、`AC-07`、`AC-08` 全绿；`run_m4pkg4_tests.py --strict-all` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `⏳ 待启动` | — | — |
@@ -337,11 +337,11 @@ src/civ5_agent_console/orchestrator/foundation/
 - [x] 经用户最终回复确认批准计划并将 `M4-Pkg4验收要求.md` 正式冻结为 `v1.0`，正式标记 `Plan` 完成。
 
 ### 阶段 S1：阶段 ① `MediaAssetStore` 与共享存储/验收底座
-- [ ] 新建 `src/civ5_agent_console/orchestrator/foundation/_storage.py`（Windows 设备名/尾点/符号链接防穿越、严格整数校验、UTC 时间戳、句柄关闭后 `os.replace` 原子写盘、`ManagedLockedIoExecutor`，100% 中文 docstring）。
-- [ ] 新建 `src/civ5_agent_console/orchestrator/foundation/media_asset_store.py`（实现 `MediaAssetStorePort`，PNG 魔数校验、`_index.json` 发布权威、冷启动解析、非法 ID 安全占位抛 `MediaAssetNotFoundError`，100% 中文 docstring）。
-- [ ] 新建 `src/civ5_agent_console/orchestrator/foundation/__init__.py`（渐进导出 `MediaAssetStore`）。
-- [ ] 新建 `tests/m4/foundation/__init__.py`、`tests/m4/foundation/test_media_asset_store.py` 与独立验收脚本 `tests/run_m4pkg4_tests.py`（阶段 1 AST 红线/禁止动态导入/零耦合/100% 中文注释审计 + 阶段 2 pytest，支持默认、`-k`/`--filter`、`--strict-all` 与 `--with-regression`）。
-- [ ] 跑通 `python Civ5AgentBridge\tests\run_m4pkg4_tests.py` 退出码 `0`，完成 Codex `gpt-6.2-sol`（`medium`）评审 `PASS`，更新进度台账与交接窗口。
+- [x] 新建 `src/civ5_agent_console/orchestrator/foundation/_storage.py`（Windows 设备名/尾点/符号链接防穿越、严格整数校验、UTC 时间戳、句柄关闭后 `os.replace` 原子写盘、`ManagedLockedIoExecutor`，100% 中文 docstring）。
+- [x] 新建 `src/civ5_agent_console/orchestrator/foundation/media_asset_store.py`（实现 `MediaAssetStorePort`，PNG 魔数校验、`_index.json` 发布权威、冷启动解析、非法 ID 安全占位抛 `MediaAssetNotFoundError`，100% 中文 docstring）。
+- [x] 新建 `src/civ5_agent_console/orchestrator/foundation/__init__.py`（渐进导出 `MediaAssetStore`）。
+- [x] 新建 `tests/m4/foundation/__init__.py`、`tests/m4/foundation/test_media_asset_store.py` 与独立验收脚本 `tests/run_m4pkg4_tests.py`（阶段 1 AST 红线/禁止动态导入/零耦合/100% 中文注释审计 + 阶段 2 pytest，支持默认、`-k`/`--filter`、`--strict-all` 与 `--with-regression`）。
+- [x] 跑通 `python Civ5AgentBridge\tests\run_m4pkg4_tests.py` 退出码 `0`，完成 Codex `gpt-6.2-sol`（`medium`）评审 `PASS`，更新进度台账与交接窗口。
 
 ### 阶段 S2：阶段 ② `HandoffStore`
 - [ ] 新建 `src/civ5_agent_console/orchestrator/foundation/handoff_store.py`（实现 `HandoffStorePort`，遵循 `P4-D2` 记忆窗口边界、仅有账本保留语义、确定性零 LLM 摘要、`ledger_patch` 整表原子替换、8 域关键词检索与跨对局隔离，100% 中文 docstring）。
@@ -422,3 +422,31 @@ src/civ5_agent_console/orchestrator/foundation/
   1. 阅读本文档 §一~§五（`S1` 清单）与冻结版 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md)（重点 `AC-01`、`AC-02`、`AC-03`、`AC-09`）；
   2. 新建 `orchestrator/foundation/_storage.py`、`media_asset_store.py`、`__init__.py`、`tests/m4/foundation/test_media_asset_store.py` 与 `tests/run_m4pkg4_tests.py`；
   3. 跑通 `python Civ5AgentBridge\tests\run_m4pkg4_tests.py` 并通过 Codex `gpt-6.2-sol`（`medium`）评审 `PASS` 后，更新本文档并追加 `Session 1` 交接卡片。
+
+---
+
+### 交接窗口 `Session 1` — 2026-12-11（`S1`：共享存储底座 `_storage.py`、`MediaAssetStore` 与两阶段验收脚本 `run_m4pkg4_tests.py`）
+* **认领阶段**：`S1`（阶段 ①：`MediaAssetStore` 与共享存储/验收底座）
+* **阶段结果**：`✅ S1 已完成（Codex 第 2 轮全量复审 PASS，0×P0 / 0×P1 / 0×P2），下一阶段进入 S2`
+* **完成事项**：
+  1. 实现共享存储与安全底座 `orchestrator/foundation/_storage.py`：默认数据目录探测、Windows 盘符相对路径与无盘符根相对路径拦截、祖先/根/子段重解析点（Symlink/Junction）与词法前置包含校验、纯小写 Base32 无碰撞 `encode_game_dir_name`、严格整数校验、句柄关闭后 `os.replace` 原子写盘及 `ManagedLockedIoExecutor`（外层取消不提前放锁、`aclose_and_drain` 异常隔离与等待者取消保护）；
+  2. 实现 `orchestrator/foundation/media_asset_store.py`（`MediaAssetStore`，与 `MediaAssetStorePort` 四方法逐符号对齐）与渐进导出 `orchestrator/foundation/__init__.py`：PNG 魔数校验、`_index.json` 发布权威与跨线程 `RLock` 同步、冷启动解析、非法 `image_ref_id` 安全占位异常、`list_turn_assets` PNG 魔数/`byte_size`/SHA-256 完整性校验、`.meta.json` 必需 `short_codes` 列表校验及孤儿文件清理；
+  3. 实现两阶段一键验收脚本 `tests/run_m4pkg4_tests.py`（支持自动切入 `.venv`、默认/`--strict-all`/`-k`/`--filter`/`--with-regression`；阶段 1 覆盖白名单+黑名单 AST 依赖审计、导入别名解析、全标识符规则词扫描、100% 中文 docstring 审计、模块-单测配对核验与干净子进程零急切加载）与完整单测 `tests/m4/foundation/test_media_asset_store.py`（含 9 组 AST 反例/正例测试）；
+  4. 历经 2 轮 Codex `gpt-6.2-sol`（`medium`）异构只读评审闭环，全部整改项 100% 落地并通过第 2 轮全量复审 `VERDICT: PASS`。
+* **本会话新增/修改文件清单**：
+  * `[NEW]` `Civ5AgentBridge/src/civ5_agent_console/orchestrator/foundation/__init__.py`
+  * `[NEW]` `Civ5AgentBridge/src/civ5_agent_console/orchestrator/foundation/_storage.py`
+  * `[NEW]` `Civ5AgentBridge/src/civ5_agent_console/orchestrator/foundation/media_asset_store.py`
+  * `[NEW]` `Civ5AgentBridge/tests/m4/foundation/__init__.py`
+  * `[NEW]` `Civ5AgentBridge/tests/m4/foundation/test_media_asset_store.py`
+  * `[NEW]` `Civ5AgentBridge/tests/run_m4pkg4_tests.py`
+  * `[MOD]` `Civ5AgentBridge/docs/M4/foundation/M4-Pkg4任务进度.md`
+* **实测与评审记录**：
+  * 第 1 轮 Codex `gpt-6.2-sol`（`medium`）评审：`NEEDS_REVISION`（0×P0 / 2×P1 / 1×P2：`list_turn_assets` 补齐 PNG 完整性校验、`run_m4pkg4_tests.py` AST 门禁补齐别名解析与规则标识符扫描及反例单测、元数据解析要求 `short_codes` 为必需列表字段；全部 3 项已采纳修复并补测）；
+  * 第 2 轮 Codex `gpt-6.2-sol`（`medium`）全量复审：**`VERDICT: PASS`**（0×P0 / 0×P1 / 0×P2，确认前轮 3 项 100% 闭环且零新缺陷）；
+  * 实测命令：`python "Civ5AgentBridge\tests\run_m4pkg4_tests.py"`、`--strict-all`、`-k "MediaAssetStore"`、`--filter "__nonexistent_case_should_fail__"`（预期退出码 `1`）与 `.venv\Scripts\pytest.exe -v -W error "Civ5AgentBridge\tests\m4\foundation"` 全部达标（阶段 1 `5/5` 通过，阶段 2 **`104 passed`**，零告警）；
+  * 封版与残留核验：相对基线 `c820b24` 封版目录 `git diff --stat` 为空，`Test-Path "Civ5AgentBridge\data\m4_foundation"` 为 `False`。
+* **交接给下一会话的接力起手指令（认领阶段 `S2`）**：
+  1. 阅读本文档 §一~§五（重点 §4.2 `HandoffStore` 详细设计与 `S2` 清单）及冻结版 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md)（重点 `AC-04`、`AC-02`、`AC-09`）；
+  2. 复用 `_storage.py` 新建 `orchestrator/foundation/handoff_store.py`（实现 `HandoffStorePort`），更新 `orchestrator/foundation/__init__.py` 追加导出 `HandoffStore`，新建 `tests/m4/foundation/test_handoff_store.py` 完整覆盖 `AC-04`；
+  3. 跑通 `python Civ5AgentBridge\tests\run_m4pkg4_tests.py --strict-all` 并通过 Codex `gpt-6.2-sol`（`medium`）评审 `PASS` 后，更新本文档并追加 `Session 2` 交接卡片。
