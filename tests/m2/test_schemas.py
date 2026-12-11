@@ -15,6 +15,8 @@ from __future__ import annotations
 import ast
 import importlib
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -75,8 +77,32 @@ def test_top_level_package_metadata_and_isolation() -> None:
     pkg = importlib.import_module("civ5_agent_console")
     assert pkg.__version__ == "0.1.0"
     assert pkg.__all__ == ["__version__"]
-    assert "civ5_agent_console.mcp_server" not in sys.modules
-    assert not hasattr(pkg, "mcp_server")
+    # 使用独立干净子进程验证顶层包隔离，避免同进程收集其他测试文件时预先导入 mcp_server 造成误报；
+    # 显式隔离 PYTHONPATH / safe-path(-P) 并以 SystemExit 替代裸 assert，确保 PYTHONOPTIMIZE=1 下仍严格生效
+    expected_init = str(TOP_INIT_FILE.resolve())
+    probe_env = os.environ.copy()
+    probe_env["PYTHONPATH"] = str((PROJECT_ROOT / "src").resolve())
+    probe_code = (
+        "import sys; "
+        "from pathlib import Path; "
+        "import civ5_agent_console; "
+        f"expected = Path({expected_init!r}).resolve(); "
+        "actual = Path(getattr(civ5_agent_console, '__file__', '') or '').resolve(); "
+        "actual == expected or sys.exit(f'导入来源不匹配: actual={actual}, expected={expected}'); "
+        "civ5_agent_console.__all__ == ['__version__'] or sys.exit(f'__all__ 异常: {civ5_agent_console.__all__!r}'); "
+        "'civ5_agent_console.mcp_server' not in sys.modules or sys.exit('隐式加载了 civ5_agent_console.mcp_server'); "
+        "not hasattr(civ5_agent_console, 'mcp_server') or sys.exit('顶层包意外暴露 mcp_server 属性')"
+    )
+    probe = subprocess.run(
+        [sys.executable, "-P", "-c", probe_code],
+        cwd=str(PROJECT_ROOT),
+        env=probe_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if probe.returncode != 0:
+        pytest.fail(f"顶层包隔离检查失败: {probe.stderr or probe.stdout}")
 
 
 def test_schemas_package_importable() -> None:

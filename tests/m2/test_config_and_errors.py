@@ -16,6 +16,7 @@ from __future__ import annotations
 import ast
 import importlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -269,28 +270,60 @@ def test_mcp_server_init_exports_and_top_level_isolation() -> None:
     for name in expected_config_exports:
         assert getattr(mcp_server_pkg, name) is getattr(mcp_config_mod, name)
 
-    # 顶层包 __all__ 不得暴露 mcp_server，且在全新进程中仅导入顶层包不会触发 mcp_server 加载
+    # 顶层包 __all__ 不得暴露 mcp_server，且在全新进程中仅导入顶层包不会触发 mcp_server 加载；
+    # 显式隔离 PYTHONPATH / safe-path(-P) 并以 sys.exit 替代裸 assert，确保 PYTHONOPTIMIZE=1 下仍严格生效
     assert civ5_agent_console.__all__ == ["__version__"]
+    probe_env = os.environ.copy()
+    probe_env["PYTHONPATH"] = str((PROJECT_ROOT / "src").resolve())
+    expected_top_init = str(TOP_INIT_FILE.resolve())
+    top_probe_code = (
+        "import sys; "
+        "from pathlib import Path; "
+        "import civ5_agent_console; "
+        f"expected = Path({expected_top_init!r}).resolve(); "
+        "actual = Path(getattr(civ5_agent_console, '__file__', '') or '').resolve(); "
+        "actual == expected or sys.exit(f'顶层包导入来源不匹配: actual={actual}, expected={expected}'); "
+        "civ5_agent_console.__all__ == ['__version__'] or sys.exit(f'__all__ 异常: {civ5_agent_console.__all__!r}'); "
+        "not hasattr(civ5_agent_console, 'mcp_server') or sys.exit('顶层包意外暴露 mcp_server 属性'); "
+        "'civ5_agent_console.mcp_server' not in sys.modules or sys.exit('隐式加载了 civ5_agent_console.mcp_server')"
+    )
     probe = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys, civ5_agent_console; "
-                "assert civ5_agent_console.__all__ == ['__version__']; "
-                "assert not hasattr(civ5_agent_console, 'mcp_server'); "
-                "assert 'civ5_agent_console.mcp_server' not in sys.modules"
-            ),
-        ],
+        [sys.executable, "-P", "-c", top_probe_code],
+        cwd=str(PROJECT_ROOT),
+        env=probe_env,
         capture_output=True,
         text=True,
         check=False,
     )
-    assert probe.returncode == 0, f"顶层包隔离检查失败: {probe.stderr}"
+    if probe.returncode != 0:
+        pytest.fail(f"顶层包隔离检查失败: {probe.stderr or probe.stdout}")
 
-    # 未实现子模块严禁被隐式导入
-    for submod in FORBIDDEN_MCP_SUBMODULES:
-        assert f"civ5_agent_console.mcp_server.{submod}" not in sys.modules
+    # 在独立干净子进程中验证仅导入 mcp_server 时不会隐式加载重型子模块，避免同进程其他测试 collection 污染 sys.modules
+    forbidden_list = sorted(FORBIDDEN_MCP_SUBMODULES)
+    expected_mcp_init = str((MCP_SERVER_DIR / "__init__.py").resolve())
+    submod_probe_code = (
+        "import sys; "
+        "from pathlib import Path; "
+        "import civ5_agent_console.mcp_server as mcp_pkg; "
+        f"expected = Path({expected_mcp_init!r}).resolve(); "
+        "actual = Path(getattr(mcp_pkg, '__file__', '') or '').resolve(); "
+        "actual == expected or sys.exit(f'mcp_server 导入来源不匹配: actual={actual}, expected={expected}'); "
+        f"forbidden = {forbidden_list!r}; "
+        "leaked = [s for s in forbidden if f'civ5_agent_console.mcp_server.{s}' in sys.modules]; "
+        "not leaked or sys.exit(f'隐式加载了禁止子模块: {leaked}')"
+    )
+    submod_probe = subprocess.run(
+        [sys.executable, "-P", "-c", submod_probe_code],
+        cwd=str(PROJECT_ROOT),
+        env=probe_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if submod_probe.returncode != 0:
+        pytest.fail(
+            f"mcp_server 子模块懒加载隔离检查失败: {submod_probe.stderr or submod_probe.stdout}"
+        )
 
 
 def test_ast_no_print_no_stdout_and_strict_import_boundary() -> None:
