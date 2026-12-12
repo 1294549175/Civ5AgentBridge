@@ -1,0 +1,287 @@
+# M4-Pkg1（游戏适配器子包 `orchestrator/game_adapter`）多会话任务进度、五阶段分解指导与交接台账
+
+> [!IMPORTANT]
+> 本文档用于跨会话追踪模块 4 游戏适配器子包 **`M4-Pkg1`（`src/civ5_agent_console/orchestrator/game_adapter/`）** 的**五阶段顶层划分、三层宏观边界指导、当前推进状态、阶段检查清单及各会话接力交接日志**。
+>
+> **两级分层规划与颗粒度边界声明**：
+> * 本顶层计划**仅界定 `Layer 0`、`Layer 1`、`Layer 2` 的主要功能、职责、排除边界、消费与提供的接口、前置依赖项、涉及的契约/文件边界与阶段门禁**；
+> * **不在此过分深入或限制各层内部详细设计**（如层内 `.py` 文件拆分、私有辅助类/函数、渲染配色像素参数、自愈文案模板、单层内部子步骤拆解等）——上述内容留待进入 `S1`（Layer 0）、`S2`（Layer 1）、`S3`（Layer 2）各自专项会话时，**先出具该层内部详细设计计划交用户审批确认后再实施编码**。
+>
+> **新会话接力必读规程**：
+> 1. 启动新会话时，**首先阅读本文档 §一（总览看板）、§三（五阶段追踪表）与 §七（最新一条交接日志）**，明确本会话认领阶段与接力起手指令；
+> 2. 同时阅读冻结版 [`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md) 及上位 [`模块4内部接口说明.md`](../docs/模块4内部接口说明.md)、[`模块4设计说明.md`](../docs/模块4设计说明.md)、[`模块4设计进度.md`](../docs/模块4设计进度.md)；**严禁在开发或验收阶段私自修改 `M4-Pkg1验收要求.md` 中的验收条款**；
+> 3. **阶段评审门禁**：本顶层计划及 `S1`～`S3` 每个编码子阶段完成后，均须执行独立异构跨模型只读评审（如 Codex `gpt-6.2-sol`）；暴露的问题由执行会话修复，直至全量复审 `PASS`（或全部异议经用户书面确认不采纳）方可标记阶段完成；
+> 4. 本会话结束前，必须就地更新本文档 §一、§三、§五，并在 §七 追加本会话交接窗口卡片。
+
+---
+
+## 一、 当前状态总览看板
+
+| 项目 | 当前状态 |
+| :--- | :--- |
+| **所属上级模块** | 模块 4：基于 LangGraph 的三层指挥链编排引擎（[`模块4设计进度.md`](../docs/模块4设计进度.md)） |
+| **本工作单元范围** | `M4-Pkg1`（包 1：游戏适配器子包 `orchestrator/game_adapter/`）：① 协议与翻译底座层（Layer 0）→ ② 感知与纯内存视觉层（Layer 1）→ ③ 对外双通道层（Layer 2）→ ④ 全量验收测试（`S4-A` / `S4-B`）→ ⑤ 结项结论、更新上位文档与《`M4-Pkg1功能与调用接口说明书`》 |
+| **Plan 起始基线提交** | `Civ5AgentBridge` 仓库 `HEAD = 8ec5f08`（`S4-B` 白名单与封版零侵入审计以本提交为基准） |
+| **前置依赖就绪度** | ✅ **已就绪**（硬前置 `M4-C0` 已全量签收，`M4-Pkg4` `foundation` 已结项签收，已封版 M2 `civ5-mcp` 与 `Pillow>=11.0` 已就绪；上位 `模块4设计进度.md` §4.2 当前无指向 `game_adapter` 的 `OPEN` 工单） |
+| **验收基线状态** | [`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md)（**`v1.0` 正式冻结锁定**，2026-12-12 经 Codex `gpt-6.2-sol medium` R2 全量复审 `PASS` 且经用户确认正式冻结，共 `AC-01` ~ `AC-12` 项） |
+| **总体完成进度** | `Plan` 已完成（6 项顶层决策 `P1-D1`~`P1-D6` 已拍板，`M4-Pkg1验收要求.md` 已冻结为 `v1.0`）；`S1` ~ `S5` 待启动 |
+| **当前所处阶段** | `⏳ 待启动 S1（阶段 ①：协议与翻译底座层 Layer 0）` |
+| **下一推荐接力动作** | 开启新会话认领 **`S1`（阶段 ①：协议与翻译底座层 Layer 0）**，先出具 Layer 0 内部详细设计计划交用户审批确认后再实施编码与 `run_m4pkg1_tests.py` 底座搭建。 |
+| **最近一次实测摘要** | 2026-12-12 `Session 0`（Plan）：纯文档规划会话，零源码改动；通过 `/grill-me` 锁定 `P1-D1` ~ `P1-D6`，交付 `M4-Pkg1任务进度.md` 与冻结版 `M4-Pkg1验收要求.md`（`v1.0`），经 Codex `gpt-6.2-sol medium` R1（2×P1/1×P2 全修复）→ R2 全量复审 `VERDICT: PASS`（基线 `8ec5f08`）。 |
+
+---
+
+## 二、 已用户拍板锁定的 M4-Pkg1 专项决策（`P1-D1` ~ `P1-D6`）
+
+以下 6 项顶层决策在 2026-12-12 `/grill-me` 访谈中经用户逐项拍板确认，后续 `S1` ~ `S5` 所有会话必须严格遵守：
+
+| 决策编号 | 决策主题 | 已锁定方案 | 关联验收项 |
+| :---: | :--- | :--- | :---: |
+| **`P1-D1`** | Layer 0 传输接入范围与 M2 运维切换工具边界 | **双传输同构支持**：默认托管 `civ5-mcp` `stdio` 子进程，同时支持按配置接入 `streamable-http` 端点，两者统一收口于单协程 Owner Task 串行请求队列。M2 的 3 个运维切换工具中，严禁向通道 B（`AgentReadOnlyToolsPort`）或常规 `AtomicGameCommandDTO` 暴露；**在通道 A 具体实现类上额外开放快照保存/加载公开扩展方法**（对应 `save_turn_snapshot` / `load_turn_snapshot`，不改动已封版 `ports.py` 的 `DeterministicGamePort` Protocol）供外层测试控制，`switch_to_live` 仅限会话初始化/受控运维夹具使用。 | `AC-02`、`AC-03`、`AC-07`、`AC-09`、`AC-12` |
+| **`P1-D2`** | Layer 1 跨层切线与层间单向依赖栈 | 采用**严格单向垂直依赖栈 `Layer 2 → Layer 1 → Layer 0`**（`Layer 2` 亦直接调用 `Layer 0` 完成写指令、战术候选、清障、跨回合同步、快照扩展及非视觉只读查询）。**`Layer 1` 直接单向依赖 `Layer 0` 与构造期注入的 `MediaAssetStorePort`**，包揽从 MCP 分页拉图与态势获取、短码刷新、纯内存 `Pillow` 尖顶六边形离屏渲染到调用 `MediaAssetStorePort.put_png` 落盘换取 `ImageRefDTO` 的完整感知与视觉链路（含全景同步与局部缩放/战术高亮看图）。严禁 `Layer 0` 反向导入 `Layer 1`/`Layer 2`，严禁 `Layer 1` 反向导入 `Layer 2`，严禁全包静态导入 `orchestrator.foundation`。 | `AC-01`、`AC-05`、`AC-06` |
+| **`P1-D3`** | 短码注册表（`ShortCodeResolverPort`）跨回合粘性策略 | **同 `game_id` 跨整局永久粘性单调递增不重置**：在同一 `game_id` 会话生命周期内，五类短码（`U*` 我方单位、`E*` 可见敌军、`C*` 我方城市、`X*` 敌城、`S*` 城邦）一旦分配给某真实实体 ID 便跨回合永久粘性锁定不变（阵亡或退入迷雾不回收复用旧号给其他实体，仅刷新最新已知坐标/状态），新发现实体在对应前缀尾部单调递增追加；仅在切换至不同 `game_id` 时重置注册表。 | `AC-05`、`AC-07` |
+| **`P1-D4`** | 通道 B（`AgentReadOnlyToolsPort`）工具构成与角色白名单策略 | 采用 **“M2 原生只读工具短码兼容薄包装 + 局部缩放/战术高亮看图工具 + 服务端强制锁死 `evaluate_only=True` 的外交询价只读工具”**，且 **`TIER1_ADVISOR` 与 `TIER2_CHIEF` 共享完全相同的全量纯游戏域只读工具白名单**（不做角色差异裁剪，但仍严格校验 `role` 合法性、拦截非法角色调用；100% 零游戏写操作、零编排虚拟工具 `submit_*`/`request_*`、零 `read_handoff_history`，外交询价强制覆盖 `evaluate_only=True` 且剥离任何 `confirm_token`）。具体工具命名与 Schema 描述留待 `S3` 详细设计定稿。 | `AC-09` |
+| **`P1-D5`** | 通道 A `execute_command` 零副作用业务拒绝与基础设施故障二分准则 | **严格二分**：① **返回 `CommandExecReceiptDTO(ok=False, side_effect_committed=False)`（不抛异常，仅限二次确认调用发出前）**：未知命令/分类不匹配、短码未命中、`ReadOnlyBlockedDTO`、`INVALID_PARAMS` 及明确的游戏规则前置拒绝（如移动力/金币不足、非玩家回合、科技未解锁等 `LUA_RPC_ERROR`）；② **抛出 `GameAdapterFaultError`**：首次发令阶段的 MCP 子进程退出/管道断开/EOF、`BRIDGE_UNAVAILABLE`、`RPC_TIMEOUT`、载荷损坏（标注 `confirmation_sent=False`），以及获取 `confirm_token` 后发起二次确认调用期间或之后发生的**任何故障**（含超时、断连、载荷损坏及其他结果不明异常响应，强制标注 `confirmation_sent=True`）。 | `AC-04`、`AC-08` |
+| **`P1-D6`** | 交付白名单粒度、`ports.py` 保护边界与分层阶段门禁 | 以 `Plan` 起始基线 `HEAD = 8ec5f08` 为锚点，采用**目录级交付白名单**（`src/civ5_agent_console/orchestrator/game_adapter/**/*.py`、`tests/m4/game_adapter/**/*.py`、`tests/run_m4pkg1_tests.py`、`docs/M4/game_adapter/*.md` 及 `S5` 同步的 `docs/M4/docs/` 相关文档），硬性审计封版目录（`mod/`、`mcp_server/`、`llm_gateway/`、`orchestrator/foundation/`、既有 `schemas/*.py`、`orchestrator/{__init__,ports}.py`、`pyproject.toml`）100% 零改动。进入 `S1`/`S2`/`S3` 编码前，各层须先在专项会话出具该层内部详细设计并获用户审批；每层完工须通过 `run_m4pkg1_tests.py` 与跨模型只读评审 `PASS`；`S4` 支持拆分为 `S4-A`（专项全量验收）与 `S4-B`（全仓零回归与基线 `8ec5f08` 审计）。 | `AC-01`、`AC-10`、`AC-11`、`AC-12` |
+
+---
+
+## 三、 五阶段任务进度追踪表（`Plan` + `S1` ~ `S5`）
+
+```mermaid
+flowchart LR
+    Plan["Plan（已完成）<br/>五阶段顶层划分 + 验收冻结 v1.0<br/>+ 跨模型评审 PASS"] --> S1["S1（阶段 ①）<br/>Layer 0：协议与翻译底座层<br/>+ run_m4pkg1_tests.py 底座"]
+    S1 --> S2["S2（阶段 ②）<br/>Layer 1：感知与纯内存视觉层<br/>(ShortCodeResolverPort + Pillow + 分页/落盘)"]
+    S2 --> S3["S3（阶段 ③）<br/>Layer 2：对外双通道层<br/>(DeterministicGamePort + AgentReadOnlyToolsPort)"]
+    S3 --> S4A["S4-A（阶段 ④ 上篇）<br/>M4-Pkg1 专项全量验收"]
+    S4A --> S4B["S4-B（阶段 ④ 下篇）<br/>全仓零回归与 8ec5f08 审计"]
+    S4B --> S5["S5（阶段 ⑤）<br/>结项结论 + 更新上位文档<br/>+ M4-Pkg1功能与调用接口说明书"]
+```
+
+| 阶段编号 | 阶段名称 | 进入前置条件 | 阶段交付边界（目录/产物） | 阶段退出门禁 | 当前状态 | 实测与评审摘要 | 完成日期 |
+| :---: | :--- | :--- | :--- | :--- | :---: | :--- | :---: |
+| **`Plan`** | **M4-Pkg1 五阶段顶层分解与验收基线冻结** | `M4-C0 ✅` | `docs/M4/game_adapter/M4-Pkg1任务进度.md`<br>`docs/M4/game_adapter/M4-Pkg1验收要求.md` | 6 项决策 `P1-D1`~`P1-D6` 锁定；三层宏观边界清晰且不越界限制层内详细设计；跨模型只读评审 `PASS` 且经用户确认正式冻结 `M4-Pkg1验收要求.md` 为 `v1.0`；源码零改动 | `✅ 已完成` | Codex `gpt-6.2-sol medium` R1 `REJECT`（2×P1/1×P2 全修）→ R2 全量复审 `VERDICT: PASS`（基线 `8ec5f08`），用户已确认正式冻结 `v1.0` | 2026-12-12 |
+| **`S1`** | **阶段 ①：协议与翻译底座层（`Layer 0`）** | `Plan ✅`（验收要求冻结 `v1.0`） | `src/civ5_agent_console/orchestrator/game_adapter/`（`__init__.py` 渐进导出 + Layer 0 模块）<br>`tests/m4/game_adapter/`（Layer 0 单测）<br>`tests/run_m4pkg1_tests.py`（两阶段验收入口底座）<br>`docs/M4/game_adapter/`（S1 层内详细设计记录） | S1 内部详细设计获用户审批；`AC-01`（静态 AST 基线）、`AC-03`、`AC-04` 全绿；`run_m4pkg1_tests.py` 退出码 `0`；跨模型阶段评审 `PASS` | `⏳ 待启动` | — | — |
+| **`S2`** | **阶段 ②：感知与纯内存视觉层（`Layer 1`）** | `S1 ✅` | `src/civ5_agent_console/orchestrator/game_adapter/`（Layer 1 模块与渐进导出）<br>`tests/m4/game_adapter/`（Layer 1 单测）<br>`docs/M4/game_adapter/`（S2 层内详细设计记录） | S2 内部详细设计获用户审批；`ShortCodeResolverPort` 逐符号对齐；`AC-01`、`AC-05`、`AC-06` 全绿；`run_m4pkg1_tests.py` 退出码 `0`；跨模型阶段评审 `PASS` | `⏳ 待启动` | — | — |
+| **`S3`** | **阶段 ③：对外双通道层（`Layer 2`）** | `S1 ✅`、`S2 ✅` | `src/civ5_agent_console/orchestrator/game_adapter/`（Layer 2 模块与 `__init__.py` 终版导出）<br>`tests/m4/game_adapter/`（Layer 2 通道 A/B 单测与真子进程集成测试）<br>`docs/M4/game_adapter/`（S3 层内详细设计记录） | S3 内部详细设计获用户审批；三大对外端口逐符号对齐；`AC-01`~`AC-10` 专项全绿；`run_m4pkg1_tests.py --strict-all` 退出码 `0`；跨模型阶段评审 `PASS` | `⏳ 待启动` | — | — |
+| **`S4-A`** | **阶段 ④（上篇）：`M4-Pkg1` 专项全量验收与契约对账** | `S1`~`S3` 全部 `✅` | 对照 [`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md) 核验 `AC-01` ~ `AC-10`（及 `AC-11` Pkg1 部分） | `run_m4pkg1_tests.py` 默认、`--strict-all` 及命中型 `-k` 筛选全绿退出码 `0`（零警告），且负向无匹配 `--filter` 按契约返回非零退出码；`pytest -v -W error tests/m4/game_adapter` 全绿；三端口 `inspect.signature` 逐符号对账与 100% 中文 docstring 签收 `✅` | `⏳ 待启动` | — | — |
+| **`S4-B`** | **阶段 ④（下篇）：全仓上游零回归与基线 `8ec5f08` 审计** | `S4-A ✅` | 对照 [`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md) 核验 `AC-01`、`AC-11`、`AC-12`（审计部分） | 上游 6 套验收脚本、`run_m4pkg1_tests.py --with-regression` 与根目录默认 `pytest` 全部退出码 `0`；基于 `8ec5f08` 逐提交历史与净差异核验封版目录 100% 零改动且 `data/` 无残留 | `⏳ 待启动` | — | — |
+| **`S5`** | **阶段 ⑤：结项结论、上位文档更新与《`M4-Pkg1功能与调用接口说明书`》** | `S4-A ✅`、`S4-B ✅` | `docs/M4/game_adapter/M4-Pkg1功能与调用接口说明书.md`<br>`docs/M4/game_adapter/M4-Pkg1验收要求.md`（终版签收）<br>`docs/M4/game_adapter/M4-Pkg1任务进度.md`（结项更新）<br>`docs/M4/docs/模块4设计进度.md`（回写 `M4-Pkg1 ✅` 与会话日志；如涉跨包文字澄清按需登记 `M4-SYNC-*`） | `AC-12` 全量签收；说明书经跨模型复审 `PASS`；出具正式结项结论报告 | `⏳ 待启动` | — | — |
+
+---
+
+## 四、 M4-Pkg1 三层宏观架构指导与各阶段边界要求
+
+> [!NOTE]
+> **颗粒度约束**：本节仅规定 `Layer 0`、`Layer 1`、`Layer 2` 的**职责切线、排除边界、消费与提供的接口锚点、前置依赖与涉及文件边界**，**严禁在顶层锁死各层内部的私有模块命名、内部辅助类字段、渲染配色像素细节或单层子步骤排期**。进入 `S1` / `S2` / `S3` 时，由对应会话先编制该层内部详细设计文档交用户审查批准。
+
+### 4.0 包级单向依赖拓扑与全局红线
+
+```mermaid
+flowchart TB
+    subgraph Upstream["上游只读契约与封版基线（100% 零改动）"]
+        Schemas["schemas/*.py<br/>(orchestrator, llm, common 及 M2 域 DTO)"]
+        Ports["orchestrator/ports.py<br/>(3 个对外 Port + MediaAssetStorePort + 异常体系)"]
+        M2Subproc["已封版 M2 civ5-mcp<br/>(标准 MCP 协议：stdio 子进程 / streamable-http)"]
+    end
+
+    subgraph GameAdapter["orchestrator/game_adapter/（严格单向无环垂直栈）"]
+        L2["S3 · Layer 2：对外双通道层<br/>实现 DeterministicGamePort (+ 快照扩展) & AgentReadOnlyToolsPort<br/>（自动核销 confirm_token · 共享只读白名单 · 故障二分）"]
+        L1["S2 · Layer 1：感知与纯内存视觉层<br/>实现 ShortCodeResolverPort + MCP 分页拉图/态势聚合 +<br/>Pillow 纯内存六边形渲染 + MediaAssetStorePort 落盘"]
+        L0["S1 · Layer 0：协议与翻译底座层<br/>MCP 单协程独占 Owner Task 会话 (stdio + http) +<br/>M2 响应强类型解包与业务态/自愈/故障分层"]
+    end
+
+    L2 -->|"态势同步 / 局部看图 / 短码解析"| L1
+    L2 -->|"写指令 / 战术候选 / 清障 / 跨回合 / 只读透传 / 快照扩展"| L0
+    L1 -->|"MCP 分页拉图与态势查询"| L0
+    L1 -->|"put_png 落盘换取 ImageRefDTO"| Ports
+    L0 -->|"标准 MCP 协议通信"| M2Subproc
+    L0 --> Ports
+    L2 --> Ports
+    Ports --> Schemas
+```
+
+* **全包静态依赖红线（`M4-R01` / `M4-R02` / `M4-R08`）**：
+  1. 严禁直接、相对或动态导入 `civ5_agent_console.mcp_server.*`、`civ5_agent_console.llm_gateway.*`、`langgraph`、`textual`、`cli_console.*` 或兄弟子包 `orchestrator.{foundation,agent_graph,control_plane}.*`；
+  2. 严禁以任何方式调用后台评判 CLI `civ5-mcp oracle-snapshot`；
+  3. 严禁调用 `print()` 或直接访问 `sys.stdout`；
+  4. 层间单向无环：`Layer 0` 严禁导入 `Layer 1` 或 `Layer 2`（且 `Layer 0` 不依赖 `PIL`）；`Layer 1` 严禁导入 `Layer 2`；
+  5. 保持 `civ5_agent_console`、`orchestrator`、`orchestrator.ports` 顶层导入零急切加载 `mcp` 与 `PIL`。
+
+---
+
+### 4.1 阶段 `S1`（阶段 ①）：协议与翻译底座层（`Layer 0`）
+
+* **定位与主要功能职责**：
+  1. **MCP 单协程独占会话托管（Owner Task）**：按 `P1-D1` 同构支持 `stdio`（默认托管 `civ5-mcp` 子进程）与 `streamable-http`（可选配置 URL），在单一常驻后台 Owner Task 内独占持有 MCP `ClientSession` 生命周期并通过内部异步队列串行化所有并发 Tool 调用；关闭时由 Owner Task 自身安全退出 `anyio` CancelScope 并完整回收子进程，杜绝跨 Task 取消异常与僵尸进程。
+  2. **M2 响应强类型解包与错误/自愈分层翻译**：统一解析 MCP `CallToolResult`，准确识别 M2 正常业务载荷与受控业务态（`ConfirmRequiredDTO`、`ReadOnlyBlockedDTO`、`EndTurnResultDTO(status="BLOCKED")`、`NextTurnSyncResultDTO(timed_out=True)`），将参数/前置业务拒绝翻译为结构化可自愈业务错误结果，将进程退出、管道 EOF、`BRIDGE_UNAVAILABLE`、`RPC_TIMEOUT`、载荷损坏等不可自愈传输故障翻译为脱敏的 `GameAdapterFaultDTO` / `GameAdapterFaultError`。
+* **明确排除边界**：
+  * 不负责短码（`U*/E*/C*/X*/S*`）分配与解析、`Pillow` 图像渲染、`MediaAssetStorePort` 调用；
+  * 不负责高危两步 `confirm_token` 的自动二次确认业务编排与通道 B 角色白名单裁剪（归 `Layer 2`）；
+  * 不得进程内导入 `mcp_server.*` 或调用 `oracle-snapshot`。
+* **用到的接口（Consumed）**：
+  * 标准 `mcp` Python SDK 客户端接口（`stdio` 与 `streamable-http`）；
+  * `schemas/{common,bridge,game_state,actions,world_map,city_gov,domestic,diplomacy,world_systems,orchestrator}.py` 中的只读 DTO；
+  * `orchestrator/ports.py` 中的 `GameAdapterFaultError`、`OrchestratorConfigError`、`redact_orchestrator_secrets`。
+* **需要提供的接口（Provided，面向 `Layer 1` 与 `Layer 2` 的跨层内部契约）**：
+  * 会话生命周期控制接口（启动、健康/关闭态查询、幂等异步 `aclose()`）；
+  * 串行化 Tool 调用接口：接收工具名、参数字典与可选超时，返回统一跨层解包结果（区分正常载荷、`ConfirmRequiredDTO`、`ReadOnlyBlockedDTO`、可自愈业务拒绝与纠偏提示），不可自愈传输/协议故障则抛出脱敏 `GameAdapterFaultError`。
+  * *（具体类名、内部数据结构、重试/超时默认值与详细错误翻译表留待 S1 专项会话详细设计确定。）*
+* **前置依赖项**：硬前置 `M4-C0 ✅`、已封版 M2 `civ5-mcp`（及 `data/snapshots/` 离线快照）、`mcp>=2.0`、`anyio>=4.0`；零其他子包依赖。
+* **涉及的头文件/契约锚点与目录边界**：
+  * 只读契约锚点：`orchestrator/ports.py`、`schemas/*.py`、`docs/M2/模块2功能与调用接口说明书.md`；
+  * 交付目录边界：`src/civ5_agent_console/orchestrator/game_adapter/`（包 `__init__.py` + Layer 0 模块）、`tests/m4/game_adapter/`（Layer 0 测试）、`tests/run_m4pkg1_tests.py`（搭建两阶段静态审计与 pytest 验收入口底座）。
+
+---
+
+### 4.2 阶段 `S2`（阶段 ②）：感知与纯内存视觉层（`Layer 1`）
+
+* **定位与主要功能职责（遵循 `P1-D2` 与 `P1-D3`）**：
+  1. **实体短码双向注册表（实现对外 `ShortCodeResolverPort`）**：覆盖五类实体（`U*` 我方单位、`E*` 可见敌军、`C*` 我方城市、`X*` 敌城、`S*` 城邦），支持短码字符串与真实整数 ID 双向解析、`expected_kind` 类型过滤及紧凑 Markdown 索引表输出；**严格执行 `P1-D3` 同 `game_id` 跨整局永久粘性单调递增不重置**（阵亡或退雾不回收复用旧号，仅切换 `game_id` 时重置），并严守迷雾合规（`REVEALED_FOG` 格绝不注册隐藏敌我单位）。
+  2. **MCP 分页态势感知与聚合**：经 `Layer 0` 自动分页拉取全量已探明地图（遵守 M2 `get_explored_map` 单页上限 `<= 400`）与全局经济/概览/元数据态势，提炼紧凑全局标量文本摘要 `scalar_digest`（与无 HUD 空间图互补）以及当前回合我方存活单位快照 `list[UnitSurvivalSnapshotDTO]`。
+  3. **`Pillow` 纯内存尖顶六边形离屏渲染与资产落盘**：在纯内存中将地块地形地貌、`E/SE/SW` 规范三边河流、改良道路、国界、战争迷雾遮罩、可选 `TacticalOverlayEnum`（全部 8 类叠加层）与短码徽标绘制为合法 PNG 字节流（**严禁绘制全局数值 HUD 状态栏，迷雾格严禁泄露不可见单位**），并经构造期注入的 `MediaAssetStorePort.put_png` 落盘换取不可变 `ImageRefDTO`（支撑全景态势图与局部缩放/战术高亮看图）。
+* **明确排除边界**：
+  * 不负责任何游戏写指令执行、`confirm_token` 核销、清障/跨回合推进或通道 B 工具白名单分发（归 `Layer 2`）；
+  * 不负责《文明 5》18/14 维 `Kev` 战术特征提取、规则快通道或高危动作分类（归 `agent_graph`）；
+  * 严禁静态导入 `orchestrator.foundation`（仅面向 `ports.py` 的 `MediaAssetStorePort` 抽象编程，单测采用包内局部临时目录桩）。
+* **用到的接口（Consumed）**：
+  * `Layer 0` 提供的串行化只读 MCP 调用接口；
+  * `orchestrator/ports.py` 中的 `MediaAssetStorePort`（构造期注入，单测局部 Mock）、`OrchestratorConfigError`；
+  * `schemas/{orchestrator,world_map,game_state,common}.py` 中的地图、视口、叠加层、短码与存活快照 DTO；
+  * `Pillow`（`PIL`）。
+* **需要提供的接口（Provided）**：
+  * **对外正式端口（锚定 `orchestrator/ports.py`）**：
+    * `ShortCodeResolverPort.resolve_entity(ref: str | int, expected_kind: Literal["UNIT", "CITY", "PLAYER", "ANY"] = "ANY") -> ShortCodeEntryDTO | None`
+    * `ShortCodeResolverPort.format_index_markdown() -> str`
+  * **面向 `Layer 2` 的跨层内部感知与看图接口**：
+    * 全景态势同步感知接口：输入可选 `game_id_override`，完成分页拉图、短码刷新、标量摘要与存活快照提取、全景 PNG 渲染并经 `MediaAssetStorePort` 落盘，返回完整 `TurnSyncContextDTO`；
+    * 局部缩放/战术高亮看图接口：输入 `game_id`、`turn_number`、视口规格 `MapViewportSpecDTO`（含叠加层开关及可选目标/路径高亮数据），完成局部渲染与落盘，返回 `(ImageRefDTO, list[ShortCodeEntryDTO])` 及可读视口摘要。
+  * *（具体渲染几何尺寸、RGB 配色、字体/图标造型、缓存策略与层内子模块拆分留待 S2 专项会话详细设计确定。）*
+* **前置依赖项**：硬前置 `S1（Layer 0）✅`、`M4-C0 ✅`、`Pillow>=11.0`；软依赖 `MediaAssetStorePort`（包内单测局部 Mock）。
+* **涉及的头文件/契约锚点与目录边界**：
+  * 只读契约锚点：`orchestrator/ports.py`（`ShortCodeResolverPort`、`MediaAssetStorePort`）、`schemas/orchestrator.py`、`schemas/world_map.py`、`schemas/game_state.py`；
+  * 交付目录边界：`src/civ5_agent_console/orchestrator/game_adapter/`（Layer 1 模块与渐进导出）、`tests/m4/game_adapter/`（Layer 1 渲染/短码/分页单测）。
+
+---
+
+### 4.3 阶段 `S3`（阶段 ③）：对外双通道层（`Layer 2`）
+
+* **定位与主要功能职责（遵循 `P1-D1`、`P1-D4`、`P1-D5` 及 `M4-R03` 决策 5）**：
+  1. **通道 A —— 节点直调确定性游戏服务（实现对外 `DeterministicGamePort` + 快照扩展）**：
+     * `sync_turn_context`：委托 `Layer 1` 执行完整全景同步感知与落盘，返回 `TurnSyncContextDTO`；
+     * `get_tactical_candidates`：支持短码或整数 `unit_id`，经 `Layer 0` 聚合原生合法候选战损与可选批量 `preview_unit_path` 路径 ETA 预演，返回 `UnitTacticalSnapshotDTO`；
+     * `execute_command`：覆盖全部 13 类 `AtomicCommandCategoryEnum` 写指令映射与短码/数字 ID 双兼容解引；**严格遵守 `M4-R03` 用户显式裁定——无条件信任 `agent_graph`，不接收 `HighRiskGrantDTO`，不做令牌预览漂移二次比对，一旦 M2 返回 `ConfirmRequiredDTO` 立即在内部无条件自动携带 `confirm_token` 完成二次确认核销闭环**；按 `P1-D5` 严格区分零副作用前置拒绝回执与 `GameAdapterFaultError`（精确标注 `confirmation_sent`）；
+     * `scan_turn_blockers`：经 `Layer 0` 聚合扫描 24 类 `EndTurnBlockingTypes` 与待决攻城占领弹窗，返回 `list[TurnBlockerSummaryDTO]`；
+     * `end_turn_and_wait_sync`：自动完成 `end_turn` 两步 `confirm_token` 确认与 `wait_for_next_turn(interrupt_on_diplo_prompt=True)` 监听（捕获外交弹窗时联动读取 `get_pending_diplo_prompt`），确定性收敛为四态 `TailSyncOutcomeDTO`；
+     * `aclose`：有序关闭底层 `Layer 0` MCP 会话；
+     * **快照测试扩展方法（`P1-D1`）**：在通道 A 具体实现类上额外提供快照保存/加载公开扩展方法（对应 M2 `save_turn_snapshot` / `load_turn_snapshot`）供外层测试与回放控制，**不改动已封版 `ports.py` 的 `DeterministicGamePort` Protocol**。
+  2. **通道 B —— 模型受限纯游戏域只读工具集（实现对外 `AgentReadOnlyToolsPort`）**：
+     * 按 `P1-D4` 向 `TIER1_ADVISOR` 与 `TIER2_CHIEF` 共享提供全量纯游戏域只读工具白名单（M2 原生只读工具短码兼容薄包装 + 委托 `Layer 1` 的局部缩放/战术高亮看图工具 + 服务端强制锁死 `evaluate_only=True` 的外交询价只读工具），保留 `role` 合法性校验；
+     * 100% 物理隔离一切游戏写工具、快照/运维工具、编排虚拟工具（`submit_*`/`request_*`）与 `read_handoff_history`；
+     * 将参数/短码/越权角色错误转化为 `ReadOnlyToolResultDTO(ok=False, is_infra_fault=False)` 可读自愈提示，底层不可自愈断连转化为 `ReadOnlyToolResultDTO(ok=False, is_infra_fault=True, fault=...)` 供子图收束至 `HumanGateNode`。
+  3. **统一装配与包入口导出**：在 `orchestrator/game_adapter/__init__.py` 导出公开实现类与装配入口，确保三个对外端口共享同一底层 `Layer 0` 会话与 `Layer 1` 短码注册表。
+* **明确排除边界**：
+  * 不负责高危动作分类规则、`WorkDirective.high_risk_grants` 授权核验与三态消费记账（全归 `agent_graph`）；
+  * 不负责编排虚拟提交/请示工具与 `read_handoff_history`（归 `agent_graph`）；
+  * 不修改 `orchestrator/ports.py` 或任何已封版上游代码。
+* **用到的接口（Consumed）**：
+  * `Layer 0` 串行化 MCP 调用与会话管理接口；
+  * `Layer 1` 全景/局部看图感知接口与 `ShortCodeResolverPort`；
+  * `orchestrator/ports.py` 与 `schemas/{orchestrator,llm}.py`。
+* **需要提供的接口（Provided，锚定 `orchestrator/ports.py`）**：
+  * `DeterministicGamePort`（全部 6 个异步方法）+ 通道 A 实现类快照保存/加载公开扩展方法；
+  * `AgentReadOnlyToolsPort`（`list_tool_specs`、`invoke_tool`）；
+  * （连同 `Layer 1` 的 `ShortCodeResolverPort` 构成 `M4-Pkg1` 完整三大对外端口）。
+  * *（具体指令分发路由表组织、只读工具精确命名/Schema 描述文案与装配工厂签名留待 S3 专项会话详细设计确定。）*
+* **前置依赖项**：硬前置 `S1（Layer 0）✅`、`S2（Layer 1）✅`、`M4-C0 ✅`；软依赖 `MediaAssetStorePort`（单测局部 Mock）。
+* **涉及的头文件/契约锚点与目录边界**：
+  * 只读契约锚点：`orchestrator/ports.py`（`DeterministicGamePort`、`AgentReadOnlyToolsPort`、`ShortCodeResolverPort`）、`schemas/orchestrator.py`、`schemas/llm.py`；
+  * 交付目录边界：`src/civ5_agent_console/orchestrator/game_adapter/`（Layer 2 模块与 `__init__.py` 终版导出）、`tests/m4/game_adapter/`（双通道单测与真实 `civ5-mcp` `MOCK` 子进程集成验收测试）。
+
+---
+
+### 4.4 阶段 `S4`（阶段 ④：全量验收测试）与阶段 `S5`（阶段 ⑤：结项与说明书）
+
+* **阶段 `S4`（支持拆分为 `S4-A` 与 `S4-B`）**：
+  * `S4-A`：运行 `tests/run_m4pkg1_tests.py`（默认、`--strict-all`、`-k/--filter`）与 `pytest -v -W error tests/m4/game_adapter`，核验 `AC-01` ~ `AC-10`（静态 AST 红线、层间单向依赖、三端口 `inspect.signature` 逐符号对账、100% 中文 docstring、真实 `civ5-mcp` `MOCK` 子进程双通道契约）；
+  * `S4-B`：依次运行上游 6 套回归脚本、`run_m4pkg1_tests.py --with-regression` 与仓库根默认 `pytest`，并以 `8ec5f08` 为锚点执行逐提交历史与净差异封版零侵入审计，签收 `AC-01`、`AC-11`、`AC-12`（审计部分）。
+* **阶段 `S5`（结项交付）**：
+  * 编制并交付 `Civ5AgentBridge/docs/M4/game_adapter/M4-Pkg1功能与调用接口说明书.md`（覆盖三层架构、MCP 双传输与超时配置、三大对外端口与快照扩展契约、整局粘性短码与空间渲染规范、13 类原子写指令与全量只读工具速查及面向下游子包的集成调用示例）；
+  * 更新上位 [`模块4设计进度.md`](../docs/模块4设计进度.md)（将 `M4-Pkg1` 置为 `✅ 已完成` 并追加结项会话日志），完成 `M4-Pkg1验收要求.md` 全部 `AC-01`~`AC-12` 签收并出具正式结项结论。
+
+---
+
+## 五、 分阶段执行检查清单（Checklist）
+
+### `Plan`：顶层五阶段分解与验收基线冻结
+- [x] 阅读上位《模块4设计进度.md》《模块4设计说明.md》《模块4内部接口说明.md》与 `ports.py` / M2 接口说明书
+- [x] 通过 `/grill-me` 逐分支与用户拍板锁定 `P1-D1` ~ `P1-D6` 六项顶层专项决策
+- [x] 创建 `docs/M4/game_adapter/M4-Pkg1任务进度.md`（含五阶段划分、三层宏观边界指导与交接日志窗口区）
+- [x] 创建 `docs/M4/game_adapter/M4-Pkg1验收要求.md`（制定 `AC-01` ~ `AC-12` 刚性验收条款）
+- [x] 完成跨模型只读评审 `PASS`（或全部异议经用户确认）并经用户确认正式冻结验收要求 `v1.0`
+
+### `S1`（阶段 ①）：协议与翻译底座层（`Layer 0`）
+- [ ] 在专项会话出具 `Layer 0` 内部详细设计计划（无实现代码）并获用户审批
+- [ ] 落地 `Layer 0` 代码（双传输 `stdio` + `streamable-http` 单协程 Owner Task 会话、M2 强类型解包与自愈/故障分层）
+- [ ] 搭建 `tests/run_m4pkg1_tests.py` 两阶段验收入口（AST 静态审计 + pytest）及 `Layer 0` 单元测试
+- [ ] 通过 `run_m4pkg1_tests.py` 全绿与阶段跨模型只读评审 `PASS`
+
+### `S2`（阶段 ②）：感知与纯内存视觉层（`Layer 1`）
+- [ ] 在专项会话出具 `Layer 1` 内部详细设计计划（无实现代码）并获用户审批
+- [ ] 落地 `Layer 1` 代码（整局粘性 `ShortCodeResolverPort`、MCP 分页态势拉取、`Pillow` 尖顶六边形离屏渲染、无 HUD/迷雾合规、`MediaAssetStorePort` 落盘与标量/存活快照）
+- [ ] 补齐 `Layer 1` 单元测试（含离线快照渲染、8 类叠加层、跨回合短码粘性与局部 Mock 落盘）
+- [ ] 通过 `run_m4pkg1_tests.py` 全绿与阶段跨模型只读评审 `PASS`
+
+### `S3`（阶段 ③）：对外双通道层（`Layer 2`）
+- [ ] 在专项会话出具 `Layer 2` 内部详细设计计划（无实现代码）并获用户审批
+- [ ] 落地 `Layer 2` 代码（通道 A `DeterministicGamePort` + 快照扩展、13 类写指令与 `confirm_token` 自动核销、严格故障二分、清障与四态跨回合同步；通道 B 共享白名单 `AgentReadOnlyToolsPort` 与 `evaluate_only=True` 锁死；包入口终版导出）
+- [ ] 补齐 `Layer 2` 双通道单元测试与真实 `civ5-mcp` `MOCK` 子进程（含 `--read-only` 实证）集成测试
+- [ ] 通过 `run_m4pkg1_tests.py --strict-all` 全绿与阶段跨模型只读评审 `PASS`
+
+### `S4`（阶段 ④）：全量验收测试（`S4-A` / `S4-B`）
+- [ ] `S4-A`：完成 `run_m4pkg1_tests.py` 全模式、`pytest -v -W error`、三端口逐符号签名对账、100% 中文 docstring 审计并签收 `AC-01` ~ `AC-10`
+- [ ] `S4-B`：完成上游 6 套回归脚本、`--with-regression`、根目录默认 `pytest` 及基于 `8ec5f08` 的历史路径/封版零侵入审计并签收 `AC-01`、`AC-11`、`AC-12`（审计部分）
+
+### `S5`（阶段 ⑤）：结项结论、上位文档更新与功能/调用接口说明书
+- [ ] 交付 `docs/M4/game_adapter/M4-Pkg1功能与调用接口说明书.md` 并通过跨模型复审 `PASS`
+- [ ] 更新上位 `docs/M4/docs/模块4设计进度.md`（回写 `M4-Pkg1 ✅` 与结项会话日志）
+- [ ] 终版签收 `M4-Pkg1验收要求.md` `AC-01` ~ `AC-12`，更新本文档结项状态并向用户出具正式结项结论
+
+---
+
+## 六、 待审批验收/契约变更申请台账（仅特殊例外时使用）
+
+> [!CAUTION]
+> 开发与验收阶段严禁私自修改 [`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md) 或已封版 `orchestrator/ports.py` / `schemas/*.py`。如遇客观不可抗力确需调整，必须先在本表登记原因与备选方案，**暂停修改并等待用户显式书面审批**后方可生效。
+
+| 申请编号 | 提出日期 / 会话 | 涉及文档或契约条款 | 变更原因与客观证据 | 建议方案 | 审批状态 |
+| :---: | :---: | :--- | :--- | :--- | :---: |
+| *（暂无）* | — | — | — | — | — |
+
+---
+
+## 七、 各会话交接日志窗口区（Session Log）
+
+### 交接窗口 `Session 0` — 2026-12-12（`Plan`：`M4-Pkg1` 五阶段顶层分解与验收基线草案制定）
+* **认领阶段**：`Plan`（M4-Pkg1 顶层五阶段分解、宏观边界指导与验收基线制定）
+* **阶段结果**：`✅ Plan 已完成（Codex gpt-6.2-sol medium R2 全量复审 VERDICT: PASS，0×P0 / 0×P1 / 0×P2，基线 8ec5f08；用户已确认正式冻结 M4-Pkg1验收要求.md v1.0），下一阶段进入 S1`
+* **实测与评审记录**：
+  * R1 异构只读评审（`Codex / gpt-6.2-sol medium`）：`REJECT`（2×P1 + 1×P2：修正 `AC-09` 中封版 M2 `propose_or_execute_deal` 与 `--read-only` 守卫的实证分工、收紧 `AC-08` & `P1-D5` 二次确认起全故障抛 `GameAdapterFaultError(confirmation_sent=True)`、对齐 `S4-A` 负向 `--filter` 非零退出码门禁），全部 3 项 100% 采纳修复；
+  * R2 异构只读全量复审（`Codex / gpt-6.2-sol medium`）：**`VERDICT: PASS`**（`0×P0 / 0×P1 / 0×P2`，基线 `8ec5f08`，核验除两份新增文档外其余文件零改动）。
+* **完成事项**：
+  1. 查阅上位《模块4设计进度.md》《模块4设计说明.md》《模块4内部接口说明.md》、`orchestrator/ports.py`（基线 `HEAD = 8ec5f08`）及 M2 接口说明书，核实 `M4-C0` 与 `M4-Pkg4` 均已结项且无指向 `game_adapter` 的 `OPEN` 工单；
+  2. 调用升级后的规划器 `AGY / Gemini 4 Carbon (medium)` 完成只读顶层分析，并通过 `/grill-me` 与用户逐项拍板锁定全部 6 项专项决策：
+     * `P1-D1`：Layer 0 双传输同构（`stdio` + `streamable-http`），快照保存/加载作为通道 A 实现类公开扩展方法开放（不改 `ports.py`），运维工具严禁暴露给通道 B；
+     * `P1-D2`：采用严格单向垂直依赖栈 `Layer 2 → Layer 1 → Layer 0`，`Layer 1` 直接单向依赖 `Layer 0` 与 `MediaAssetStorePort`，包揽分页拉图 → 短码刷新 → 纯内存 Pillow 渲染 → `put_png` 落盘全链路；
+     * `P1-D3`：同 `game_id` 跨整局永久粘性单调递增不重置短码（仅切换 `game_id` 重置）；
+     * `P1-D4`：通道 B `TIER1_ADVISOR` 与 `TIER2_CHIEF` 共享全量纯游戏域只读工具白名单（保留 `role` 校验、100% 零写操作、外交询价强制锁死 `evaluate_only=True`）；
+     * `P1-D5`：`execute_command` 确定性前置拒绝返回 `CommandExecReceiptDTO(ok=False, side_effect_committed=False)`，传输/超时/载荷损坏及二次 `confirm_token` 阶段故障抛 `GameAdapterFaultError`（精确标注 `confirmation_sent`）；
+     * `P1-D6`：目录级交付白名单 + `ports.py`/封版目录 100% 零改动 + 进入 `S1`/`S2`/`S3` 前各层先出内部详细设计审批 + 每层阶段跨模型评审门禁 + `S4-A`/`S4-B` 分批全量验收；
+  3. 创建 `M4-Pkg1任务进度.md` 与 `M4-Pkg1验收要求.md`（严守“不越界限制 Layer 0/1/2 内部详细设计”原则）。
+* **本会话新增/修改文件清单**：
+  * `[NEW]` `Civ5AgentBridge/docs/M4/game_adapter/M4-Pkg1任务进度.md`
+  * `[NEW]` `Civ5AgentBridge/docs/M4/game_adapter/M4-Pkg1验收要求.md`
+* **交接给下一会话的接力起手指令（待 `Plan` 评审冻结后认领 `S1`）**：
+  1. 先读本文档 §一～§四（`S1` Layer 0 边界要求）与冻结版 [`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md)（重点 `AC-01`、`AC-03`、`AC-04`、`AC-10`）；
+  2. **先规划后编码**：针对 `Layer 0` 出具内部详细设计（列明模块拆分、配置/状态变量、会话 Owner Task 状态机、跨层接口签名与错误分类伪码，不列具体实现代码），交用户审批确认；
+  3. 获批后编码落地 `Layer 0`、`tests/run_m4pkg1_tests.py`（两阶段验收入口底座）与 `Layer 0` 单测，经跨模型只读评审 `PASS` 后更新本文档并交接至 `S2`。
