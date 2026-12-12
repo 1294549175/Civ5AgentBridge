@@ -124,7 +124,7 @@ def _is_pid_alive(pid: int) -> bool:
         return True
 
 
-async def _wait_for_pid_file(pid_file: Path, timeout_sec: float = 3.0) -> int:
+async def _wait_for_pid_file(pid_file: Path, timeout_sec: float = 10.0) -> int:
     """轮询等待 `fake_agy_cli.py` 落盘子进程 PID，便于取消/关闭前拿到精确目标 PID。"""
     deadline = time.monotonic() + timeout_sec
     while time.monotonic() < deadline:
@@ -596,20 +596,37 @@ def test_timeout_cancel_and_aclose_leave_zero_orphan_pids(
     monkeypatch.setenv("FAKE_AGY_SCENARIO", "hang_forever")
     provider = _make_provider(tmp_path)
 
-    # 1) 超时路径：目标子进程 PID 必须彻底退出
+    # 1) 超时路径从伪 CLI 就绪后计时，隔离 Windows 解释器启动耗时。
     pid_timeout_file = tmp_path / "pid_timeout.txt"
     monkeypatch.setenv("FAKE_AGY_PID_FILE", str(pid_timeout_file))
-    with pytest.raises(ProviderTimeoutError):
-        asyncio.run(
-            provider.generate(
-                LLMGenerateRequest[BaseModel](
-                    role_tier="TIER1_ADVISOR",
-                    prompt="超时防孤儿验真",
-                    system_prompt="顾问",
-                    timeout_sec=0.5,
+    spawn = asyncio.create_subprocess_exec
+
+    async def _spawn_ready(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:
+        """等待真实子进程写入 PID，再交给 Provider 执行原超时和回收逻辑。"""
+        proc = await spawn(*args, **kwargs)
+        try:
+            # Windows venv 启动器与实际运行伪 CLI 的解释器可能使用不同 PID。
+            assert _is_pid_alive(await _wait_for_pid_file(pid_timeout_file))
+        except BaseException:
+            if proc.returncode is None:
+                proc.kill()
+            await proc.communicate()
+            raise
+        return proc
+
+    with monkeypatch.context() as patch:
+        patch.setattr(asyncio, "create_subprocess_exec", _spawn_ready)
+        with pytest.raises(ProviderTimeoutError):
+            asyncio.run(
+                provider.generate(
+                    LLMGenerateRequest[BaseModel](
+                        role_tier="TIER1_ADVISOR",
+                        prompt="超时防孤儿验真",
+                        system_prompt="顾问",
+                        timeout_sec=0.5,
+                    )
                 )
             )
-        )
     timeout_pid = int(pid_timeout_file.read_text(encoding="utf-8").strip())
     assert _is_pid_alive(timeout_pid) is False
     assert len(provider._active_procs) == 0

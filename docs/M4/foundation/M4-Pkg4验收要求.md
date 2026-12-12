@@ -240,18 +240,18 @@ git -C "Civ5AgentBridge" status --short --ignored=matching
 
 | 验收编号 | 验收条款概要 | 所属验收批次 | 验收状态 | 实测命令与证据摘要 | 签收会话 / 日期 |
 | :---: | :--- | :---: | :---: | :--- | :---: |
-| **`AC-01`** | 物理存储底座、Windows 路径安全、严格整数校验与受管原子落盘 | `S5-A` | `⏳ 待验收` | — | — |
-| **`AC-02`** | 静态 AST 红线审计（含 `__init__.py`）、零规则/UI 耦合与零 `fakes/` | `S5-A` / `S5-B` | `⏳ 待验收` | — | — |
-| **`AC-03`** | 阶段 ① `MediaAssetStore` 逐符号契约、发布权威与冷启动解析 | `S5-A` | `⏳ 待验收` | — | — |
-| **`AC-04`** | 阶段 ② `HandoffStore` 记忆窗口、账本语义、整表替换与 8 域检索 | `S5-A` | `⏳ 待验收` | — | — |
-| **`AC-05`** | 阶段 ③ `TrajectoryLogger` 单文件原子重写、防短码漂移与在途时间窗 | `S5-A` | `⏳ 待验收` | — | — |
-| **`AC-06`** | 阶段 ④ `ModelFactory` 前缀锚定、延迟读图、LLM 摘要折叠与事件封套 | `S5-A` | `⏳ 待验收` | — | — |
-| **`AC-07`** | 阶段 ④ `ModelFactory` 跨线程取消、两阶段时效、竞态防护与快速失败 | `S5-A` | `⏳ 待验收` | — | — |
-| **`AC-08`** | 阶段 ④ `ModelFactory` 的 `evaluate_kev` 溢出安全桩、失败异常与热切 | `S5-A` | `⏳ 待验收` | — | — |
-| **`AC-09`** | 100% 中文文档注释规范与 Codex 阶段评审闭环 | `S5-A` | `⏳ 待验收` | — | — |
-| **`AC-10`** | 独立 `run_m4pkg4_tests.py`（全模式）与全仓上游/根 `pytest` 零回归 | `S5-A` / `S5-B` | `⏳ 待验收` | — | — |
-| **`AC-11`** | 基于 `c820b24` 的文件白名单、封版零侵入与数据目录零污染 | `S5-B` | `⏳ 待验收` | — | — |
-| **`AC-12`** | 阶段 ⑥ 结项结论、上位文档与 `M4-SYNC-03` 同步及说明书交付 | `S6` | `⏳ 待验收` | — | — |
+| **`AC-01`** | 物理存储底座、Windows 路径安全、严格整数校验与受管原子落盘 | `S5-A` | `✅ 通过` | `run_m4pkg4_tests.py --strict-all -o cache_dir=.codex_pytest_cache_strict`：阶段 1 `5/5`，阶段 2 `206 passed`；覆盖路径、重解析点、整数、原子写入与持锁调度。 | `Session 5 / 2026-12-11` |
+| **`AC-02`** | 静态 AST 红线审计（含 `__init__.py`）、零规则/UI 耦合与零 `fakes/` | `S5-A` / `S5-B` | `✅ 通过` | 两批次阶段 1 审计均为 `5/5`，扫描 6 个源码文件并以干净子进程核验核心包与 foundation 导入隔离。仓库内无 `tests/m4/fakes/`。 | `Session 5–7 / 2026-12-11` |
+| **`AC-03`** | 阶段 ① `MediaAssetStore` 逐符号契约、发布权威与冷启动解析 | `S5-A` | `✅ 通过` | 严格全量 `206 passed`；`-k MediaAssetStore` 为 `29 passed, 177 deselected`；端口签名与异步属性逐符号对账通过。 | `Session 5 / 2026-12-11` |
+| **`AC-04`** | 阶段 ② `HandoffStore` 记忆窗口、账本语义、整表替换与 8 域检索 | `S5-A` | `✅ 通过` | 严格全量 `206 passed`，覆盖账本、历史窗口、整表替换、关键词检索与隔离。 | `Session 5 / 2026-12-11` |
+| **`AC-05`** | 阶段 ③ `TrajectoryLogger` 单文件原子重写、防短码漂移与在途时间窗 | `S5-A` | `✅ 通过` | 严格全量 `206 passed`，覆盖 JSONL 原子重写、N+1 回填、在途标记、纠偏双写、关闭排空与取消竞态。 | `Session 5 / 2026-12-11` |
+| **`AC-06`** | 阶段 ④ `ModelFactory` 前缀锚定、延迟读图、LLM 摘要折叠与事件封套 | `S5-A` | `✅ 通过` | 严格全量 `206 passed`，覆盖前缀/记忆顺序、延迟读图、一次性摘要折叠、MCP 隔离、响应映射与事件封套。 | `Session 5 / 2026-12-11` |
+| **`AC-07`** | 阶段 ④ `ModelFactory` 跨线程取消、两阶段时效、竞态防护与快速失败 | `S5-A` | `✅ 通过` | 严格全量 `206 passed`，覆盖跨线程取消、双路径取消屏障、100ms 派发、双重取消、快速失败与 `aclose()` 排空。 | `Session 5 / 2026-12-11` |
+| **`AC-08`** | 阶段 ④ `ModelFactory` 的 `evaluate_kev` 溢出安全桩、失败异常与热切 | `S5-A` | `✅ 通过` | 严格全量 `206 passed`，覆盖 mock 桩溢出安全、结构化输出异常、路由快照、单次解析与热切一致性。 | `Session 5 / 2026-12-11` |
+| **`AC-09`** | 100% 中文文档注释规范与 Codex 阶段评审闭环 | `S5-A` | `✅ 通过` | 阶段 1 审计核验 6 个源码文件、51 个公开符号，中文 docstring `100%`；Plan 与 S1~S4 评审闭环记录已存在。 | `Session 5 / 2026-12-11` |
+| **`AC-10`** | 独立 `run_m4pkg4_tests.py`（全模式）与全仓上游/根 `pytest` 零回归 | `S5-A` / `S5-B` | `✅ 通过` | S5-A 默认与严格模式各 `206 passed`，命中过滤退出 `0`、无匹配退出 `1`。P4-CR-01 修复后，S5-B 五个独立上游脚本、`--with-regression` 与根默认 pytest 均退出 `0`。联动静态审计 `5/5`、专项 `206 passed`、五套上游回归通过，根 pytest `669 passed`。 | `Session 5–7 / 2026-12-11` |
+| **`AC-11`** | 基于 `c820b24` 的文件白名单、封版零侵入与数据目录零污染 | `S5-B` | `✅ 通过` | 审计 `c820b24..70a61f1` 的 5 个提交、净差异、未跟踪文件及忽略项。14 个路径落在原交付白名单，另外 2 个历史测试文件经 P4-CR-01 批准。封版目录、`ports.py` 和 `pyproject.toml` 历史及净差异为空，`data/m4_foundation/` 无测试残留。 | `Session 6–7 / 2026-12-11` |
+| **`AC-12`** | 阶段 ⑥ 结项结论、上位文档与 `M4-SYNC-03` 同步及说明书交付 | `S6` | `✅ 通过` | 已交付《`M4-Pkg4功能与调用接口说明书.md`》并按 `M4-SYNC-03` 同步《模块4内部接口说明.md》与《模块4设计说明.md》，经 Codex `gpt-6.2-sol`（`high`）第 3 轮异构全量复审 `VERDICT: PASS`（`0×P0 / 0×P1 / 0×P2`，基线 `70a61f1`，并复跑 30 项定向单测通过）；已同步更新上位《模块4设计进度.md》（`M4-Pkg4 ✅`、`M4-SYNC-03` 与结项日志）、《M4-Pkg4任务进度.md》（`S6 ✅` 与 `Session 8` 交接卡片）并出具正式结项结论。 | `Session 8 / 2026-12-12` |
 
 ---
 
@@ -272,3 +272,4 @@ git -C "Civ5AgentBridge" status --short --ignored=matching
 | **`v1.0-rc11`** | 2026-12-11 | 采纳第 10 轮 Codex `gpt-6.2-sol`（`medium`）全量复审 2×P1 | `ManagedLlmCancelScope.bind_task` 释放非重入 `self._lock` 后再调用 `request_task_cancel_once(task)` 彻底消除“绑定前已取消”死锁（`AC-07.2` 增补有界超时断言）；`resolve_foundation_root` 显式拒绝 Windows 盘符相对路径如 `D:store`（`AC-01.2` 增补负向用例） |
 | **`v1.0-rc12`** | 2026-12-11 | 采纳第 11 轮 Codex `gpt-6.2-sol`（`medium`）全量复审 3×P1 + 2×P2，并通过第 12 轮全量复审 `VERDICT: PASS` | `AC-07.2` 死锁回归用例改用可终止独立子进程 + 父进程墙钟超时；主推理/摘要/Kev 取消等待统一先收集终态防外层取消被清理异常覆盖；`ManagedLockedIoExecutor.aclose_and_drain` 用 `return_exceptions=True` 隔离单条写盘失败继续排空；`cancel()` 跨线程回调统一复用 `request_task_cancel_once`；`AC-11` 与 `S5-B` 增补 `git log --name-status c820b24..HEAD` 逐提交路径审计 |
 | **`v1.0`** | 2026-12-11 | Codex `gpt-6.2-sol`（`medium`）第 12 轮全量复审 `PASS` + 用户显式书面确认正式冻结 | 基于 `v1.0-rc12` 正式冻结生效，锁定 `AC-01` ~ `AC-12` 全部刚性验收条款及 `S5-A`/`S5-B`/`S6` 验收结项流程，后续开发与验收阶段严禁擅自修改 |
+| **`v1.0 / P4-CR-01`** | 2026-12-11 | 用户明确批准 `P4-CR-01` 并要求复跑验收 | `AC-11` 路径审计纳入本次两个已批准的测试文件 `tests/m3/test_agy_provider.py` 和 `tests/m4/test_p2_stage3_agy_cli.py`。仅修复伪 CLI 的启动就绪与 PID 时序。沿用冻结条款正文及原验收命令。 |

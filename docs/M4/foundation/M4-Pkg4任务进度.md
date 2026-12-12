@@ -20,10 +20,10 @@
 | **Plan 起始基线提交** | `Civ5AgentBridge` 仓库 `HEAD = c820b24`（`S5-B` 白名单与封版零侵入审计以本提交为基准） |
 | **前置依赖就绪度** | ✅ **已就绪**（硬前置 `M4-C0` 已全量签收，封版 `llm_gateway`［`M4-P2`］已就绪；`docs/M4/docs/模块4设计进度.md` §4.2 当前无指向 `foundation` 的 `OPEN` 工单） |
 | **验收基线状态** | [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md)（**`v1.0` 正式冻结锁定**，2026-12-11 经 Codex 第 12 轮全量复审 `PASS` 且经用户确认正式冻结，共 `AC-01` ~ `AC-12` 项） |
-| **总体完成进度** | **`Plan ✅ 已完成` · `3 / 6` 实施与结项阶段完成**（`S1 ✅`、`S2 ✅`、`S3 ✅`；`S4` ~ `S6` 待启动） |
-| **当前所处阶段** | **`S4` 待认领（`S3` 已通过 Codex 第 1 轮全量复审 `PASS` 并签结）** |
-| **下一推荐接力动作** | 启动新会话认领 **`S4`（④ `ModelFactory` 及其单元测试 `tests/m4/foundation/test_model_factory.py`）** |
-| **最近一次实测摘要** | 2026-12-11 `Session 3`（`S3`）：交付 `trajectory_logger.py`、`foundation/__init__.py`（追加导出 `TrajectoryLogger`）与 `tests/m4/foundation/test_trajectory_logger.py`；经 Codex `gpt-6.2-sol`（`medium`）第 1 轮异构只读评审一次 `VERDICT: PASS`（0×P0/0×P1/0×P2，基线 `6883590`）；`run_m4pkg4_tests.py --strict-all` 退出码 `0`（阶段 1 静态审计 `5/5`、阶段 2 `157 passed`，专项 `test_trajectory_logger.py` `21 passed`），封版目录零改动且 `data/m4_foundation` 零残留 |
+| **总体完成进度** | `Plan`、`S1`～`S4`、`S5-A`、`S5-B`、`S6` 全部已完成，`AC-01`～`AC-12` 全量签收。 |
+| **当前所处阶段** | `✅ 全部 6 阶段完成，M4-Pkg4 正式结项` |
+| **下一推荐接力动作** | `M4-Pkg4` 已正式结项；可按上位 [`模块4设计进度.md`](../docs/模块4设计进度.md) 启动后续无头子包（`M4-Pkg1` `game_adapter` / `M4-Pkg3` `agent_graph` / `M4-Pkg2` `control_plane`）。 |
+| **最近一次实测摘要** | 2026-12-12 `Session 8`（`S6` 结项交付与全量签收）。交付《`M4-Pkg4功能与调用接口说明书.md`》并按 `M4-SYNC-03` 同步上位三件套，经 Codex `gpt-6.2-sol`（`high`）第 3 轮异构全量复审 `VERDICT: PASS`（`0×P0 / 0×P1 / 0×P2`，基线 `70a61f1`，30 项定向单测通过）；沿用 `Session 7` 全仓验收实测（静态审计 `5/5`、专项 `206 passed`、五套上游回归全绿、根 pytest `669 passed in 402.41s`），`AC-01`～`AC-12` 全部签收 `✅ 通过`。 |
 
 ---
 
@@ -60,10 +60,10 @@ flowchart LR
 | **`S1`** | **阶段 ①：`MediaAssetStore` 与共享存储/验收底座** | `Plan ✅`（评审闭环且验收要求已正式冻结 `v1.0`） | `src/civ5_agent_console/orchestrator/foundation/__init__.py`（渐进导出）<br>`src/civ5_agent_console/orchestrator/foundation/_storage.py`<br>`src/civ5_agent_console/orchestrator/foundation/media_asset_store.py`<br>`tests/m4/foundation/__init__.py`<br>`tests/m4/foundation/test_media_asset_store.py`<br>`tests/run_m4pkg4_tests.py` | `AC-01`、`AC-02`（阶段 1 AST 基线）、`AC-03` 全绿；`run_m4pkg4_tests.py` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `✅ 已完成` | `run_m4pkg4_tests.py --strict-all` 退出码 `0`（静态审计 `5/5`、`104 passed`）；Codex 第 2 轮全量复审 `VERDICT: PASS`（0×P0/0×P1/0×P2） | 2026-12-11 |
 | **`S2`** | **阶段 ②：`HandoffStore`** | `S1 ✅` | `src/civ5_agent_console/orchestrator/foundation/handoff_store.py`<br>`src/civ5_agent_console/orchestrator/foundation/__init__.py`<br>`tests/m4/foundation/test_handoff_store.py` | `AC-04` 全绿；`run_m4pkg4_tests.py` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `✅ 已完成` | `run_m4pkg4_tests.py --strict-all` 退出码 `0`（静态审计 `5/5`、`136 passed`，专项 `32 passed`）；Codex 第 2 轮全量复审 `VERDICT: PASS`（0×P0/0×P1/0×P2） | 2026-12-11 |
 | **`S3`** | **阶段 ③：`TrajectoryLogger`** | `S2 ✅` | `src/civ5_agent_console/orchestrator/foundation/trajectory_logger.py`<br>`src/civ5_agent_console/orchestrator/foundation/__init__.py`<br>`tests/m4/foundation/test_trajectory_logger.py` | `AC-05` 全绿；`run_m4pkg4_tests.py` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `✅ 已完成` | `run_m4pkg4_tests.py --strict-all` 退出码 `0`（静态审计 `5/5`、`157 passed`，专项 `21 passed`）；Codex 第 1 轮全量评审 `VERDICT: PASS`（0×P0/0×P1/0×P2） | 2026-12-11 |
-| **`S4`** | **阶段 ④：`ModelFactory`（依赖 ① `MediaAssetStore`）** | `S1 ✅`、`S3 ✅` | `src/civ5_agent_console/orchestrator/foundation/model_factory.py`<br>`src/civ5_agent_console/orchestrator/foundation/__init__.py`<br>`tests/m4/foundation/test_model_factory.py` | `AC-06`、`AC-07`、`AC-08` 全绿；`run_m4pkg4_tests.py --strict-all` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `⏳ 待启动` | — | — |
-| **`S5-A`** | **阶段 ⑤（上篇）：`M4-Pkg4` 专项全量验收与契约对账** | `S1`~`S4` 全部 `✅` | 对照 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md) 核验 `AC-01` ~ `AC-09`（及 `AC-10` Pkg4 部分） | `run_m4pkg4_tests.py`（默认/`--strict-all`/`-k` 模式）全绿零警告；`pytest -v -W error` 复核全部 `tests/m4/foundation/`；100% 中文 docstring 与 `ports.py` `inspect.signature` 逐符号对账签收 `✅` | `⏳ 待启动` | — | — |
-| **`S5-B`** | **阶段 ⑤（下篇）：全仓零回归与白名单/封版审计** | `S5-A ✅` | 对照 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md) 核验 `AC-02`、`AC-10`、`AC-11` | `run_m2_tests.py`、`run_m3_tests.py`、`run_m4p1_tests.py`、`run_m4p2_tests.py`、`run_m4c0_tests.py --strict-all`、`run_m4pkg4_tests.py --with-regression` 与根目录默认 `pytest` 全绿退出码 `0`；自 `c820b24` 起封版目录 100% 零改动 | `⏳ 待启动` | — | — |
-| **`S6`** | **阶段 ⑥：结项结论、上位文档更新与功能/调用接口说明书** | `S5-A ✅`、`S5-B ✅` | `docs/M4/foundation/M4-Pkg4功能与调用接口说明书.md`<br>`docs/M4/foundation/M4-Pkg4验收要求.md`（终版签收）<br>`docs/M4/foundation/M4-Pkg4任务进度.md`（结项更新）<br>`docs/M4/docs/模块4设计进度.md`（回写 `M4-Pkg4 ✅`、会话日志与 `M4-SYNC-03`）<br>`docs/M4/docs/模块4内部接口说明.md`（按 `M4-SYNC-03` 同步 §3.1.3 在途标记清除时序、§3.1.4 取消传播语义对齐 §5.2 及 `cached_tokens` 兼容占位说明）<br>`docs/M4/docs/模块4设计说明.md`（按 `M4-SYNC-03` 同步 §4.4 L212 / §5.3 L343 在途标记清除时序及 §4.5 L232 `cached_tokens` 兼容占位说明） | `AC-12` 全部签收；出具清晰结项结论、完整《`M4-Pkg4功能与调用接口说明书.md`》并同步更新上位三件套台账 | `⏳ 待启动` | — | — |
+| **`S4`** | **阶段 ④：`ModelFactory`（依赖 ① `MediaAssetStore`）** | `S1 ✅`、`S3 ✅` | `src/civ5_agent_console/orchestrator/foundation/model_factory.py`<br>`src/civ5_agent_console/orchestrator/foundation/__init__.py`<br>`tests/m4/foundation/test_model_factory.py` | `AC-06`、`AC-07`、`AC-08` 全绿；`run_m4pkg4_tests.py --strict-all` 退出码 `0`；Codex `gpt-6.2-sol`（`medium`）评审 `PASS` | `✅ 已完成` | `run_m4pkg4_tests.py --strict-all` 退出码 `0`（静态审计 `5/5`、`206 passed`，专项 `49 passed` 零警告）；Codex `gpt-6.2-sol`（`high`）S4-1 R2 `PASS` + S4-2 全量 R1 `PASS`（0×P0/0×P1/0×P2） | 2026-12-11 |
+| **`S5-A`** | **阶段 ⑤（上篇）：`M4-Pkg4` 专项全量验收与契约对账** | `S1`~`S4` 全部 `✅` | 对照 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md) 核验 `AC-01` ~ `AC-09`（及 `AC-10` Pkg4 部分） | `run_m4pkg4_tests.py`（默认/`--strict-all`/`-k` 模式）全绿零警告；`pytest -v -W error` 复核全部 `tests/m4/foundation/`；100% 中文 docstring 与 `ports.py` `inspect.signature` 逐符号对账签收 `✅` | `✅ 已完成` | 默认 `206 passed`；严格模式 `206 passed`、阶段 1 `5/5`；`-k MediaAssetStore` `29 passed`；无匹配退出 `1`；独立 pytest `206 passed`；端口签名逐符号对账通过 | 2026-12-11 |
+| **`S5-B`** | **阶段 ⑤（下篇）：全仓零回归与白名单/封版审计** | `S5-A ✅` | 对照 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md) 核验 `AC-02`、`AC-10`、`AC-11` | `run_m2_tests.py`、`run_m3_tests.py`、`run_m4p1_tests.py`、`run_m4p2_tests.py`、`run_m4c0_tests.py --strict-all`、`run_m4pkg4_tests.py --with-regression` 与根目录默认 `pytest` 全绿退出码 `0`；自 `c820b24` 起封版目录 100% 零改动 | `✅ 已完成` | 七个验收入口全部退出 `0`。联动静态审计 `5/5`、专项 `206 passed`、五套上游回归通过，根默认 pytest `669 passed`。`AC-02`、`AC-10`、`AC-11` 已签收。 | 2026-12-11 |
+| **`S6`** | **阶段 ⑥：结项结论、上位文档更新与功能/调用接口说明书** | `S5-A ✅`、`S5-B ✅` | `docs/M4/foundation/M4-Pkg4功能与调用接口说明书.md`<br>`docs/M4/foundation/M4-Pkg4验收要求.md`（终版签收）<br>`docs/M4/foundation/M4-Pkg4任务进度.md`（结项更新）<br>`docs/M4/docs/模块4设计进度.md`（回写 `M4-Pkg4 ✅`、会话日志与 `M4-SYNC-03`）<br>`docs/M4/docs/模块4内部接口说明.md`（按 `M4-SYNC-03` 同步 §3.1.3 在途标记清除时序、§3.1.4 取消传播语义对齐 §5.2 及 `cached_tokens` 兼容占位说明）<br>`docs/M4/docs/模块4设计说明.md`（按 `M4-SYNC-03` 同步 §4.4 L212 / §5.3 L343 在途标记清除时序及 §4.5 L232 `cached_tokens` 兼容占位说明） | `AC-12` 全部签收；出具清晰结项结论、完整《`M4-Pkg4功能与调用接口说明书.md`》并同步更新上位三件套台账 | `✅ 已完成` | 交付说明书与上位三件套 `M4-SYNC-03` 同步；Codex `gpt-6.2-sol`（`high`）第 3 轮异构全量复审 `VERDICT: PASS`（`0×P0 / 0×P1 / 0×P2`，基线 `70a61f1`，30 项定向单测通过）；`AC-12` 已签收 | 2026-12-12 |
 
 ---
 
@@ -356,24 +356,25 @@ src/civ5_agent_console/orchestrator/foundation/
 - [x] 跑通 `python Civ5AgentBridge\tests\run_m4pkg4_tests.py` 退出码 `0`，完成 Codex `gpt-6.2-sol`（`medium`）评审 `PASS`，更新进度台账与交接窗口。
 
 ### 阶段 S4：阶段 ④ `ModelFactory`（依赖 ① `MediaAssetStore`）
-- [ ] 新建 `src/civ5_agent_console/orchestrator/foundation/model_factory.py`（实现 `ModelFactoryPort`、`ModelFactoryConfig`、`ManagedLlmCancelScope`，落地 KV-Cache 前缀锚定、超预算一次性 LLM 摘要折叠与多工具配对链保护、`ImageRef` 延迟读盘、跨线程安全取消与单活保护、完整事件封套转发、`allow_mcp_tools=False`/`force_disable_mcp=True`、严格快速失败、`evaluate_kev` 溢出安全确定性桩与真实分支 `StructuredOutputError` 及热切一致性，100% 中文 docstring）。
-- [ ] 更新 `src/civ5_agent_console/orchestrator/foundation/__init__.py` 完整导出四大实现类与配置类。
-- [ ] 新建 `tests/m4/foundation/test_model_factory.py` 完整覆盖 `AC-06`、`AC-07`、`AC-08`（局部 Mock `RuntimeControlPort`、`OrchestratorEventSinkPort` 与自定义测试网关/Provider，不设跨包 `tests/m4/fakes/`）。
-- [ ] 跑通 `python Civ5AgentBridge\tests\run_m4pkg4_tests.py --strict-all` 退出码 `0`，完成 Codex `gpt-6.2-sol`（`medium`）评审 `PASS`，更新进度台账与交接窗口。
+- [x] 新建 `src/civ5_agent_console/orchestrator/foundation/model_factory.py`（实现 `ModelFactoryPort`、`ModelFactoryConfig`、`ManagedLlmCancelScope`，落地 KV-Cache 前缀锚定、超预算一次性 LLM 摘要折叠与多工具配对链保护、`ImageRef` 延迟读盘、跨线程安全取消与单活保护、完整事件封套转发、`allow_mcp_tools=False`/`force_disable_mcp=True`、严格快速失败、`evaluate_kev` 溢出安全确定性桩与真实分支 `StructuredOutputError` 及热切一致性，100% 中文 docstring）。
+- [x] 更新 `src/civ5_agent_console/orchestrator/foundation/__init__.py` 完整导出四大实现类与配置类。
+- [x] 新建 `tests/m4/foundation/test_model_factory.py` 完整覆盖 `AC-06`、`AC-07`、`AC-08`（局部 Mock `RuntimeControlPort`、`OrchestratorEventSinkPort` 与自定义测试网关/Provider，不设跨包 `tests/m4/fakes/`）。
+- [x] 跑通 `python Civ5AgentBridge\tests\run_m4pkg4_tests.py --strict-all` 退出码 `0`，完成 Codex `gpt-6.2-sol`（`high`）全量异构评审 `PASS`，更新进度台账与交接窗口。
 
 ### 阶段 S5：阶段 ⑤ 独立全量验收测试阶段（支持分会话接力）
-- [ ] **批次 S5-A（`M4-Pkg4` 专项全量验收与契约对账）**：
-  - [ ] 执行 `run_m4pkg4_tests.py`（默认、`--strict-all`、`-k` 命中与无匹配退出码核验）；
-  - [ ] 执行 `pytest -v -W error` 复核 `tests/m4/foundation/` 全部测试文件；
-  - [ ] 完成 `AC-01` ~ `AC-09`（及 `AC-10` Pkg4 部分）逐项实测签收于 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md) §四。
-- [ ] **批次 S5-B（全仓上游零回归与白名单/封版审计）**：
-  - [ ] 依次运行 `run_m2_tests.py`、`run_m3_tests.py`、`run_m4p1_tests.py`、`run_m4p2_tests.py`、`run_m4c0_tests.py --strict-all`、`run_m4pkg4_tests.py --with-regression` 及根目录默认 `pytest`（全部退出码 `0`）；
-  - [ ] 以基线 `c820b24` 为锚点执行 `git diff --stat c820b24` 与 `git status --short --ignored=matching` 核验全量已提交/未提交变更与封版零侵入、数据目录零测试残留，完成 `AC-02`、`AC-10`、`AC-11` 签收。
+- [x] **批次 S5-A（`M4-Pkg4` 专项全量验收与契约对账）**：
+  - [x] 执行 `run_m4pkg4_tests.py`（默认、`--strict-all`、`-k` 命中与无匹配退出码核验）；
+  - [x] 执行 `pytest -v -W error` 复核 `tests/m4/foundation/` 全部测试文件；
+  - [x] 完成 `AC-01` ~ `AC-09`（及 `AC-10` Pkg4 部分）逐项实测签收于 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md) §四。
+- [x] **批次 S5-B（全仓上游零回归与白名单/封版审计）**：
+  - [x] 执行五个独立上游回归脚本及根目录默认 pytest，全部退出 `0`，根 pytest 为 `669 passed`。
+  - [x] `run_m4pkg4_tests.py --with-regression` 复跑退出 `0`，静态审计 `5/5`、专项 `206 passed`、五套上游回归通过，已签收 `AC-10`。
+  - [x] 以 `c820b24` 为基线审计逐提交历史、净差异、工作区和忽略项，核验封版零改动及数据目录零残留。已签收 `AC-02`、`AC-11`。
 
 ### 阶段 S6：阶段 ⑥ 出结论、更新上位文档与功能/调用接口说明书
-- [ ] 编制并交付 `docs/M4/foundation/M4-Pkg4功能与调用接口说明书.md`（覆盖四大组件职责边界、单写者与磁盘目录规范、完整方法签名/参数/返回值/异常说明、调用示例与并发/`aclose()` 生命周期注意事项）。
-- [ ] 更新上位 [`模块4设计进度.md`](../docs/模块4设计进度.md)（将 `M4-Pkg4` 状态置为 `✅ 已完成`、追加会话日志并在 §4.3 登记 `M4-SYNC-03`）、[`模块4内部接口说明.md`](../docs/模块4内部接口说明.md)（按 `M4-SYNC-03` 同步 §3.1.3 在途标记清除时机、§3.1.4 取消传播双路径对齐 §5.2 及 `cached_tokens` 兼容占位说明）及 [`模块4设计说明.md`](../docs/模块4设计说明.md)（按 `M4-SYNC-03` 同步 §4.4 L212 / §5.3 L343 在途标记清除时序及 §4.5 L232 `cached_tokens` 兼容占位说明）。
-- [ ] 完成 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md) §四 `AC-12` 终版签收与本文档结项更新，向用户出具正式验收结论。
+- [x] 编制并交付 `docs/M4/foundation/M4-Pkg4功能与调用接口说明书.md`（覆盖四大组件职责边界、单写者与磁盘目录规范、完整方法签名/参数/返回值/异常说明、调用示例与并发/`aclose()` 生命周期注意事项）。
+- [x] 更新上位 [`模块4设计进度.md`](../docs/模块4设计进度.md)（将 `M4-Pkg4` 状态置为 `✅ 已完成`、追加会话日志并在 §4.3 登记 `M4-SYNC-03`）、[`模块4内部接口说明.md`](../docs/模块4内部接口说明.md)（按 `M4-SYNC-03` 同步 §3.1.3 在途标记清除时机、§3.1.4 取消传播双路径对齐 §5.2 及 `cached_tokens` 兼容占位说明）及 [`模块4设计说明.md`](../docs/模块4设计说明.md)（按 `M4-SYNC-03` 同步 §4.4 L212 / §5.3 L343 在途标记清除时序及 §4.5 L232 `cached_tokens` 兼容占位说明）。
+- [x] 完成 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md) §四 `AC-12` 终版签收与本文档结项更新，向用户出具正式验收结论。
 
 ---
 
@@ -384,7 +385,7 @@ src/civ5_agent_console/orchestrator/foundation/
 
 | 申请编号 | 提出会话 / 日期 | 涉及条款或契约文件 | 变更原因与影响评估 | 建议修订方案 | 审批状态 |
 | :---: | :---: | :--- | :--- | :--- | :---: |
-| *（暂无）* | — | — | — | — | — |
+| `P4-CR-01` | `Session 6 / 2026-12-11` | `AC-10`、`AC-11`。涉及 `tests/m3/test_agy_provider.py` 与 `tests/m4/test_p2_stage3_agy_cli.py` | 联动回归三轮均出现 M3 限时试验缺少 PID 文件，短临时路径复跑另出现 M4-P2 两项 PID 等待超时。 | 仅修改这两个历史测试文件，使用有界启动就绪同步验证实际伪 CLI PID，保留超时、取消、关闭及零孤儿断言。继续使用冻结验收命令。 | 用户于 2026-12-11 明确批准 |
 
 ---
 
@@ -510,3 +511,104 @@ src/civ5_agent_console/orchestrator/foundation/
   1. 阅读本文档 §一~§五（重点 §4.4 `ModelFactory` 详细设计与 `S4` 清单）及冻结版 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md)（重点 `AC-06`、`AC-07`、`AC-08`、`AC-02`、`AC-09`）；
   2. 新建 `orchestrator/foundation/model_factory.py`（实现 `ModelFactoryPort`、`ModelFactoryConfig`、`ManagedLlmCancelScope`，依赖 `MediaAssetStorePort` 与已封版 `llm_gateway`），更新 `orchestrator/foundation/__init__.py` 完整导出四大实现类与配置类，新建 `tests/m4/foundation/test_model_factory.py` 完整覆盖 `AC-06`、`AC-07`、`AC-08`；
   3. 跑通 `python Civ5AgentBridge\tests\run_m4pkg4_tests.py --strict-all` 并通过 Codex `gpt-6.2-sol`（`medium`）评审 `PASS` 后，更新本文档并追加 `Session 4` 交接卡片。
+
+---
+
+### 交接窗口 `Session 4` — 2026-12-11（`S4`：`ModelFactory`、完整包导出与单元测试 `test_model_factory.py`）
+* **认领阶段**：`S4`（阶段 ④：`ModelFactory`，依赖 ① `MediaAssetStore`）
+* **阶段结果**：`✅ S4 已完成（Codex gpt-6.2-sol high 分段 S4-1 R2 PASS + S4-2 全量 R1 PASS，0×P0 / 0×P1 / 0×P2，基线 70a61f1），下一阶段进入 S5-A`
+* **完成事项**：
+  1. 新建 `orchestrator/foundation/model_factory.py`（实现 `ModelFactoryConfig`、`ManagedLlmCancelScope`、`ModelFactory`，与 `ModelFactoryPort` 5 个方法及 `LlmCancelScopePort` 3 个成员逐符号精确对齐，100% 中文 docstring）：
+     * `ManagedLlmCancelScope`：跨线程安全 `cancel()`/`is_cancelled`/`cancel_reason` 锁定首次原因；`bind_task`/`clear_task`/`request_task_cancel_once` 严格校验所属事件循环线程（捕获 `RuntimeError` 或异循环均抛 `OrchestratorConfigError`）；`bind_task` 释放非重入锁后再触发 `request_task_cancel_once` 防预取消死锁；三路径共享 `_task_cancel_dispatched` 保证单次取消派发；
+     * `generate_step`：单活并发保护与 `runtime_ctrl.bind_llm_cancel_scope` 异常安全清理；静态前缀原序锚定与 `memory_block` 置顶；超上下文预算按 `call_id`/`tool_call_id` 完整配对链回溯执行恰好一次纯文本摘要折叠（图像纯文本占位不读盘，空前序跳过，折叠后仍超预算记脱敏 warning 不二次折叠）；摘要与主推理共用基于 `done_event` 的受管取消等待助手（免疫调用方残留 `cancelling()` 误判，杜绝 `asyncio.shield` 经事件循环异常处理器泄露未脱敏 Provider 清理异常，严格按外层取消 > 作用域取消 > 任务异常优先级裁决）；摘要与主推理间隙复检取消后仅对实际出站消息经 `MediaAssetStorePort.resolve_local_path` 延迟读盘；流式回调封装真实 `OrchestratorEventDTO(LLM_STREAM_CHUNK)`（单调递增 `seq` 与 `chunk_seq=ev.seq`）并异常隔离；响应完整映射且 `cached_tokens=0` 兼容占位；
+     * `evaluate_kev`：入口单次 `router.resolve("JEV_COLDSTART")` 锁定独立副本防并发热切撕裂；`mock` 分支采用零《文明 5》规则耦合的溢出安全确定性特征评估桩（`10**400` 饱和截断 + 字典序破平）；真实分支先经公开 `await _gateway.__aenter__()` 校验网关未关闭再直调 `registry.get_or_create` + 冻结 `LLMGenerateRequest`，登记 `_ManagedKevCall` 共享单次取消与 `done_event` 清理保护，严格校验 `parsed_model`（含 `STEP_ESCALATION` 严禁携带非空 `scored_actions`/`selected_candidate_id`），违规抛 `StructuredOutputError`；
+     * `switch_role_model` / `get_routing_snapshot` / `aclose()`：三角色精确映射、热切原子转发与三角色只读副本；`aclose()` 同步置闭并采用共享 `_close_task` + `_close_done_event` 等待，先收束在途 `generate_step` 与全部 `_active_kev_calls`（隔离单条取消/清理异常），`finally` 必关闭底层 `_gateway`；
+  2. 更新 `orchestrator/foundation/__init__.py` 完整导出四大实现类与配置/作用域类（`MediaAssetStore`、`HandoffStore`、`TrajectoryLogger`、`ModelFactory`、`ModelFactoryConfig`、`ManagedLlmCancelScope`）并同步更新模块级中文 docstring 与 `__all__`；
+  3. 新建 `tests/m4/foundation/test_model_factory.py`（共 49 项用例，全部局部替身且数据隔离于 `tmp_path`，无 `tests/m4/fakes/`），完整覆盖 `AC-06`、`AC-07`、`AC-08`（含独立子进程预取消死锁回归、`fold`/`main`/`kev` 双向对称双重取消与清理期脱敏异常零泄露、真实 `LLMGateway` 同步屏障热切断言 `router.resolve` 调用次数 == 1、`10**400` 溢出安全及全部 7 类 `StructuredOutputError` 失败契约）；
+  4. 按 `$t3-orch` 分段执行与独立异构验收闭环：`S4-1` 经 Codex `gpt-6.2-sol`（`high`）2 轮评审 `PASS`，`S4-2` 暨 S4 全阶段经 Codex `gpt-6.2-sol`（`high`）第 1 轮评审一次 `PASS`。
+* **本会话新增/修改文件清单**：
+  * `[NEW]` `Civ5AgentBridge/src/civ5_agent_console/orchestrator/foundation/model_factory.py`
+  * `[MOD]` `Civ5AgentBridge/src/civ5_agent_console/orchestrator/foundation/__init__.py`
+  * `[NEW]` `Civ5AgentBridge/tests/m4/foundation/test_model_factory.py`
+  * `[MOD]` `Civ5AgentBridge/docs/M4/foundation/M4-Pkg4任务进度.md`
+* **实测与评审记录**：
+  * `S4-1` 第 1 轮 Codex `gpt-6.2-sol`（`high`）异构只读评审：`REJECT`（0×P0 / 3×P1 / 1×P2：`bind_llm_cancel_scope` 移入 `try/finally` 防绑定异常污染状态、放弃 `cancelling() > 0` 与 `asyncio.shield` 改用 `done_event` 等待模式消除残留取消计数误判与事件循环异常泄露、不可哈希 `role` 统一抛 `OrchestratorConfigError`；全部 4 项 100% 采纳修复）；
+  * `S4-1` 第 2 轮 Codex `gpt-6.2-sol`（`high`）异构只读复审：**`VERDICT: PASS`**（0×P0 / 0×P1 / 0×P2，基线 `70a61f1`）；
+  * `S4-2`（暨 S4 全阶段）第 1 轮 Codex `gpt-6.2-sol`（`high`）异构只读评审：**`VERDICT: PASS`**（0×P0 / 0×P1 / 0×P2，基线 `70a61f1`，独立复跑全绿零告警）；
+  * 实测命令：`python "Civ5AgentBridge\tests\run_m4pkg4_tests.py" --strict-all`（阶段 1 `5/5` 通过，阶段 2 **`206 passed`**，退出码 `0`）、`python "Civ5AgentBridge\tests\run_m4pkg4_tests.py" -k "ModelFactory"`（`49 passed, 157 deselected`，退出码 `0`）、`.venv\Scripts\pytest.exe -v -W error "Civ5AgentBridge\tests\m4\foundation\test_model_factory.py"`（**`49 passed`**，零告警，退出码 `0`）；
+  * 封版与残留核验：相对基线 `c820b24` 封版目录零改动，`Test-Path "Civ5AgentBridge\data\m4_foundation"` 为 `False`，无 `tests/m4/fakes/`。
+* **交接给下一会话的接力起手指令（认领阶段 `S5-A`）**：
+  1. 阅读本文档 §一~§五（`S5-A` 清单）及冻结版 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md) §二~§四（`AC-01` ~ `AC-10` 与 `S5-A` 命令清单）；
+  2. 按 §三 `批次 S5-A` 依次执行 `run_m4pkg4_tests.py`（默认、`--strict-all`、`-k "MediaAssetStore"`、`--filter "__nonexistent_case_should_fail__"` 预期非零退出码）与 `.venv\Scripts\pytest.exe -v -W error "Civ5AgentBridge\tests\m4\foundation"`，并核验 `ports.py` `inspect.signature` 逐符号对账与 100% 中文 docstring 覆盖；
+  3. 在 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md) §四签收 `AC-01` ~ `AC-09`（及 `AC-10` Pkg4 部分）后，更新本文档 `S5-A` 状态并追加 `Session 5` 交接卡片（推进 `S5-B`）。
+
+---
+
+### 交接窗口 `Session 5` — 2026-12-11（`S5-A`：`M4-Pkg4` 专项全量验收与契约对账）
+* **认领阶段**：`S5-A`（阶段 ⑤ 上篇：专项全量验收）
+* **阶段结果**：`✅ S5-A 已完成，下一阶段进入 S5-B`
+* **完成事项**：
+  1. 读取并对照冻结版 `M4-Pkg4验收要求.md`，未修改验收条款正文。
+  2. 执行默认 `run_m4pkg4_tests.py`。在仓库内可写临时目录 `TEMP/TMP` 下阶段 1 静态审计 `5/5`、阶段 2 `206 passed`、退出码 `0`。
+  3. 执行严格模式 `run_m4pkg4_tests.py --strict-all -o cache_dir=.codex_pytest_cache_strict`，阶段 1 `5/5`、阶段 2 `206 passed`、退出码 `0`，零告警。
+  4. 执行 `run_m4pkg4_tests.py -k MediaAssetStore`，`29 passed, 177 deselected`、退出码 `0`；执行无匹配过滤 `--filter __nonexistent_case_should_fail__`，按契约退出码 `1`。
+  5. 执行 `.venv\\Scripts\\pytest.exe -v -W error tests/m4/foundation -o cache_dir=.codex_pytest_cache_standalone`，`206 passed`、退出码 `0`。
+  6. 对 `MediaAssetStorePort`、`HandoffStorePort`、`TrajectoryLoggerPort`、`ModelFactoryPort` 与实现类执行 `inspect.signature` 及 `inspect.iscoroutinefunction` 逐符号核验，结果与端口契约一致；阶段 1 同时核验 6 个源码文件、51 个公开符号中文 docstring `100%` 覆盖及零共享 `tests/m4/fakes/`。
+  7. 在 `M4-Pkg4验收要求.md` §四签收 `AC-01` ~ `AC-09`，并签收 `AC-10` 的 S5-A 部分；`AC-02`、`AC-10` 的 S5-B 部分继续由下一阶段完成。
+* **本会话新增/修改文件清单**：
+  * `[MOD]` `Civ5AgentBridge/docs/M4/foundation/M4-Pkg4任务进度.md`
+  * `[MOD]` `Civ5AgentBridge/docs/M4/foundation/M4-Pkg4验收要求.md`
+* **实测与评审记录**：
+  * 默认与严格模式均通过，严格模式使用独立 pytest cache 目录以避开宿主 `.pytest_cache` 权限/目录竞争；独立 foundation pytest 全量通过。
+  * 首次默认运行曾因宿主 `C:\Users\\Chen\\AppData\\Local\\Temp\\pytest-of-Chen` 无权限而出现环境错误，切换到仓库内临时目录后复跑全绿。该环境处理未修改源码或测试。
+* **交接给下一会话的接力起手指令（认领阶段 `S5-B`）**：
+  1. 依照冻结版 `M4-Pkg4验收要求.md` §三运行 `run_m2_tests.py`、`run_m3_tests.py`、`run_m4p1_tests.py`、`run_m4p2_tests.py`、`run_m4c0_tests.py --strict-all`、`run_m4pkg4_tests.py --with-regression` 与根目录默认 pytest。
+  2. 以基线 `c820b24` 执行提交历史、`git diff --stat`、`git status --short --ignored=matching`、封版目录零改动及 `data/m4_foundation` 零残留审计，完成 `AC-02`、`AC-10`、`AC-11` 的 S5-B 签收。
+
+---
+
+### 交接窗口 `Session 6`（2026-12-11，S5-B 全量回归和封版审计）
+
+* **阶段结果**。全量验收已执行。`AC-02`、`AC-11` 已签收，`AC-10` 待联动回归通过，`S6` 待启动。
+* **独立回归与默认 pytest**。M2 为五套子回归通过、静态审计 `9/9`、集成测试 `54 passed`。M3 为 `93 passed`，M4-P1 为 `21 passed`，M4-P2 为 `56 passed`，M4-C0 严格模式为静态审计 `10/10`、`74 passed`。根目录默认 pytest 覆盖 `tests/m2`、`tests/m3`、`tests/m4`，缩短临时路径后为 `669 passed in 413.36s`。以上命令均退出 `0`。
+* **联动回归**。`run_m4pkg4_tests.py --with-regression` 三轮的静态审计均为 `5/5`，foundation 均为 `206 passed`。三轮均因 M3 的 `test_timeout_cancel_and_aclose_leave_zero_orphan_pids` 在 `0.5s` 请求超时后读取 `pid_timeout.txt` 得到 `FileNotFoundError`，令整个命令退出 `1`。该用例独立 `-W error` 复测连续通过三次。第三轮另有 M4-P2 的 `test_stdin_block_cancel_and_timeout_cleanup_all_resources_and_keep_cursor` 和 `test_concurrent_shared_probe_one_waiter_cancel_does_not_abort_other_and_aclose_cleans_hanging_probe` 等待 PID 文件超时。涉及的 M3 与 M4-P2 测试文件和 AGY 驱动相对基线均无变更。
+* **环境处理**。宿主默认临时目录和 pytest 缓存出现权限错误。根 pytest 首轮采用过深的替代临时目录，出现 8 项临时文件创建失败（`661 passed`）。改用工作区内短路径 `.ai/t` 作为进程级 `TEMP/TMP`，以 `PYTEST_ADDOPTS` 指向独立缓存，根目录默认用例全量通过。原始日志保存在外层工作区 `.ai/s5b-validation-20261211/`。
+* **封版审计**。`c820b24..70a61f1` 共 5 个提交，已核对提交历史、净差异、未跟踪文件及忽略项。14 个变更路径均在 18 项交付白名单内，封版目录、`ports.py` 和 `pyproject.toml` 的历史与净差异为空，`data/m4_foundation/` 无测试残留。
+* **本会话修改文件**。仅更新本进度台账与《M4-Pkg4验收要求.md》§四验收证据签收表。
+* **接力条件**。按 §六 `P4-CR-01` 确认白名单外的两份历史测试文件可修改后，定位并修复启动时序，复跑独立回归、`--with-regression` 与根目录默认 pytest。联动回归退出 `0` 且基线审计符合获批范围后签收 `AC-10`，再进入 `S6`。
+
+---
+
+### 交接窗口 `Session 7`（2026-12-11，P4-CR-01 修复与 S5-B 复验）
+
+* 用户明确批准 `P4-CR-01`。仅在 `tests/m3/test_agy_provider.py` 与 `tests/m4/test_p2_stage3_agy_cli.py` 调整启动就绪和 PID 验证时序。M3 在真实伪 CLI 写入 PID 后验证超时与进程回收。M4-P2 以伪 CLI 记录中的解释器 PID 识别业务进程和合并探针，验证 stdin 存在积压后取消，并验证等待者超时后关闭仍能回收探针。三个定向用例以 `-W error` 通过。
+* `run_m2_tests.py` 的五套子回归及 54 项端到端测试通过。M3 通过 93 项，M4-P1 通过 21 项，M4-P2 通过 56 项。批跑误给 M4-C0 传入单独的 `-`，改用原命令 `run_m4c0_tests.py --strict-all` 复跑，静态审计 `10/10`、`74 passed`。
+* `run_m4pkg4_tests.py --with-regression` 退出 `0`，静态审计 `5/5`、专项 `206 passed`、五套上游回归均通过。根默认 pytest 为 `669 passed in 402.41s`，退出 `0`。使用工作区短临时路径与独立缓存，日志位于外层工作区 `.ai/s5b-cr01/`。
+* 复核 `c820b24..70a61f1` 的 5 个提交以及净差异、未跟踪文件和忽略项，14 个路径符合原白名单，2 个路径符合 `P4-CR-01`。封版源码及 `pyproject.toml` 零差异，`data/m4_foundation/` 无残留。清理本轮测试生成的 3 个快照。
+* `AC-02`、`AC-10`、`AC-11` 已签收。S5-B 完成，`S6` 待启动。
+
+---
+
+### 交接窗口 `Session 8` — 2026-12-12（`S6`：功能与调用接口说明书交付、上位三件套 `M4-SYNC-03` 同步与 `M4-Pkg4` 正式结项）
+* **认领阶段**：`S6`（阶段 ⑥：结项结论、上位文档更新与功能/调用接口说明书）
+* **阶段结果**：`✅ S6 已完成（Codex gpt-6.2-sol high 第 3 轮异构全量复审 PASS，0×P0 / 0×P1 / 0×P2，基线 70a61f1），AC-01 ~ AC-12 全部签收，M4-Pkg4 正式结项`
+* **完成事项**：
+  1. 按 `$t3-orch` 编排流程执行只读规划与拆段，并行派发 L2 执行器完成 `S6-1`（新建《[`M4-Pkg4功能与调用接口说明书.md`](M4-Pkg4功能与调用接口说明书.md)》，逐符号对齐 `orchestrator/foundation` 全部 6 个导出符号、4 项 `ModelFactoryConfig` 配置、30 个公开构造/方法/属性签名、物理存储与路径安全、异常契约、`M4-SYNC-03` 跨包边界、并发/`aclose()` 生命周期及面向 `game_adapter`/`agent_graph`/`control_plane`/`M6-Lite`/`M5` 的调用指引）与 `S6-2`（按 `M4-SYNC-03` 精准同步上位 [`模块4内部接口说明.md`](../docs/模块4内部接口说明.md) §3.1.3/§3.1.4 与 [`模块4设计说明.md`](../docs/模块4设计说明.md) §4.4/§4.5/§5.3）；
+  2. 历经 3 轮独立线程 `Codex / gpt-6.2-sol`（`high`）异构全量复审闭环：
+     * 第 1 轮 `REJECT`（`0×P0 / 4×P1 / 4×P2`）：崩溃恢复清标补“结果持久化收敛后”、删去 `ModelFactory.aclose()` 不实重入防死锁描述、厘清 `resolve_local_path`/`get_asset_meta` 与 `list_turn_assets` 完整性校验及 `OrchestratorConfigError` 分支、厘清单文件原子替换与去重范围，及 4 项 P2 细节；全部 100% 修复；
+     * 第 2 轮 `REJECT`（`0×P0 / 3×P1 / 3×P2`）：细化 `list_turn_assets` 相对路径预过滤与异常表、修正 `persist_tier3_run` 步骤引用错位并补 §1.1 单文件边界、统一 `aclose()` 对在途 `generate_step`（`FACTORY_CLOSED` 作用域取消）与 `evaluate_kev`（可传播 `CancelledError`）停机终态区分，及 3 项 P2（Kev 请求字段、`model_copy()` 独立副本、源码导航改为仓库相对路径）；全部 100% 修复；
+     * 第 3 轮全量复审 **`VERDICT: PASS`**（`0×P0 / 0×P1 / 0×P2`，基线 `70a61f1`，并独立复跑 30 项定向单测全绿）；
+  3. 由主调度亲自收口三份台账文档：回写上位 [`模块4设计进度.md`](../docs/模块4设计进度.md)（`M4-Pkg4 ✅`、§4.3 登记 `M4-SYNC-03`、§5.2 追加结项日志）、在 [`M4-Pkg4验收要求.md`](M4-Pkg4验收要求.md) §四签收 `AC-12`（零改动 §二 冻结条款正文）、更新本文档总览看板/追踪表/Checklist 并追加本结项交接卡片。
+* **本会话新增/修改文件清单**：
+  * `[NEW]` `Civ5AgentBridge/docs/M4/foundation/M4-Pkg4功能与调用接口说明书.md`
+  * `[MOD]` `Civ5AgentBridge/docs/M4/docs/模块4内部接口说明.md`
+  * `[MOD]` `Civ5AgentBridge/docs/M4/docs/模块4设计说明.md`
+  * `[MOD]` `Civ5AgentBridge/docs/M4/docs/模块4设计进度.md`
+  * `[MOD]` `Civ5AgentBridge/docs/M4/foundation/M4-Pkg4验收要求.md`
+  * `[MOD]` `Civ5AgentBridge/docs/M4/foundation/M4-Pkg4任务进度.md`
+* **实测与评审记录**：
+  * 异构复审：Codex `gpt-6.2-sol`（`high`）R1 `REJECT` → R2 `REJECT` → R3 **`VERDICT: PASS`**（`0×P0 / 0×P1 / 0×P2`，基线 `70a61f1`，并复跑 `ModelFactory` 19 项 + `MediaAssetStore` 6 项 + `TrajectoryLogger` 5 项共 30 项定向单测全部通过）；
+  * 源码与白名单核验：本阶段零源码/零测试修改，全部 6 份文档改动严格位于 `M4-Pkg4验收要求.md` §一交付白名单内，封版目录、`ports.py`、`pyproject.toml` 相对 `c820b24` 100% 零改动，`data/m4_foundation/` 无残留。
+* **结项结论与后续衔接建议**：
+  * **`M4-Pkg4`（`orchestrator/foundation`）`AC-01` ~ `AC-12` 全部签收 `✅ 通过`，正式结项。**
+  * 后续会话可依据上位 [`模块4设计进度.md`](../docs/模块4设计进度.md) 及《[`M4-Pkg4功能与调用接口说明书.md`](M4-Pkg4功能与调用接口说明书.md)》按需启动 `M4-Pkg1`（`game_adapter`）、`M4-Pkg3`（`agent_graph`）或 `M4-Pkg2`（`control_plane`）。
