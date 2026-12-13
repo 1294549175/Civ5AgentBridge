@@ -18,12 +18,12 @@
 | **所属上级任务** | `M4-Pkg1`（游戏适配器子包 `orchestrator/game_adapter` · [`M4-Pkg1任务进度.md`](M4-Pkg1任务进度.md)） |
 | **本阶段目标范围** | `M4-Pkg1-S2`（Layer 1：感知与纯内存视觉层）含前置受控契约变更 `S2-E0`、短码与摘要、六边形几何与同源双层图例、全 8 图层纯内存渲染、MCP 分页感知与落盘编排、运行器门禁升级、离线单测、真实 `civ5-mcp` MOCK 集成测试、全模式验收与上位文档更新 |
 | **基线提交锚点** | 上位冻结基线 `8ec5f08`，S1 起始 `bebfae0`，本阶段 `S2-Plan` 起始 `c35c908`，`S2-Plan` 冻结提交 `a39a3fd`，**`S2-E0` 再冻结锚点 `beee221`**（完整 SHA：`beee221774cdb4ee64fe922a2c7eb39eca65ab66`） |
-| **本次规划与执行配置** | `S2-E0` 规划器 `Codex / gpt-6.3-astra (medium)`，执行器 `Codex / gpt-6.3-astra (medium)`（`E0-A`/`E0-B`）与 `Codex / gpt-6.3-astra (high)`（`E0-C`），分段评审 `Codex / gpt-6.2-sol (medium)`，跨 Provider 终审 `AGY / Gemini 4 Neon (medium)` |
-| **前置依赖就绪度** | ✅ 已就绪（`M4-C0 ✅`、`M4-Pkg4 ✅`、`M4-Pkg1-S1 ✅`、`S2-E0 ✅` 锚点 `beee221`，`Pillow>=11.0` 已安装，M2 离线快照 `default_turn45_ambush.json` 与 6 份 `turn2_live_smoke_*.json` 可用，当前无指向 `game_adapter` 的 `OPEN` 工单） |
+| **本次规划与执行配置** | `S2-E1` 规划器 `Codex / gpt-6.3-astra (medium)`，执行器 `E1-A` L3 `Codex / gpt-6.3-astra (high)`（R2/R3 精准修复 L2 `medium`）、`E1-B` L2 `Codex / gpt-6.3-astra (medium)`，分段评审 `Codex / gpt-6.2-sol (medium)`，跨 Provider 终审 `AGY / Gemini 4 Neon (medium)` |
+| **前置依赖就绪度** | ✅ 已就绪（`M4-C0 ✅`、`M4-Pkg4 ✅`、`M4-Pkg1-S1 ✅`、`S2-E0 ✅` 锚点 `beee221`、`S2-E1 ✅`，`Pillow>=11.0` 已安装，M2 离线快照 `default_turn45_ambush.json` 与 6 份 `turn2_live_smoke_*.json` 可用，当前无指向 `game_adapter` 的 `OPEN` 工单） |
 | **S2 验收基线状态** | [`M4-Pkg1-S2验收要求.md`](M4-Pkg1-S2验收要求.md)（**`v1.0` 正式冻结锁定**，2026-12-13 经 `AGY / Gemini 4 Neon (medium)` R2 独立异构复审 `VERDICT: PASS` 且经用户书面确认正式冻结，共 `S2-AC-01` 至 `S2-AC-09`；上位 [`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md) 已于 `S2-E0` 受控升版 `v1.1` 并于 `beee221` 立即再冻结） |
-| **总体完成进度** | `S2-Plan ✅`、`S2-E0 ✅`（锚点 `beee221`，6 份特批受控文件已再冻结）；`S2-E1` 至 `S2-V1` 全部 `⏳ 待启动` |
-| **当前所处阶段** | `⏳ 待启动 S2-E1（粘性注册表、五类语义串编解码与紧凑摘要）` |
-| **下一推荐接力动作** | 开启新会话认领 **`S2-E1`（粘性注册表、语义串与摘要）**，按 §4.1–§4.2 精确白名单落地 `A/short_codes.py` 与 `A/digest.py`，严禁触碰 `beee221` 已再冻结的 6 份受控文件及 `A/__init__.py` / `tests/run_m4pkg1_tests.py`，完成内存冒烟、干净无 PIL/MCP 导入自检与跨模型异构只读评审 `PASS` 后交接 `S2-E2a`。 |
+| **总体完成进度** | `S2-Plan ✅`、`S2-E0 ✅`（锚点 `beee221`，6 份特批受控文件已再冻结）、`S2-E1 ✅`（`short_codes.py`、`digest.py` 跨 Provider 终审 `PASS`）；`S2-E2a` 至 `S2-V1` 全部 `⏳ 待启动` |
+| **当前所处阶段** | `⏳ 待启动 S2-E2a（odd-r 六边形几何与同源双层图例）` |
+| **下一推荐接力动作** | 开启新会话认领 **`S2-E2a`（几何与同源图例）**，按 §4.3–§4.4 精确白名单落地 `A/hex_geometry.py` 与 `A/map_legend.py`，严禁触碰 `S2-E1` 已签结的 `short_codes.py`/`digest.py`、`A/__init__.py`、`tests/run_m4pkg1_tests.py` 及 `beee221` 已再冻结的 6 份受控文件，完成内存几何/接缝/图例自检、隔离无 `PIL` 导入探针与独立跨模型异构只读评审 `PASS` 后交接 `S2-E2b`。 |
 
 ---
 
@@ -75,7 +75,7 @@ flowchart LR
 | :---: | :--- | :--- | :--- | :--- | :---: | :--- | :---: |
 | **`S2-Plan`** ← S1 | 详细设计、八段拆解与验收基线冻结 | `P`、`D/M4-Pkg1-S2验收要求.md` | 全部源码、测试和上位文档 | 两稿独立异构评审 `PASS`，用户书面批准方案及两项变更，S2 验收冻结 `v1.0` | 中高 | 评审发现与封版条款冲突或未获授权 | ✅ 已完成 |
 | **`S2-E0`** ← Plan | 前置契约变更与再冻结 | `P`、`src/civ5_agent_console/schemas/orchestrator.py`、`tests/m4/test_m4c0_orchestrator_schemas.py`、`tests/m4/foundation/test_media_asset_store.py`、`D/M4-Pkg1任务进度.md`、`D/M4-Pkg1验收要求.md`、`M/模块4设计进度.md`、`M/模块4内部接口说明.md` | `A/`、运行器、其他共享 DTO 与冻结条款 | §4.0 两套严格回归与 Pkg1 基线通过，审计特批差异，上位 `v1.1` 重冻并登记锚点 | 中高 · 重点 | 需改端口、存储实现或新增共享字段 | ✅ 已完成（锚点 `beee221`） |
-| **`S2-E1`** ← E0 | 粘性注册表、语义串与摘要 | `P`、`A/short_codes.py`、`A/digest.py` | 入口、几何、渲染、感知、测试与运行器 | 内存核对五类反解、切局、同回合重扫、升级收敛、迷雾别名、摘要截断与快照，导入无 PIL/MCP | 中高 · 高复杂度 | 身份来源冲突或整数歧义无法安全处理 | ⏳ 待启动 |
+| **`S2-E1`** ← E0 | 粘性注册表、语义串与摘要 | `P`、`A/short_codes.py`、`A/digest.py` | 入口、几何、渲染、感知、测试与运行器 | 内存核对五类反解、切局、同回合重扫、升级收敛、迷雾别名、摘要截断与快照，导入无 PIL/MCP | 中高 · 高复杂度 | 身份来源冲突或整数歧义无法安全处理 | ✅ 已完成 |
 | **`S2-E2a`** ← E1 | odd-r 几何与双层图例 | `P`、`A/hex_geometry.py`、`A/map_legend.py` | E1 模块、渲染器、入口及测试 | 奇偶行六邻接、北上、规范三边、接缝拆分、静态字节一致、动态字段隔离，独立导入无 PIL | 中 | 坐标与 M2 不一致或出现循环依赖 | ⏳ 待启动 |
 | **`S2-E2b`** ← E2a | 全 8 层离屏渲染 | `P`、`A/map_renderer.py` | 几何与图例源、感知、入口及测试 | 内存解码尺寸与 PNG 魔数，逐层开关、叠栈、恶意迷雾、无 HUD、图文一致 | 高 · 高复杂度 | 安全遮罩失效或既有图例无法表达绘制结果 | ⏳ 待启动 |
 | **`S2-E3`** ← E2b | 感知编排、渐进导出与审计 | `P`、`A/perception.py`、`A/__init__.py`、`tests/run_m4pkg1_tests.py` | 前五模块、Layer 0、测试用例与端口 | 5+2、分页故障、刷新与取消冒烟，六模块审计、优化模式探针及现有 `--strict-all` 全绿 | 很高 · 最高预警 | 接口反复调整、原子发布或审计兼容受阻 | ⏳ 待启动 |
@@ -309,8 +309,8 @@ flowchart LR
 
 ### `S2-E1`：短码与摘要
 
-- [ ] 验证五类编码、六种城邦简码、旧串与原生复合串、整数歧义、三回合粘性、双轨升级及迷雾隔离。
-- [ ] 核对摘要、存活快照与端口两同步方法，完成独立导入、内存自检及评审。
+- [x] 验证五类编码、六种城邦简码、旧串与原生复合串、整数歧义、三回合粘性、双轨升级及迷雾隔离。
+- [x] 核对摘要、存活快照与端口两同步方法，完成独立导入、内存自检及评审。
 
 ### `S2-E2a`：几何与同源图例
 
@@ -409,3 +409,40 @@ flowchart LR
   1. 先读本文档 §一、§二（`S2-D3` 五类编码规则）、§三（`S2-E1` 白名单与禁区）、§4.1–§4.2 规格及冻结版 [`M4-Pkg1-S2验收要求.md`](M4-Pkg1-S2验收要求.md)（重点 `S2-AC-02`、`S2-AC-03`、`S2-AC-05`）。
   2. 仅在白名单 `src/civ5_agent_console/orchestrator/game_adapter/short_codes.py` 与 `digest.py` 落地粘性注册表、五类语义串编解码、`parse_entity_raw_id`、双轨升级继承、迷雾隔离、紧凑摘要与存活快照（零 `PIL`、零 MCP、零磁盘 I/O、100% 中文 docstring），严禁触碰 `A/__init__.py`、几何/渲染/感知模块、运行器及 `beee221` 六份再冻结文件。
   3. 完成内存冒烟与独立干净无 `PIL`/MCP 导入自检，经独立跨模型异构只读评审 `VERDICT: PASS` 后回写本文档并交接 `S2-E2a`。
+
+---
+
+### 交接窗口 `Session 2` — 2026-12-13（`S2-E1`：粘性注册表、五类语义串编解码与紧凑摘要）
+
+* **认领阶段**　`S2-E1`，起始基线 `HEAD = f2d5c83`（`S2-E0` 再冻结锚点 `beee221`，`S2-Plan` 起始 `c35c908`，上位冻结基线 `8ec5f08`）。
+* **阶段结果**　✅ **`S2-E1` 已完成并通过跨 Provider 独立异构只读终审**（`AGY / Gemini 4 Neon (medium)` 终审 **`VERDICT: PASS`**，`0×P0 / 0×P1 / 0×P2`，6 项门禁全通），下一阶段进入 **`S2-E2a`**。
+* **调度、执行与多轮异构评审闭环记录**
+  * **只读规划器**（`Codex / gpt-6.3-astra medium`）：核对 `ports.py`、`schemas/orchestrator.py`、`game_state.py`、`world_map.py`、`diplomacy.py`、`CAB_Collector_Diplo.lua`/核心采集器与两类离线快照结构，确认未命中任何重规划条件；明确 `OrchestratorConfigError` 源自 `orchestrator.ports`、城市人口采用显式 `population_measured` 标志（杜绝默认 `0` 误判实测）、`EnemyUnitDTO`/`EnemyCityDTO` 无 `is_met` 禁输出 `owner_name`，并拆分为 `E1-A`（L3）与 `E1-B`（L2）两段顺序落地。
+  * **`E1-A`（`short_codes.py`）**：
+    * L3 执行器（`Codex / gpt-6.3-astra high`）初版落地；
+    * R1 独立评审（`Codex / gpt-6.2-sol medium`）检出 1×P0（升级旧 ID 观察绕过新键迷雾与重定向后冲突观察）、3×P1（LIVE 连升丢链首/未来回合绑定箭头提前泄露、已发布箭头语义串次回合丢失、并发读写 torn read 与回滚覆盖）、1×P2（不可哈希 `expected_kind`）及既有 `game_adapter/__init__.py` 急切导入观察 → L3 定点修复闭环（引入 `RLock` + 不可变快照写时复制原子发布、禁止已退休旧键绕过迷雾）；
+    * R2 复审（`Codex / gpt-6.2-sol medium`）确认 R1 全 5 项闭环，另检出 1×P1（绑定回合重扫旧兵种产生自箭头 `SCOUT->SCOUT`）与 1×P2（不可哈希 `str` 子类）→ L2（`Codex / gpt-6.3-astra medium`）精准修复；
+    * R3 复审（`Codex / gpt-6.2-sol medium`）确认 R2 两项通过，另检出 1×P1（连续显式升级链重扫中间已淘汰旧兵种未拦截）→ L2 引入 `retired_old_types: frozenset[str]` 根治任意长度显式升级链；
+    * R4 复审（`Codex / gpt-6.2-sol medium`）16 组连续显式升级探针 + `-O` 复核后签结 **`VERDICT: PASS`**（`0×P0 / 0×P1 / 0×P2`）。
+  * **`E1-B`（`digest.py`）**：
+    * L2 执行器（`Codex / gpt-6.3-astra medium`）初版落地；
+    * R1 独立评审（`Codex / gpt-6.2-sol medium`）检出 1×P1（四组列表同主键换序结果变化）与 2×P2（全角分隔符 `｜` 未清洗、`DigestLimits.__init__` 缺少显式中文 docstring）→ L2 补齐四组多级决胜排序键（未遇盟友真名不入排序防侧信道）、同步清洗 `|`/`｜`、显式定义 `DigestLimits.__init__` 中文 docstring 并保留 `frozen=True`；
+    * R2 复审（`Codex / gpt-6.2-sol medium`）确认全部 3 项源码修复与内存回归/导入探针/单文件 AST 审计通过（因按 §3.1 暂未登记至运行器且尚未提交，程序性提示交由终审整体签结）。
+  * **主调度联合验证与跨 Provider 终审**：主调度跑通 10 项普通/`-O` 干净导入探针、单文件与内存模拟登记 AST 审计（无环路）、端口逐符号签名对齐与两份真实离线快照联合冒烟、`beee221`/`c35c908` 再冻结与保护审计；随后由 **`AGY / Gemini 4 Neon (medium)`** 执行独立跨 Provider 只读全量终审，6 项门禁全通并签结 **`VERDICT: PASS`**（`0×P0 / 0×P1 / 0×P2`）。
+* **本会话新增/修改文件清单（严格 100% 落入 `S2-E1` 精确白名单）**
+  * `[NEW]` `Civ5AgentBridge/src/civ5_agent_console/orchestrator/game_adapter/short_codes.py`
+  * `[NEW]` `Civ5AgentBridge/src/civ5_agent_console/orchestrator/game_adapter/digest.py`
+  * `[MOD]` `Civ5AgentBridge/docs/M4/game_adapter/M4-Pkg1-S2任务进度.md`（仅阶段交接回写）
+* **实测命令与真实退出码（均在 `Civ5AgentBridge` 仓库根以 `.venv\Scripts\python.exe -B -W error` 内存执行）**
+  * 三核心包标准导入（普通与 `-O` 共 6 探针）+ 隔离父包 `game_adapter.__init__` 后的 `short_codes` / `digest` 导入（普通与 `-O` 共 4 探针）→ `exit=0`（`PROBES_OK: 10/10`，重依赖命中数 `0`）
+  * 单文件 `_collect_file_findings`（2 文件）+ 内存模拟登记 `LAYER_1_MODULES` 执行 `_audit_game_adapter_ast(check_runner_docstring=True)` → `exit=0`（`passed=12, failed=0`，100% 中文 docstring，单向依赖 `digest -> short_codes` 零环路）
+  * 联合内存冒烟（`ShortCodeResolverPort` `isinstance`/`signature`/`iscoroutinefunction`、五类编码与反解、双轨/连续显式升级、迷雾与未遇哨兵零泄露、摘要预算与四组同主键换序、存活快照与 `default_turn45_ambush.json`（3 单位）/`turn2_live_smoke_cli_20261203_131816.json`（12 单位）对账）→ `exit=0`（`ALL_JOINT_MEMORY_CHECKS_PASS`）
+  * 多锚点与再冻结审计（`beee221` 6 份再冻结文件零净差异/零后续历史、`c35c908` S1 保护文件零差异、`8ec5f08` 上位禁区零差异、`orchestrator/ports.py` 零差异、`tests/m4/fakes` 不存在、`data/` 零残留）→ `exit=0`（`MULTIANCHOR_REFREEZE_OK`）
+* **未决风险与注意事项**
+  * **运行器临时未登记（符合 §3.1 既定时序）**：`short_codes.py` 与 `digest.py` 暂未登记至 `tests/run_m4pkg1_tests.py` 的 `LAYER_1_MODULES` 与 `game_adapter/__init__.py`，因此当前不声称 `run_m4pkg1_tests.py --strict-all` 全门禁通过；统一待 `S2-E3` 一次登记全部 6 个 Layer 1 模块并恢复全门禁。
+  * **既有 `game_adapter/__init__.py` 急切导入提醒（供 `S2-E3` 关注）**：S1 既有的 `game_adapter/__init__.py:32` 直接 `from .mcp_session import ...`，导致外部直接 `import civ5_agent_console.orchestrator.game_adapter.<submod>` 时会先触发父包加载 `mcp`/`httpx2`/`anyio`；`S2-AC-01` 三核心包探针不受影响（均 0 命中），`S2-E1` 严守白名单未动 `__init__.py`，供 `S2-E3` 调整入口导出时知悉评估。
+  * `beee221` 的 6 份 `$e0Refreeze` 文件与 `S2-E1` 已签结的 `short_codes.py`/`digest.py` 在 `S2-E2a` 期间继续严格只读。
+* **交接给下一会话的接力起手指令（认领 `S2-E2a`：odd-r 几何与同源双层图例）**
+  1. 先读本文档 §一、§二（`S2-D1`、`S2-D2`）、§三（`S2-E2a` 白名单与禁区）、§4.3–§4.4 规格及冻结版 [`M4-Pkg1-S2验收要求.md`](M4-Pkg1-S2验收要求.md)（重点 `S2-AC-01`、`S2-AC-04`、`S2-AC-06`、`S2-AC-09`）。
+  2. 仅在白名单 `src/civ5_agent_console/orchestrator/game_adapter/hex_geometry.py` 与 `map_legend.py` 落地尖顶六边形 odd-r 几何/视口/规范 `E`/`SE`/`SW` 河边/跨接缝矩形拆分、单源视觉规范 `VisualSpec`、`RenderedViewMetadata`、`build_static_legend_prompt()` 与 `build_dynamic_view_description(...)`（零 `PIL`、零 MCP、零循环导入、100% 中文 docstring），严禁触碰 `S2-E1` 模块、`map_renderer.py`、`A/__init__.py`、`tests/run_m4pkg1_tests.py` 及 `beee221` 6 份再冻结文件。
+  3. 完成奇偶行六邻接/北上/接缝拆分/静态字节稳定/动态字段隔离内存冒烟、三核心包与隔离父包无 `PIL` 导入探针、单文件与内存模拟登记 AST 审计，经独立跨模型异构只读评审 `VERDICT: PASS` 后回写本文档并交接 `S2-E2b`。
