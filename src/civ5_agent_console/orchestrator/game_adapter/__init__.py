@@ -6,21 +6,19 @@
     - `config`：`stdio` 与 `streamable-http` 双传输的不可变配置、运行期强校验与敏感明文提取；
     - `protocol`：`CallToolResult` 强类型解包、四类受控业务态分层、可自愈拒绝纠偏提示与
       不可自愈故障构造（全链路强制脱敏）；
-    - `mcp_session`（后续 `S1-E2` 阶段补齐）：单协程 Owner Task 双传输会话托管与串行请求队列。
+    - `mcp_session`：单协程 Owner Task 双传输会话托管、串行请求队列、`FAULTED` 雪崩排空、
+      显式 `reconnect()` 与跨 Task 幂等 `aclose()`。
 
-    当前处于 `S1-E1` 阶段，仅导出 `config` 与 `protocol` 共 9 个公开符号；`mcp_session.py`
-    落地后，`__init__.py` 将在此处补齐 `McpSessionManager` 与 `McpSessionStateEnum` 两项导出，
-    形成 `S1-D1` 决策锁定的 11 项 S1 公开符号全集。
+    当前已完整落地 `S1-D1` 决策锁定的 11 项 Layer 0 公开符号全集。
 
 依赖边界与关联红线（M4-R01 / M4-R02 / M4-R08 / S1-AC-01 / S1-AC-08）：
-    - 仅允许重导出本包内公开符号，严禁直接、相对或动态导入 `mcp`、`mcp_server.*`、
-      `PIL`、`httpx2`、`langgraph`、`textual`、`cli_console.*` 或兄弟编排子包；
+    - 仅允许重导出本包内公开符号，严禁直接、相对或动态导入 `mcp_server.*`、
+      `PIL`、`langgraph`、`textual`、`cli_console.*` 或兄弟编排子包；
     - Layer 0 必须对 Layer 1（`agent_graph`）与 Layer 2（`control_plane`）保持零反向依赖，
       仅由上层单向引用本层；
     - 严禁调用 `print()` 或直接访问 `sys.stdout`；
-    - 模块级导入零急切加载：仅引入纯标准库、`pydantic`、`civ5_agent_console.schemas.*` 与
-      `orchestrator.ports` 依赖链，保证独立干净子进程导入后 `mcp` / `PIL` / `httpx2` /
-      `langgraph` / `llm_gateway` 命中数为 0。
+    - `civ5_agent_console`、`orchestrator` 与 `orchestrator.ports` 保持零急切加载本包，
+      独立干净子进程导入本包后禁导包与 `PIL` 命中数为 0。
 """
 
 from __future__ import annotations
@@ -30,6 +28,10 @@ from .config import (
     McpTransportModeLiteral,
     StdioTransportConfig,
     StreamableHttpTransportConfig,
+)
+from .mcp_session import (
+    McpSessionManager,
+    McpSessionStateEnum,
 )
 from .protocol import (
     McpOutcomeKind,
@@ -51,4 +53,7 @@ __all__: list[str] = [
     "build_adapter_fault_error",
     "build_remediation_hint",
     "unpack_mcp_tool_result",
+    # `mcp_session.py` 公开会话管理符号（2）
+    "McpSessionManager",
+    "McpSessionStateEnum",
 ]

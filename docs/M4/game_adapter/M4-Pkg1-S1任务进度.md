@@ -21,10 +21,10 @@
 | **本次规划器配置** | **已按用户要求升级为 `AGY / Gemini 4 Carbon (medium)`**（`antigravity / gemini-4-carbon`，`thought_level=medium`，只读规划完成） |
 | **前置依赖与环境核实** | ✅ **已就绪**（`M4-Pkg1 Plan ✅`、`M4-C0 ✅`、`M4-Pkg4 ✅`；`.venv` 实测 `mcp == 2.3.0`、`anyio == 4.16.0`、`httpx2` 已安装；`CallToolResult` 蛇形字段 `is_error`/`content`/`structured_content`、`stdio_client` 与 `streamable_http_client` 均返回 2-tuple `(read_stream, write_stream)`） |
 | **S1 验收基线状态** | [`M4-Pkg1-S1验收要求.md`](M4-Pkg1-S1验收要求.md)（**`v1.0` 正式冻结锁定**，2026-12-12 经 Codex `gpt-6.2-sol medium` R2 全量复审 `VERDICT: PASS` 且经用户书面确认正式冻结，共 `S1-AC-01` ~ `S1-AC-08` 项） |
-| **总体完成进度** | `S1-Plan ✅`、`S1-E1 ✅`（`config.py`、`protocol.py`、`__init__.py` 9 项初始导出落地，经 Codex `gpt-6.2-sol medium` R1 2×P1 全修 → R2 全量复审 `VERDICT: PASS`）；`S1-E2` ~ `S1-V1` 待启动 |
-| **当前所处阶段** | `⏳ 待启动 S1-E2（执行阶段 2：mcp_session.py 双传输 Owner Task + S1 11 项全量导出）` |
-| **下一推荐接力动作** | 启动 **`S1-E2`**（按 §三 白名单派发 `L2` 执行器落地 `mcp_session.py` 并补齐 `__init__.py` S1 全量 11 项导出，执行内存流并发/故障/重连/跨 Task 关闭冒烟自检后新开独立异构评审线程签结 `PASS`）。 |
-| **最近一次实测摘要** | 2026-12-12 `Session 1`（`S1-E1`）：由 L1 执行器（`CodebuddyCli / deepseek-v4.1-flash`）落地 `config.py`、`protocol.py`、`__init__.py`；经 Codex `gpt-6.2-sol medium` R1（`REJECT`，0×P0 / 2×P1 / 0×P2：① `StdioTransportConfig.args` 凭据 `repr()` 泄露与提取补齐；② 受控拒绝出口 `raw_payload` 递归脱敏）→ L1 定向修补 + 主调复跑 92 项自检与 `-W error` 导入全绿（退出码 `0`）→ Codex R2 全量复审 **`VERDICT: PASS`**（`0×P0 / 0×P1 / 0×P2`，基线 `2e5a143`）。 |
+| **总体完成进度** | `S1-Plan ✅`、`S1-E1 ✅`、`S1-E2 ✅`（`mcp_session.py` 单协程 Owner Task 双传输会话与 `__init__.py` S1 11 项全量导出落地，经 Codex `gpt-6.2-sol medium` R1 3×P1 + R2 4×P1 全修 → R3 全量复审 `VERDICT: PASS`）；`S1-E3` ~ `S1-V1` 待启动 |
+| **当前所处阶段** | `⏳ 待启动 S1-E3（执行阶段 3：tests/run_m4pkg1_tests.py 两阶段静态审计底座）` |
+| **下一推荐接力动作** | 启动 **`S1-E3`**（按 §三 白名单派发 `L1` 执行器落地 `tests/run_m4pkg1_tests.py` 与 `tests/m4/game_adapter/__init__.py`，执行阶段 1 AST 红线/层间单向依赖/100% 中文 docstring 与干净子进程零急切加载校验后新开独立异构评审线程签结 `PASS`）。 |
+| **最近一次实测摘要** | 2026-12-13 `Session 2`（`S1-E2`）：由 L2 执行器（`AGY / gemini-4-neon medium`）落地 `mcp_session.py` 并补齐 `__init__.py` S1 全量 11 项导出；经 Codex `gpt-6.2-sol medium` R1（`REJECT`，0×P0 / 3×P1 / 0×P2：① 响应解包故障移入 Owner Task 触发 `FAULTED` 雪崩；② 空闲期传输 EOF 监听自动置 `FAULTED`；③ 关闭超时与调用方取消保留存活 `_owner_task`）→ R2（`REJECT`，0×P0 / 4×P1 / 0×P2：① 建连超时后迟到握手禁止覆写 `READY`；② 出队后发送前二次状态校验拦截 `aclose()` 竞态请求；③ 真实 `streamable_http_client` 空闲 GET SSE 断连耗尽触发 `FAULTED` 且不误伤 `405`；④ HTTP 退栈 DELETE 异常 `WARNING` 日志与传输异常凭据脱敏）→ L2 逐轮定向修补与内存流 + `httpx2.MockTransport` 全量回归（退出码 `0`）→ Codex R3 全量复审 **`VERDICT: PASS`**（`0×P0 / 0×P1 / 0×P2`，基线 `64dd1bb`）。 |
 
 ---
 
@@ -60,7 +60,7 @@ flowchart LR
 | :---: | :--- | :--- | :--- | :--- | :---: | :--- | :---: |
 | **`S1-Plan`** | **Layer 0 详细设计与六阶段任务分解** | `docs/M4/game_adapter/M4-Pkg1-S1任务进度.md`<br>`docs/M4/game_adapter/M4-Pkg1-S1验收要求.md` | 全部源码与测试文件 | 4 项决策 `S1-D1`~`S1-D4` 锁定；升级规划器 `Carbon (medium)` 产出完整详细设计（零实现代码）；用户审批通过并确认冻结 `M4-Pkg1-S1验收要求.md` 为 `v1.0` | 主调 + 规划器 `Carbon` | — | `✅ 已完成` |
 | **`S1-E1`** | **执行阶段 1：配置校验与 M2 协议解包翻译层** | `src/civ5_agent_console/orchestrator/game_adapter/__init__.py`<br>`src/civ5_agent_console/orchestrator/game_adapter/config.py`<br>`src/civ5_agent_console/orchestrator/game_adapter/protocol.py` | 全局硬禁区 + `tests/` + `docs/` + `mcp_session.py` | 干净子进程导入校验零急切加载 `mcp`/`PIL`；配置反例抛 `OrchestratorConfigError`；`protocol` 解包受控态/标量/脱敏冒烟退出码 `0`；异构评审 `PASS` | **`L1`** | 发现封版 `schemas/*.py` 字段与解包指纹存在冲突，或需修改 `ports.py` | `✅ 已完成` |
-| **`S1-E2`** | **执行阶段 2：单协程 Owner Task 双传输会话层** | `src/civ5_agent_console/orchestrator/game_adapter/mcp_session.py`<br>`src/civ5_agent_console/orchestrator/game_adapter/__init__.py` | 全局硬禁区 + `tests/` + `docs/`（非衔接修补不改 `config.py`/`protocol.py`） | 内存流异步冒烟验证显式/惰性拉起、多协程并发串行、故障置 `FAULTED` 雪崩排空、`reconnect()` 恢复与跨 Task `aclose()` 零异常，退出码 `0`；异构评审 `PASS` | **`L2`** | Windows 下 `mcp 2.3.0` / `anyio 4.16.0` 上下文栈出现无法经单 Task `AsyncExitStack` 消除的跨 Task 取消异常 | `⏳ 待启动` |
+| **`S1-E2`** | **执行阶段 2：单协程 Owner Task 双传输会话层** | `src/civ5_agent_console/orchestrator/game_adapter/mcp_session.py`<br>`src/civ5_agent_console/orchestrator/game_adapter/__init__.py` | 全局硬禁区 + `tests/` + `docs/`（非衔接修补不改 `config.py`/`protocol.py`） | 内存流异步冒烟验证显式/惰性拉起、多协程并发串行、故障置 `FAULTED` 雪崩排空、`reconnect()` 恢复与跨 Task `aclose()` 零异常，退出码 `0`；异构评审 `PASS` | **`L2`** | Windows 下 `mcp 2.3.0` / `anyio 4.16.0` 上下文栈出现无法经单 Task `AsyncExitStack` 消除的跨 Task 取消异常 | `✅ 已完成` |
 | **`S1-E3`** | **执行阶段 3：两阶段一键验收运行器底座** | `tests/run_m4pkg1_tests.py`<br>`tests/m4/game_adapter/__init__.py` | 全局硬禁区 + `src/` + `docs/` | 独立调用阶段 1 AST 审计与干净子进程零急切加载探针，核验已落地 4 个源码文件 `0` 违规、`100%` 中文 docstring 通过；异构评审 `PASS` | **`L1`** | 阶段 1 静态审计暴露 Layer 0 源码存在结构性违规依赖需重切模块 | `⏳ 待启动` |
 | **`S1-T1`** | **测试阶段 1：Layer 0 离线纯单元测试** | `tests/m4/game_adapter/test_layer0_config_protocol.py`<br>`tests/m4/game_adapter/test_layer0_session_unit.py`<br>*（发现源码/脚本缺陷时允许最小化定向修补白名单内 `game_adapter/*.py` 与 `run_m4pkg1_tests.py`）* | 全局硬禁区 + `docs/` | `python Civ5AgentBridge/tests/run_m4pkg1_tests.py --strict-all` 阶段 1 + 阶段 2 `0` 失败、`0` 警告、退出码 `0`；负向 `--filter "__nonexistent__"` 返回非 `0`；异构评审 `PASS` | **`L1`** | 单测暴露 `S1-D1`~`S1-D3` 锁定契约存在逻辑冲突需改公开接口签名 | `⏳ 待启动` |
 | **`S1-T2`** | **测试阶段 2：真实 `civ5-mcp` `MOCK` 双传输集成测试** | `tests/m4/game_adapter/test_layer0_integration.py`<br>*（发现集成边界缺陷时允许最小化定向修补 `mcp_session.py`/`protocol.py`）* | 全局硬禁区 + `docs/` + `data/snapshots/`（临时快照强制放 `tmp_path`） | 真实 `civ5-mcp` `MOCK` 下 `stdio` 与本地 `127.0.0.1` `streamable-http` 全绿（含 `>=10` 并发、强杀子进程置 `FAULTED`、显式 `reconnect()`、跨 Task `aclose()` 与 Windows 零孤儿进程）；`run_m4pkg1_tests.py --strict-all` 退出码 `0`；`data/` 零残留；异构评审 `PASS` | **`L2`** | Windows 下真实 `civ5-mcp` 子进程连续 2 次 `aclose()` 后出现残留孤儿进程或管道死锁 | `⏳ 待启动` |
@@ -208,9 +208,9 @@ flowchart LR
 - [x] 通过独立跨模型异构只读评审 `PASS`
 
 ### `S1-E2`：单协程 Owner Task 双传输会话层（`L2`）
-- [ ] 落地 `mcp_session.py`（`stdio` + `streamable-http` 同构 Owner Task、队列串行化、`FAULTED` 雪崩排空、显式 `reconnect()`、跨 Task 幂等 `aclose()`）并补齐 `__init__.py` S1 全量 11 项导出
-- [ ] 通过内存流并发/故障/重连/跨 Task 关闭异步冒烟自检
-- [ ] 通过独立跨模型异构只读评审 `PASS`
+- [x] 落地 `mcp_session.py`（`stdio` + `streamable-http` 同构 Owner Task、队列串行化、`FAULTED` 雪崩排空、显式 `reconnect()`、跨 Task 幂等 `aclose()`）并补齐 `__init__.py` S1 全量 11 项导出
+- [x] 通过内存流并发/故障/重连/跨 Task 关闭异步冒烟自检
+- [x] 通过独立跨模型异构只读评审 `PASS`
 
 ### `S1-E3`：两阶段一键验收运行器底座（`L1`）
 - [ ] 落地 `tests/run_m4pkg1_tests.py` 与 `tests/m4/game_adapter/__init__.py`
@@ -282,3 +282,24 @@ flowchart LR
 * **交接给下一会话的接力起手指令（认领 `S1-E2`）**：
   1. 先读本文档 §一～§四（重点 §三 `S1-E2` 白名单与 §四 4.3 `mcp_session.py` / 4.4 `__init__.py` 11 项全量导出）与冻结版 [`M4-Pkg1-S1验收要求.md`](M4-Pkg1-S1验收要求.md)（`S1-AC-03`、`S1-AC-04`、`S1-AC-05`）；
   2. 按 §三 `S1-E2` 白名单派发 `L2` 执行器落地 `mcp_session.py` 并补齐 `__init__.py` 导出（加入 `McpSessionManager` 与 `McpSessionStateEnum` 达 11 项），执行内存流并发/故障置 `FAULTED` 雪崩排空/`reconnect()` 恢复/跨 Task 幂等 `aclose()` 冒烟自检后，新开独立 `Codex / gpt-6.2-sol medium` 线程进行只读异构验收，获 `PASS` 后推进 `S1-E3`。
+
+---
+
+### 交接窗口 `Session 2` — 2026-12-12 ~ 2026-12-13（`S1-E2`：单协程 Owner Task 双传输会话层与 S1 11 项全量导出）
+* **认领阶段**：`S1-E2`（执行阶段 2：`mcp_session.py` 单协程 Owner Task 双传输会话层 + `__init__.py` S1 全部 11 项公开导出）
+* **阶段结果**：`✅ S1-E2 已完成（Codex gpt-6.2-sol medium R3 独立只读全量复审 VERDICT: PASS，0×P0 / 0×P1 / 0×P2，基线 64dd1bb），下一阶段进入 S1-E3`
+* **执行与异构评审记录**：
+  * **执行器（`L2`：`AGY / gemini-4-neon medium`）**：核实 `.venv` 真实依赖签名（`mcp == 2.3.0`、`anyio == 4.16.0`、`httpx2 == 2.16.2`）后，落地 `mcp_session.py`（`McpSessionStateEnum` 6 态枚举与 `McpSessionManager`，单协程 `_owner_loop` + `AsyncExitStack` 托管 `stdio`/`streamable-http` 双传输及 `_transport_factory` 注入、队列串行化与 `MCP_REQUEST_QUEUE_FULL` 限流、显式 `start()` 与惰性 `call_tool()`、故障雪崩排空与 `FAULTED` 严禁静默重启、显式 `reconnect()` 恢复、跨 Task 并发幂等 `aclose()`）并补齐 `__init__.py` S1 全部 11 项 `__all__` 导出；
+  * **R1 异构只读评审（`Codex / gpt-6.2-sol medium`）**：`VERDICT: REJECT`（`0×P0 / 3×P1 / 0×P2`）：① `unpack_mcp_tool_result()` 在调用方协程执行，解包/Schema 校验故障未触发会话 `FAULTED` 与队列雪崩；② Owner Task 空闲期仅等 `queue.get()`，底层传输 EOF 无法立即触发 `FAULTED`；③ `_stop_owner_locked()` 在关闭超时后清空仍存活的 `_owner_task`，可能提前置 `CLOSED` 或允许旧代未回收即重建；
+  * **R1 定向修补**：将 `unpack_mcp_tool_result()` 纳入 Owner Task 串行循环统一故障转移与雪崩排空；新增 `_EofMonitoringReadStream` 透传代理并在空闲期并发等待 `queue.get()` 与 `transport_eof_event`；改造 `_stop_owner_locked()` 严格在 `owner_task.done()` 为真时才清空引用，超时或调用方取消保留存活 `_owner_task`、挂载幂等 `done_callback` 并分别抛出 `MCP_CLOSE_TIMEOUT` / `MCP_RECONNECT_CLEANUP_TIMEOUT`；
+  * **R2 异构只读全量复审（`Codex / gpt-6.2-sol medium`）**：确认 R1 P1-1/P1-3 闭环、P1-2 内存流闭环，新发现 4 项深层边界问题（`VERDICT: REJECT`，`0×P0 / 4×P1 / 0×P2`）：① 建连超时后迟到握手覆写 `READY` 致后续调用挂起；② `queue.get()` 已出队但未发送的请求在 `aclose()` 竞态窗口漏发；③ 真实 `streamable_http_client` 后台 GET SSE 持续断连重试耗尽未关闭内部读流致未进 `FAULTED`；④ HTTP 退栈 `DELETE` 终止请求异常经 `mcp.client.streamable_http` 写 `WARNING` 日志泄露明文凭据；
+  * **R2 定向修补**：握手发布 `READY` 前严格校验代次、`STARTING`、`ready_future` 与 `shutdown_event`，并在 `_transition_to_faulted` 保护既有根因；出队后发送前增加二次状态/代次/关闭信号校验与 `FIRST_COMPLETED` 回收；新增 `_MonitoringHttpTransport` / `_MonitoringAsyncByteStream` 监控 GET SSE 连续断连达 `MAX_RECONNECTION_ATTEMPTS` 自动触发 `FAULTED` 且不误伤 `405`；新增 `_SecretRedactingLogFilter`（经 LIFO `exit_stack` 托管并自动卸载）+ 传输异常源头脱敏实现日志零明文泄露；
+  * **R3 异构只读全量复审（`Codex / gpt-6.2-sol medium`）**：**`VERDICT: PASS`**（`0×P0 / 0×P1 / 0×P2`，基线 `64dd1bb`，确认 R2 4 项 P1 全部闭环、R1 历史项零回退、白名单与 AST/docstring/零急切加载全部通过）；
+* **本会话新增/修改文件清单**：
+  * `[NEW]` `Civ5AgentBridge/src/civ5_agent_console/orchestrator/game_adapter/mcp_session.py`
+  * `[MOD]` `Civ5AgentBridge/src/civ5_agent_console/orchestrator/game_adapter/__init__.py`
+  * `[MOD]` `Civ5AgentBridge/docs/M4/game_adapter/M4-Pkg1-S1任务进度.md`（主调度更新进度看板、追踪表、Checklist 与本交接日志）
+* **交接给下一会话的接力起手指令（认领 `S1-E3`）**：
+  1. 先读本文档 §一～§四（重点 §三 `S1-E3` 白名单与 §四 4.5 `tests/run_m4pkg1_tests.py` 两阶段静态审计与 pytest 验收入口底座）与冻结版 [`M4-Pkg1-S1验收要求.md`](M4-Pkg1-S1验收要求.md)（`S1-AC-01`、`S1-AC-08`）；
+  2. 按 §三 `S1-E3` 白名单派发 `L1` 执行器落地 `tests/run_m4pkg1_tests.py` 与 `tests/m4/game_adapter/__init__.py`，独立运行阶段 1 AST 红线/层间单向依赖/100% 中文 docstring 审计与干净子进程零急切加载探针（核验已落地 4 个源码文件 `0` 违规），新开独立 `Codex / gpt-6.2-sol medium` 线程进行只读异构验收，获 `PASS` 后推进 `S1-T1`。
+  3. **给 `S1-T1` 的提示**：`mcp 2.3.0` 的 `ClientSession.call_tool` 在收到 `structuredContent` 时会自动发起 `tools/list` 核对 `outputSchema`，离线内存流 Mock JSON-RPC 服务端需响应 `tools/list` 请求。
