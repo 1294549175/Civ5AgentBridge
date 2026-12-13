@@ -24,10 +24,10 @@
 | **Plan 起始基线提交** | `Civ5AgentBridge` 仓库 `HEAD = 8ec5f08`（`S4-B` 白名单与封版零侵入审计以本提交为基准） |
 | **前置依赖就绪度** | ✅ **已就绪**（硬前置 `M4-C0` 已全量签收，`M4-Pkg4` `foundation` 已结项签收，已封版 M2 `civ5-mcp` 与 `Pillow>=11.0` 已就绪；上位 `模块4设计进度.md` §4.2 当前无指向 `game_adapter` 的 `OPEN` 工单） |
 | **验收基线状态** | [`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md)（**`v1.0` 正式冻结锁定**，2026-12-12 经 Codex `gpt-6.2-sol medium` R2 全量复审 `PASS` 且经用户确认正式冻结，共 `AC-01` ~ `AC-12` 项） |
-| **总体完成进度** | `Plan` 已完成（6 项顶层决策 `P1-D1`~`P1-D6` 已拍板，`M4-Pkg1验收要求.md` 已冻结为 `v1.0`）；`S1` ~ `S5` 待启动 |
-| **当前所处阶段** | `⏳ 待启动 S1（阶段 ①：协议与翻译底座层 Layer 0）` |
-| **下一推荐接力动作** | 开启新会话认领 **`S1`（阶段 ①：协议与翻译底座层 Layer 0）**，先出具 Layer 0 内部详细设计计划交用户审批确认后再实施编码与 `run_m4pkg1_tests.py` 底座搭建。 |
-| **最近一次实测摘要** | 2026-12-12 `Session 0`（Plan）：纯文档规划会话，零源码改动；通过 `/grill-me` 锁定 `P1-D1` ~ `P1-D6`，交付 `M4-Pkg1任务进度.md` 与冻结版 `M4-Pkg1验收要求.md`（`v1.0`），经 Codex `gpt-6.2-sol medium` R1（2×P1/1×P2 全修复）→ R2 全量复审 `VERDICT: PASS`（基线 `8ec5f08`）。 |
+| **总体完成进度** | `Plan ✅`、`S1 ✅`（Layer 0 协议与翻译底座层、`tests/run_m4pkg1_tests.py` 两阶段验收入口、375 例 Layer 0 测试与 6 套上游回归零回归全部签收通过）；`S2` ~ `S5` 待启动 |
+| **当前所处阶段** | `⏳ 待启动 S2（阶段 ②：感知与纯内存视觉层 Layer 1）` |
+| **下一推荐接力动作** | 开启新会话认领 **`S2`（阶段 ②：感知与纯内存视觉层 Layer 1）**，先出具 Layer 1 内部详细设计计划（零具体实现代码）交用户审批确认后再实施编码与单测。 |
+| **最近一次实测摘要** | 2026-12-13 `Session 1`（`S1` 结项 / `S1-V1`）：`M4-Pkg1-S1` 全部 6 子阶段（`S1-Plan` ~ `S1-V1`）签收通过；`run_m4pkg1_tests.py` 默认/`--strict-all`/`-k "test_layer0"` 均 `375 passed`（`AST: 12/0`、`STAGE1: 4/0`、`-W error` 零告警）、负向 `--filter` 归一化返 `1`、`--with-regression` 联动全部 6 套上游回归全 `exit=0`（合计 `1044 passed`）；双锚点（`8ec5f08` 保护路径与 `bebfae0` 冻结 `M4-Pkg1验收要求.md`）零差异、无 `tests/m4/fakes/`、无 `civ5-mcp` 孤儿进程、`data/` 零残留；`Codex / gpt-6.3-astra (high)` 源码 R3 与测试 R4 全量独立只读复审均 `VERDICT: PASS`（`0×P0 / 0×P1 / 0×P2`），[`M4-Pkg1-S1验收要求.md`](M4-Pkg1-S1验收要求.md) `S1-AC-01` ~ `S1-AC-08` 全量签收 `✅`。 |
 
 ---
 
@@ -61,7 +61,7 @@ flowchart LR
 | 阶段编号 | 阶段名称 | 进入前置条件 | 阶段交付边界（目录/产物） | 阶段退出门禁 | 当前状态 | 实测与评审摘要 | 完成日期 |
 | :---: | :--- | :--- | :--- | :--- | :---: | :--- | :---: |
 | **`Plan`** | **M4-Pkg1 五阶段顶层分解与验收基线冻结** | `M4-C0 ✅` | `docs/M4/game_adapter/M4-Pkg1任务进度.md`<br>`docs/M4/game_adapter/M4-Pkg1验收要求.md` | 6 项决策 `P1-D1`~`P1-D6` 锁定；三层宏观边界清晰且不越界限制层内详细设计；跨模型只读评审 `PASS` 且经用户确认正式冻结 `M4-Pkg1验收要求.md` 为 `v1.0`；源码零改动 | `✅ 已完成` | Codex `gpt-6.2-sol medium` R1 `REJECT`（2×P1/1×P2 全修）→ R2 全量复审 `VERDICT: PASS`（基线 `8ec5f08`），用户已确认正式冻结 `v1.0` | 2026-12-12 |
-| **`S1`** | **阶段 ①：协议与翻译底座层（`Layer 0`）** | `Plan ✅`（验收要求冻结 `v1.0`） | `src/civ5_agent_console/orchestrator/game_adapter/`（`__init__.py` 渐进导出 + Layer 0 模块）<br>`tests/m4/game_adapter/`（Layer 0 单测）<br>`tests/run_m4pkg1_tests.py`（两阶段验收入口底座）<br>`docs/M4/game_adapter/`（S1 层内详细设计记录） | S1 内部详细设计获用户审批；`AC-01`（静态 AST 基线）、`AC-03`、`AC-04` 全绿；`run_m4pkg1_tests.py` 退出码 `0`；跨模型阶段评审 `PASS` | `⏳ 待启动` | — | — |
+| **`S1`** | **阶段 ①：协议与翻译底座层（`Layer 0`）** | `Plan ✅`（验收要求冻结 `v1.0`） | `src/civ5_agent_console/orchestrator/game_adapter/`（`__init__.py` 渐进导出 + Layer 0 模块）<br>`tests/m4/game_adapter/`（Layer 0 单测）<br>`tests/run_m4pkg1_tests.py`（两阶段验收入口底座）<br>`docs/M4/game_adapter/`（S1 层内详细设计记录） | S1 内部详细设计获用户审批；`AC-01`（静态 AST 基线）、`AC-03`、`AC-04` 全绿；`run_m4pkg1_tests.py` 退出码 `0`；跨模型阶段评审 `PASS` | `✅ 已完成` | 详情见 [`M4-Pkg1-S1任务进度.md`](M4-Pkg1-S1任务进度.md) 与 [`M4-Pkg1-S1验收要求.md`](M4-Pkg1-S1验收要求.md)：`S1-Plan`~`S1-V1` 全闭环，`run_m4pkg1_tests.py --strict-all` `375 passed`（`AST: 12/0` 零告警）、`--with-regression` 6 套上游回归全 `exit=0`（`1044 passed`），`Codex / gpt-6.3-astra high` 源码 R3 + 测试 R4 独立复审均 `VERDICT: PASS`（`0/0/0`），`S1-AC-01`~`S1-AC-08` 全签收 | 2026-12-13 |
 | **`S2`** | **阶段 ②：感知与纯内存视觉层（`Layer 1`）** | `S1 ✅` | `src/civ5_agent_console/orchestrator/game_adapter/`（Layer 1 模块与渐进导出）<br>`tests/m4/game_adapter/`（Layer 1 单测）<br>`docs/M4/game_adapter/`（S2 层内详细设计记录） | S2 内部详细设计获用户审批；`ShortCodeResolverPort` 逐符号对齐；`AC-01`、`AC-05`、`AC-06` 全绿；`run_m4pkg1_tests.py` 退出码 `0`；跨模型阶段评审 `PASS` | `⏳ 待启动` | — | — |
 | **`S3`** | **阶段 ③：对外双通道层（`Layer 2`）** | `S1 ✅`、`S2 ✅` | `src/civ5_agent_console/orchestrator/game_adapter/`（Layer 2 模块与 `__init__.py` 终版导出）<br>`tests/m4/game_adapter/`（Layer 2 通道 A/B 单测与真子进程集成测试）<br>`docs/M4/game_adapter/`（S3 层内详细设计记录） | S3 内部详细设计获用户审批；三大对外端口逐符号对齐；`AC-01`~`AC-10` 专项全绿；`run_m4pkg1_tests.py --strict-all` 退出码 `0`；跨模型阶段评审 `PASS` | `⏳ 待启动` | — | — |
 | **`S4-A`** | **阶段 ④（上篇）：`M4-Pkg1` 专项全量验收与契约对账** | `S1`~`S3` 全部 `✅` | 对照 [`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md) 核验 `AC-01` ~ `AC-10`（及 `AC-11` Pkg1 部分） | `run_m4pkg1_tests.py` 默认、`--strict-all` 及命中型 `-k` 筛选全绿退出码 `0`（零警告），且负向无匹配 `--filter` 按契约返回非零退出码；`pytest -v -W error tests/m4/game_adapter` 全绿；三端口 `inspect.signature` 逐符号对账与 100% 中文 docstring 签收 `✅` | `⏳ 待启动` | — | — |
@@ -221,10 +221,10 @@ flowchart TB
 - [x] 完成跨模型只读评审 `PASS`（或全部异议经用户确认）并经用户确认正式冻结验收要求 `v1.0`
 
 ### `S1`（阶段 ①）：协议与翻译底座层（`Layer 0`）
-- [ ] 在专项会话出具 `Layer 0` 内部详细设计计划（无实现代码）并获用户审批
-- [ ] 落地 `Layer 0` 代码（双传输 `stdio` + `streamable-http` 单协程 Owner Task 会话、M2 强类型解包与自愈/故障分层）
-- [ ] 搭建 `tests/run_m4pkg1_tests.py` 两阶段验收入口（AST 静态审计 + pytest）及 `Layer 0` 单元测试
-- [ ] 通过 `run_m4pkg1_tests.py` 全绿与阶段跨模型只读评审 `PASS`
+- [x] 在专项会话出具 `Layer 0` 内部详细设计计划（无实现代码）并获用户审批
+- [x] 落地 `Layer 0` 代码（双传输 `stdio` + `streamable-http` 单协程 Owner Task 会话、M2 强类型解包与自愈/故障分层）
+- [x] 搭建 `tests/run_m4pkg1_tests.py` 两阶段验收入口（AST 静态审计 + pytest）及 `Layer 0` 单元测试
+- [x] 通过 `run_m4pkg1_tests.py` 全绿与阶段跨模型只读评审 `PASS`
 
 ### `S2`（阶段 ②）：感知与纯内存视觉层（`Layer 1`）
 - [ ] 在专项会话出具 `Layer 1` 内部详细设计计划（无实现代码）并获用户审批
@@ -285,3 +285,30 @@ flowchart TB
   1. 先读本文档 §一～§四（`S1` Layer 0 边界要求）与冻结版 [`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md)（重点 `AC-01`、`AC-03`、`AC-04`、`AC-10`）；
   2. **先规划后编码**：针对 `Layer 0` 出具内部详细设计（列明模块拆分、配置/状态变量、会话 Owner Task 状态机、跨层接口签名与错误分类伪码，不列具体实现代码），交用户审批确认；
   3. 获批后编码落地 `Layer 0`、`tests/run_m4pkg1_tests.py`（两阶段验收入口底座）与 `Layer 0` 单测，经跨模型只读评审 `PASS` 后更新本文档并交接至 `S2`。
+
+---
+
+### 交接窗口 `Session 1` — 2026-12-13（`S1` 结项：`Layer 0` 协议与翻译底座层全量验收签收与交接至 `S2`）
+* **认领阶段**：`S1`（阶段 ①：协议与翻译底座层 `Layer 0` + `tests/run_m4pkg1_tests.py` 两阶段验收入口底座，详见子台账 [`M4-Pkg1-S1任务进度.md`](M4-Pkg1-S1任务进度.md) `Session 0` ~ `Session 6`）
+* **阶段结果**：`✅ S1 已完成并正式结项（S1-AC-01 ~ S1-AC-08 全量签收通过，Codex gpt-6.3-astra high 终版源码 R3 + 测试 R4 独立复审均 VERDICT: PASS 0×P0/0×P1/0×P2，下一阶段进入 S2）`
+* **交付产物清单（相对 `Civ5AgentBridge/`，100% 落入 `P1-D6` 白名单）**：
+  * **Layer 0 源码（11 项公开导出，零 `PIL` 依赖，100% 中文 docstring）**：
+    * `src/civ5_agent_console/orchestrator/game_adapter/__init__.py`
+    * `src/civ5_agent_console/orchestrator/game_adapter/config.py`（双传输不可变配置、≥29 类反例 + HTTP Header/URL/`env` 控制字符与 `=` 强校验、RFC 9110 `HTAB` 与 `Bearer\t` 兼容、全链路敏感配置防泄漏）
+    * `src/civ5_agent_console/orchestrator/game_adapter/protocol.py`（M2 双路径强类型解包、四态 `McpToolCallOutcome`、四类受控业务态零误判、`save_turn_snapshot` 标量兼容、四级错误分类含未知码 Fail-Closed、100% 凭证脱敏与中文 `remediation_hint`）
+    * `src/civ5_agent_console/orchestrator/game_adapter/mcp_session.py`（单协程 Owner Task 双传输 `stdio`/`streamable-http` 同构会话、串行队列与背压限流、`FAULTED` 在途雪崩排空与严禁静默重启、显式 `reconnect()` 清理旧代重建、跨 Task 并发幂等 `aclose()` 与 Windows 进程回收）
+  * **两阶段验收入口与 Layer 0 测试套件（共 `375` 例）**：
+    * `tests/run_m4pkg1_tests.py`（`.venv` 自举、AST 红线/单向依赖/100% 中文 docstring/干净子进程零急切加载、`--strict-all`、`-k/--filter` 零匹配归一 `1`、`--with-regression` 联动 6 套上游回归）
+    * `tests/m4/game_adapter/__init__.py`
+    * `tests/m4/game_adapter/test_layer0_config_protocol.py`（`323` 例）
+    * `tests/m4/game_adapter/test_layer0_session_unit.py`（`23` 例）
+    * `tests/m4/game_adapter/test_layer0_integration.py`（`29` 例，真实 `civ5-mcp` `MOCK` `stdio` + `127.0.0.1 streamable-http` 双传输、Windows OS 级 PID 树回收与 `WinError 5/87` 竞态回归）
+  * **S1 专项规划与签收台账**：
+    * `docs/M4/game_adapter/M4-Pkg1-S1任务进度.md`、`docs/M4/game_adapter/M4-Pkg1-S1验收要求.md`（`S1-AC-01`~`S1-AC-08` 全签收）
+* **终版实测与审计证据**：
+  * `run_m4pkg1_tests.py` 默认（`375 passed`, `exit=0`）、`--strict-all`（`375 passed`, `-W error` 零告警, `exit=0`）、`-k "test_layer0"`（`375 passed`, `exit=0`）、负向 `--filter "__nonexistent_s1_case__"`（`exit=1`）、`--with-regression`（阶段 1 `4/0`、阶段 2 `375 passed`、阶段 3 6 套上游回归 `M2`/`M3`/`M4-P1`/`M4-P2`/`M4-C0`/`M4-Pkg4` 全 `exit=0`，合计 **`1044 passed`**）；
+  * 双锚点零侵入：`8ec5f08` 保护目录与封版契约（含 `ports.py`/`schemas/`/`mcp_server/`/`llm_gateway/`/`foundation/`/`mod/`/`pyproject.toml`）净差异 `= 0`；冻结版 `M4-Pkg1验收要求.md` 净差异 `= 0`；无 `tests/m4/fakes/`；零 `civ5-mcp` 孤儿进程；`data/` 零残留（注：联测期间封版上游 M2 WP-E `test_wpe_mock_fog_of_war_state_machine_and_snapshot_roundtrip` 会向 `data/snapshots/` 落盘 1 份未跟踪临时快照，S1 自身写入为 `0`，已在验证未跟踪属性后清理且未触碰任何已跟踪文件或封版测试）。
+* **交接给下一会话的接力起手指令（认领 `S2`：阶段 ② 感知与纯内存视觉层 `Layer 1`）**：
+  1. 阅读本文档 §一、§二（重点 `P1-D2`、`P1-D3`）、§三、§4.2，冻结版 [`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md)（重点 `AC-01`、`AC-05`、`AC-06`、`AC-10`），以及 `S1` 已交付的 Layer 0 公开接口（`McpSessionManager`、`McpToolCallOutcome`、`McpOutcomeKind`）与只读锚点 `orchestrator/ports.py`（`ShortCodeResolverPort`、`MediaAssetStorePort`）；
+  2. **先规划后编码**：在 `S2` 专项规划会话出具 `Layer 1` 内部详细设计（模块拆分、整局粘性短码注册表数据结构、分页拉图聚合流程、`Pillow` 尖顶六边形纯内存渲染与 8 类叠加层设计、面向 `Layer 2` 的跨层感知/局部看图签名，零具体实现代码）及 `S2` 专项验收要求，经评审与用户审批冻结后再进入 `S2` 编码；
+  3. 同步规划 `tests/run_m4pkg1_tests.py` 的 `LAYER_1_MODULES` 登记与阶段 1 导入边界更新（允许 `Layer 1` 导入 `PIL` 与 `Layer 0`，保持 `Layer 0` 零 `PIL`、顶层包零急切加载 `PIL`、`Layer 1` 零导入 `Layer 2` 与 `orchestrator.foundation`）。

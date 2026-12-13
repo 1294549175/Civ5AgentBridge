@@ -44,6 +44,7 @@ from civ5_agent_console.orchestrator.ports import (
     REDACTED_PLACEHOLDER,
     GameAdapterFaultError,
     OrchestratorConfigError,
+    redact_orchestrator_secrets,
 )
 from civ5_agent_console.schemas.actions import (
     ActionExecutionResultDTO,
@@ -441,6 +442,62 @@ def test_http_rejects_invalid_max_sse_event_size(bad_size: Any, label: str) -> N
         make_http_config(max_sse_event_size=bad_size)
 
 
+@pytest.mark.parametrize("control", [chr(code) for code in (*range(32), 127)])
+@pytest.mark.parametrize(
+    "factory",
+    [
+        pytest.param(lambda ch: make_http_config(headers={f"X{ch}Test": "ok"}), id="header-name"),
+        pytest.param(lambda ch: make_http_config(url=f"http://localhost/a{ch}b"), id="url"),
+        pytest.param(lambda ch: make_stdio_config(env={f"BAD{ch}NAME": "ok"}), id="env-name"),
+    ],
+)
+def test_config_rejects_ascii_controls(control: str, factory: Callable[[str], Any]) -> None:
+    """验证请求头名称、URL 和环境变量名拒绝全部 33 个 ASCII 控制字符。"""
+    with pytest.raises(OrchestratorConfigError):
+        factory(control)
+
+
+@pytest.mark.parametrize("control", [chr(code) for code in (*range(32), 127) if code != 0x09])
+def test_http_rejects_forbidden_header_value_controls(control: str) -> None:
+    """逐一验证请求头值拒绝除水平制表符外的 32 个 ASCII 控制字符。"""
+    with pytest.raises(OrchestratorConfigError):
+        make_http_config(headers={"X-Test": f"a{control}b"})
+
+
+def test_http_preserves_header_value_htab() -> None:
+    """验证普通请求头值中的水平制表符不会被删除或替换。"""
+    assert make_http_config(headers={"X-Test": "a\tb"}).headers["X-Test"] == "a\tb"
+
+
+@pytest.mark.parametrize("name", ["", " ", "X Test", "X:Test", "X/Test", "X(Test)", "X=Test", "X-中文"])
+def test_http_rejects_invalid_header_name(name: str) -> None:
+    """验证请求头名称只能由非空的 HTTP token 字符组成。"""
+    with pytest.raises(OrchestratorConfigError):
+        make_http_config(headers={name: "ok"})
+
+
+@pytest.mark.parametrize("name", ["", " ", "BAD=NAME", "=NAME"])
+def test_stdio_rejects_invalid_env_name(name: str) -> None:
+    """拒绝空白或带等号的环境变量名，避免把错误推迟到进程启动时。"""
+    with pytest.raises(OrchestratorConfigError):
+        make_stdio_config(env={name: "ok"})
+
+
+@pytest.mark.parametrize("url", ["\thttp://localhost", "http://localhost\r\n"])
+def test_http_rejects_controls_before_url_normalization(url: str) -> None:
+    """确保首尾控制字符不会随 URL 规范化被静默移除。"""
+    with pytest.raises(OrchestratorConfigError):
+        make_http_config(url=url)
+
+
+def test_config_preserves_valid_header_and_env_characters() -> None:
+    """覆盖合法请求头标点、空值和多行环境变量值，防止两种传输误用同一限制。"""
+    headers = {"X-Az09!#$%&'*+-.^_`|~": "a: b=c", "X-Empty": ""}
+    assert make_http_config(headers=headers).headers == headers
+    env = {"PLAYER_INFO": "a=b\nc=d"}
+    assert make_stdio_config(env=env).env == env
+
+
 def test_valid_configs_are_accepted_and_normalized() -> None:
     """验证合法配置可正常构造，且命令、参数与映射被规范化冻结。"""
     stdio = StdioTransportConfig(
@@ -603,6 +660,20 @@ def test_http_collect_secret_values_extracts_all_credentials() -> None:
     assert missing == [], f"collect_secret_values 遗漏凭据: {missing}"
 
 
+def test_http_redacts_sensitive_headers_with_htab() -> None:
+    """验证含水平制表符的鉴权头在配置表示中被遮蔽，且下游能脱敏完整值和裸凭证。"""
+    headers = {"Authorization": "Bearer\tsecretvalue", "X-Api-Key": "foo\tbar"}
+    config = make_http_config(headers=headers)
+    assert config.headers == headers
+    collected = config.collect_secret_values()
+    assert {*headers.values(), "secretvalue"} <= set(collected)
+    rendered = repr(config)
+    assert REDACTED_PLACEHOLDER in rendered
+    assert_no_plaintext(rendered, ("secretvalue", "foo", "bar"))
+    sanitized = redact_orchestrator_secrets("Bearer\tsecretvalue | foo\tbar | secretvalue", collected)
+    assert sanitized == " | ".join([REDACTED_PLACEHOLDER] * 3)
+
+
 def test_aggregate_collect_secret_values_merges_subconfigs_and_extra() -> None:
     """验证聚合配置合并两路子配置与 `extra_secret_values` 并对齐顺序去重。"""
     aggregate = GameAdapterTransportConfig(
@@ -646,6 +717,31 @@ def test_config_repr_has_zero_plaintext_credentials(render: Callable[[], str]) -
 
 
 SECRET_ECHOING_BAD_CONFIGS: tuple[tuple[str, Callable[[], Any], str], ...] = (
+    (
+        "请求头值通过换行注入鉴权凭据",
+        lambda: make_http_config(headers={"X-Test": "ok\r\nAuthorization: Bearer secretvalue"}),
+        "secretvalue",
+    ),
+    (
+        "非法请求头名内嵌凭据",
+        lambda: make_http_config(headers={"X-Test\nAuthorization: Bearer secretvalue": "ok"}),
+        "secretvalue",
+    ),
+    (
+        "含 NUL 的 URL 内嵌口令",
+        lambda: make_http_config(url="http://user:urlpass@localhost/a\x00b"),
+        "urlpass",
+    ),
+    (
+        "含控制字符的 URL 携带敏感查询参数",
+        lambda: make_http_config(url=f"http://localhost/mcp?api_key={HTTP_QUERY_SECRET}\x7f"),
+        HTTP_QUERY_SECRET,
+    ),
+    (
+        "非法环境变量名对应敏感值",
+        lambda: make_stdio_config(env={"BAD=NAME": "secretvalue"}),
+        "secretvalue",
+    ),
     (
         "transport 取值内嵌 API Key",
         lambda: GameAdapterTransportConfig(transport=STDIO_CLI_ASSIGNED_KEY, stdio=make_stdio_config()),

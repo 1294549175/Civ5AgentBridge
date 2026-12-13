@@ -143,14 +143,14 @@ git -C "Civ5AgentBridge" status --short --ignored=matching
 
 | 验收编号 | 验收条款概要 | 上位映射 | 验收状态 | 实测命令与证据摘要 | 签收会话 / 日期 |
 | :---: | :--- | :---: | :---: | :--- | :---: |
-| **`S1-AC-01`** | 静态 AST 红线、Layer 0 纯净依赖与干净子进程零急切加载 | `AC-01` | `⏳ 待验收` | — | — |
-| **`S1-AC-02`** | 双传输配置强校验（≥10 类反例）与敏感配置防泄漏 | `AC-02.3` / `AC-04.3` | `⏳ 待验收` | — | — |
-| **`S1-AC-03`** | 单协程 Owner Task 双传输同构连通与 ≥10 协程并发串行化 | `AC-03.1` / `AC-03.2` | `⏳ 待验收` | — | — |
-| **`S1-AC-04`** | `FAULTED` 在途雪崩快败、禁止静默重启与显式 `reconnect()` 恢复 | `AC-03` / `AC-04.2` | `⏳ 待验收` | — | — |
-| **`S1-AC-05`** | 跨 Task 幂等安全 `aclose()`、Windows 零孤儿进程与 `CLOSED` 快败 | `AC-03.3` | `⏳ 待验收` | — | — |
-| **`S1-AC-06`** | M2 双路径强类型解包、四类受控业务态零误判与 `save_turn_snapshot` 标量兼容 | `AC-04.1` / `AC-07.5` | `⏳ 待验收` | — | — |
-| **`S1-AC-07`** | 业务拒绝 vs 基础设施故障严格二分、`confirmation_sent` 透传与 100% 脱敏 | `AC-04.2` / `AC-04.3` / `AC-08.3` | `⏳ 待验收` | — | — |
-| **`S1-AC-08`** | 运行器全模式契约、100% 中文 docstring、封版零侵入与异构评审 `PASS` | `AC-10` / `AC-11.1` / `AC-12.1` | `⏳ 待验收` | — | — |
+| **`S1-AC-01`** | 静态 AST 红线、Layer 0 纯净依赖与干净子进程零急切加载 | `AC-01` | `✅ 通过` | `run_m4pkg1_tests.py --strict-all` 阶段 1 `4/4` 全通（AST `12/0` 零违规、4 源码文件层间无环且 `config.py` 零 `mcp`/`httpx2`/`anyio`、零 `tests/m4/fakes/`、3 个核心包逐目标独立子进程零急切加载、`game_adapter` 隔离零命中）；`test_layer0_config_protocol.py` 20 类 AST 审计反例全绿 | `Session 6 (S1-V1)` / 2026-12-13 |
+| **`S1-AC-02`** | 双传输配置强校验（≥10 类反例）与敏感配置防泄漏 | `AC-02.3` / `AC-04.3` | `✅ 通过` | `test_layer0_config_protocol.py`（`323 passed`）：覆盖 29 类非法配置 + 5×8 超时矩阵 + HTTP Header/URL/`env` 控制字符与 `=` 校验 + RFC 9110 `HTAB`/`Bearer\t` 兼容，全部确定性抛 `OrchestratorConfigError`；`repr()` 与异常消息明文泄露 `= 0` | `Session 6 (S1-V1)` / 2026-12-13 |
+| **`S1-AC-03`** | 单协程 Owner Task 双传输同构连通与 ≥10 协程并发串行化 | `AC-03.1` / `AC-03.2` | `✅ 通过` | `test_layer0_session_unit.py`（`23 passed`）验证 12 并发严格串行无重叠；`test_layer0_integration.py`（`29 passed`）对接真实 `civ5-mcp` `MOCK` 完成 `stdio` + 本地 `127.0.0.1` `streamable-http` 显式/惰性双路径握手与 12 并发调用，0 错配、0 挂死 | `Session 6 (S1-V1)` / 2026-12-13 |
+| **`S1-AC-04`** | `FAULTED` 在途雪崩快败、禁止静默重启与显式 `reconnect()` 恢复 | `AC-03` / `AC-04.2` | `✅ 通过` | 单测与真实双传输集成测试验证子进程强杀/EOF/HTTP 断连/超时失步时当前与排队请求（≥3/5 排队）在上限内雪崩快败、`state=FAULTED` 且 `last_fault` 非空、`FAULTED` 下禁静默重启（派生次数 `= 0`）、显式 `reconnect()` 清理旧代并恢复 `READY` 正常调用 | `Session 6 (S1-V1)` / 2026-12-13 |
+| **`S1-AC-05`** | 跨 Task 幂等安全 `aclose()`、Windows 零孤儿进程与 `CLOSED` 快败 | `AC-03.3` | `✅ 通过` | 单测验证 `IDLE`/`READY`/`FAULTED`/`CLOSED` 四态跨 Task 并发幂等 `aclose()` 零 `CancelScope` 异常与 `CLOSED` 三入口 `MCP_SESSION_CLOSED` 快败；集成测试正常关闭与故障退栈双路径在兜底前先经 Windows OS 级 PID 树断言清零，测试后 `Win32_Process` `civ5-mcp` 孤儿进程 `= 0` | `Session 6 (S1-V1)` / 2026-12-13 |
+| **`S1-AC-06`** | M2 双路径强类型解包、四类受控业务态零误判与 `save_turn_snapshot` 标量兼容 | `AC-04.1` / `AC-07.5` | `✅ 通过` | 单测覆盖 `structured_content` / `content[0].text` 双路径与 `expected_model` 强类型反序列化、`CONFIRM_REQUIRED`/`READ_ONLY_BLOCKED` 优先识别、`EndTurnResultDTO(BLOCKED)`/`NextTurnSyncResultDTO(synced=False, interrupted_by_diplo_prompt=True)`/含 `timed_out=True` DTO 100% 判 `OK`；真实 `civ5-mcp` `save_turn_snapshot` 写 `tmp_path` 标量返回与误传 `expected_model` 抛 `MCP_RESPONSE_SCHEMA_INVALID` 全绿 | `Session 6 (S1-V1)` / 2026-12-13 |
+| **`S1-AC-07`** | 业务拒绝 vs 基础设施故障严格二分、`confirmation_sent` 透传与 100% 脱敏 | `AC-04.2` / `AC-04.3` / `AC-08.3` | `✅ 通过` | 单测与集成测试验证 `INVALID_PARAMS`/`LUA_RPC_ERROR`/框架拦截纯文本返 `BUSINESS_REJECTED`（中文 `remediation_hint` 且保 `READY`）；设施码、未知码（Fail-Closed 专项单测）、畸形载荷抛 `GameAdapterFaultError`；并发/单次 `confirmation_sent=False/True` 精确透传无串扰；七类异常与日志出口明文泄露 `= 0` | `Session 6 (S1-V1)` / 2026-12-13 |
+| **`S1-AC-08`** | 运行器全模式契约、100% 中文 docstring、封版零侵入与异构评审 `PASS` | `AC-10` / `AC-11.1` / `AC-12.1` | `✅ 通过` | 100% 中文 docstring AST 审计 `12/0`；`run_m4pkg1_tests.py` 默认（`375 passed`, `exit=0`）、`--strict-all`（`375 passed`, `-W error` 零告警, `exit=0`）、`-k "test_layer0"`（`375 passed`, `exit=0`）、负向 `--filter`（`exit=1`）、`--with-regression`（6 套上游回归全 `exit=0`，合计 `1044 passed`）；双锚点 `8ec5f08`/`bebfae0` 保护路径与冻结文档零差异、`data/` 零残留；`Codex / gpt-6.3-astra high` 源码 R3 与测试 R4 全量独立复审均 `VERDICT: PASS`（`0/0/0`） | `Session 6 (S1-V1)` / 2026-12-13 |
 
 ---
 

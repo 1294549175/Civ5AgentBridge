@@ -77,6 +77,15 @@ _ALLOWED_TRANSPORT_MODES: frozenset[str] = frozenset({"stdio", "streamable-http"
 _ALLOWED_ENCODING_ERROR_HANDLERS: frozenset[str] = frozenset({"strict", "ignore", "replace"})
 """合法标准流编码错误处理策略白名单。"""
 
+_ASCII_CONTROL_PATTERN: re.Pattern[str] = re.compile(r"[\x00-\x1f\x7f]")
+"""匹配 ASCII 控制字符，包括 NUL、制表符、回车、换行与 DEL。"""
+
+_HTTP_HEADER_NAME_PATTERN: re.Pattern[str] = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+")
+"""按 HTTP 的 token 语法限定请求头名称，调用时须完整匹配。"""
+
+_HTTP_HEADER_VALUE_CONTROL_PATTERN: re.Pattern[str] = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+"""匹配请求头值中禁止的 ASCII 控制字符，保留 RFC 9110 允许的水平制表符。"""
+
 _SECRET_KEY_TOKENS: tuple[str, ...] = (
     "AUTH",
     "API_KEY",
@@ -92,8 +101,8 @@ _SECRET_KEY_TOKENS: tuple[str, ...] = (
 )
 """凭据类环境变量名 / Header 名的关键词令牌（大小写不敏感的子串匹配）。"""
 
-_BEARER_PREFIX: str = "bearer "
-"""`Authorization` 类 Header 的草拟方案前缀，用于额外提取剥离前缀后的裸凭证。"""
+_BEARER_PREFIX_PATTERN: re.Pattern[str] = re.compile(r"(?i)bearer[ \t]+")
+"""识别以空格或水平制表符分隔的 Bearer 前缀，避免漏收下游需要脱敏的裸凭证。"""
 
 _SENSITIVE_CLI_KEY_TOKENS: tuple[str, ...] = (
     "AUTH",
@@ -410,16 +419,16 @@ def _require_plain_bool(value: Any, field_label: str) -> bool:
     return value
 
 
-def _freeze_str_mapping(raw: Any, field_label: str) -> Mapping[str, str]:
+def _freeze_str_mapping(raw: Any, field_label: str, *, is_header: bool) -> Mapping[str, str]:
     """把字符串到字符串的映射复制为不可变只读副本并逐项强校验。
 
     做什么：
-        校验入参为 `Mapping`、键为非空无 `\\x00` 字符串、值为无 `\\x00` 字符串，
-        随后返回 `MappingProxyType` 包裹的全新字典副本。
+        请求头名称须符合 HTTP token 语法，值禁止除水平制表符外的 ASCII 控制字符。
+        环境变量名禁止等号和 ASCII 控制字符，值仅禁止 NUL，以保留合法的多行内容。
 
     为什么这么做（S1-AC-02）：
         冻结副本既防止运行期被外部就地篡改（配置不可变性），也保证原始可变字典
-        后续被修改时不会影响已装配的会话；键值类名一律经脱敏后再进入异常消息。
+        后续被修改时不会影响已装配的会话。错误仅标明字段和规则，避免回显内嵌凭据。
     """
     if not isinstance(raw, Mapping):
         raise OrchestratorConfigError(
@@ -430,24 +439,33 @@ def _freeze_str_mapping(raw: Any, field_label: str) -> Mapping[str, str]:
     for raw_key, raw_value in raw.items():
         if not isinstance(raw_key, str) or not raw_key.strip():
             raise OrchestratorConfigError(
-                f"{field_label} 的键必须为非空字符串，实际收到键名: {_redact_label(raw_key)}",
+                f"{field_label} 的键必须为非空字符串",
                 details={"field": field_label},
             )
-        if "\x00" in raw_key:
+        if is_header and not _HTTP_HEADER_NAME_PATTERN.fullmatch(raw_key):
             raise OrchestratorConfigError(
-                f"{field_label} 的键不得包含 NUL 字符",
+                f"{field_label} 的请求头名称必须符合 HTTP token 语法",
+                details={"field": field_label},
+            )
+        if not is_header and ("=" in raw_key or _ASCII_CONTROL_PATTERN.search(raw_key)):
+            raise OrchestratorConfigError(
+                f"{field_label} 的环境变量名不得包含等号或 ASCII 控制字符",
                 details={"field": field_label},
             )
         if not isinstance(raw_value, str):
             raise OrchestratorConfigError(
-                f"{field_label}[{_redact_label(raw_key)}] 的值必须为字符串，实际收到类型: "
-                f"{type(raw_value).__name__}",
-                details={"field": field_label, "key": _redact_label(raw_key)},
+                f"{field_label} 的值必须为字符串",
+                details={"field": field_label},
             )
-        if "\x00" in raw_value:
+        if is_header and _HTTP_HEADER_VALUE_CONTROL_PATTERN.search(raw_value):
             raise OrchestratorConfigError(
-                f"{field_label}[{_redact_label(raw_key)}] 的值不得包含 NUL 字符",
-                details={"field": field_label, "key": _redact_label(raw_key)},
+                f"{field_label} 的请求头值不得包含除水平制表符外的 ASCII 控制字符",
+                details={"field": field_label},
+            )
+        if not is_header and "\x00" in raw_value:
+            raise OrchestratorConfigError(
+                f"{field_label} 的环境变量值不得包含 NUL 字符",
+                details={"field": field_label},
             )
         frozen[raw_key] = raw_value
     return MappingProxyType(frozen)
@@ -583,7 +601,9 @@ class StdioTransportConfig:
         if self.env is None:
             object.__setattr__(self, "env", None)
         else:
-            object.__setattr__(self, "env", _freeze_str_mapping(self.env, "StdioTransportConfig.env"))
+            object.__setattr__(
+                self, "env", _freeze_str_mapping(self.env, "StdioTransportConfig.env", is_header=False)
+            )
 
         if self.cwd is None:
             object.__setattr__(self, "cwd", None)
@@ -798,7 +818,7 @@ class StreamableHttpTransportConfig:
     max_sse_event_size: int = DEFAULT_MAX_SSE_EVENT_SIZE
 
     def __post_init__(self) -> None:
-        """校验 URL 结构、Header 类型、超时秒数、关闭开关与 SSE 事件上限。
+        """校验 URL 和请求头的字符与结构、超时秒数、关闭开关与 SSE 事件上限。
 
         为什么这么做：
             非法 scheme、空主机名或携带 `NaN` 超时的配置都会让 HTTP 传输在建连期
@@ -807,6 +827,12 @@ class StreamableHttpTransportConfig:
         if not isinstance(self.url, str) or not self.url.strip():
             raise OrchestratorConfigError(
                 "StreamableHttpTransportConfig.url 必须为非空字符串",
+                details={"field": "url"},
+            )
+        # 必须检查原始输入，避免 strip 或 urlsplit 静默移除控制字符。
+        if _ASCII_CONTROL_PATTERN.search(self.url):
+            raise OrchestratorConfigError(
+                "StreamableHttpTransportConfig.url 不得包含 ASCII 控制字符",
                 details={"field": "url"},
             )
         normalized_url = self.url.strip()
@@ -838,7 +864,7 @@ class StreamableHttpTransportConfig:
             object.__setattr__(
                 self,
                 "headers",
-                _freeze_str_mapping(self.headers, "StreamableHttpTransportConfig.headers"),
+                _freeze_str_mapping(self.headers, "StreamableHttpTransportConfig.headers", is_header=True),
             )
 
         object.__setattr__(
@@ -870,7 +896,7 @@ class StreamableHttpTransportConfig:
         做什么：
             1. 解析 URL userinfo 口令；
             2. 解析 query 中键名命中敏感令牌的参数值；
-            3. 收集命中的 Header 原值，并在 `Bearer ` 前缀存在时额外收集剥离后的裸凭证。
+            3. 收集敏感请求头值，并额外收集以空格或水平制表符与 Bearer 分隔的裸凭证。
 
         为什么这么做（S1-AC-07）：
             下游异常与日志中出现裸 token（缺少 `Bearer ` 前缀）时，通用正则无法识别，
@@ -894,8 +920,9 @@ class StreamableHttpTransportConfig:
             stripped_value = header_value.strip()
             if stripped_value:
                 collected.append(stripped_value)
-            if stripped_value.lower().startswith(_BEARER_PREFIX):
-                bare_token = stripped_value[len(_BEARER_PREFIX):].strip()
+            prefix = _BEARER_PREFIX_PATTERN.match(stripped_value)
+            if prefix:
+                bare_token = stripped_value[prefix.end():].strip()
                 if bare_token:
                     collected.append(bare_token)
         return _dedupe_preserving_order(collected)
