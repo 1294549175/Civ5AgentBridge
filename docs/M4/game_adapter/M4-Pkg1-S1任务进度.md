@@ -21,10 +21,10 @@
 | **本次规划器配置** | **已按用户要求升级为 `AGY / Gemini 4 Carbon (medium)`**（`antigravity / gemini-4-carbon`，`thought_level=medium`，只读规划完成） |
 | **前置依赖与环境核实** | ✅ **已就绪**（`M4-Pkg1 Plan ✅`、`M4-C0 ✅`、`M4-Pkg4 ✅`；`.venv` 实测 `mcp == 2.3.0`、`anyio == 4.16.0`、`httpx2` 已安装；`CallToolResult` 蛇形字段 `is_error`/`content`/`structured_content`、`stdio_client` 与 `streamable_http_client` 均返回 2-tuple `(read_stream, write_stream)`） |
 | **S1 验收基线状态** | [`M4-Pkg1-S1验收要求.md`](M4-Pkg1-S1验收要求.md)（**`v1.0` 正式冻结锁定**，2026-12-12 经 Codex `gpt-6.2-sol medium` R2 全量复审 `VERDICT: PASS` 且经用户书面确认正式冻结，共 `S1-AC-01` ~ `S1-AC-08` 项） |
-| **总体完成进度** | `S1-Plan ✅`、`S1-E1 ✅`、`S1-E2 ✅`（`mcp_session.py` 单协程 Owner Task 双传输会话与 `__init__.py` S1 11 项全量导出落地，经 Codex `gpt-6.2-sol medium` R1 3×P1 + R2 4×P1 全修 → R3 全量复审 `VERDICT: PASS`）；`S1-E3` ~ `S1-V1` 待启动 |
-| **当前所处阶段** | `⏳ 待启动 S1-E3（执行阶段 3：tests/run_m4pkg1_tests.py 两阶段静态审计底座）` |
-| **下一推荐接力动作** | 启动 **`S1-E3`**（按 §三 白名单派发 `L1` 执行器落地 `tests/run_m4pkg1_tests.py` 与 `tests/m4/game_adapter/__init__.py`，执行阶段 1 AST 红线/层间单向依赖/100% 中文 docstring 与干净子进程零急切加载校验后新开独立异构评审线程签结 `PASS`）。 |
-| **最近一次实测摘要** | 2026-12-13 `Session 2`（`S1-E2`）：由 L2 执行器（`AGY / gemini-4-neon medium`）落地 `mcp_session.py` 并补齐 `__init__.py` S1 全量 11 项导出；经 Codex `gpt-6.2-sol medium` R1（`REJECT`，0×P0 / 3×P1 / 0×P2：① 响应解包故障移入 Owner Task 触发 `FAULTED` 雪崩；② 空闲期传输 EOF 监听自动置 `FAULTED`；③ 关闭超时与调用方取消保留存活 `_owner_task`）→ R2（`REJECT`，0×P0 / 4×P1 / 0×P2：① 建连超时后迟到握手禁止覆写 `READY`；② 出队后发送前二次状态校验拦截 `aclose()` 竞态请求；③ 真实 `streamable_http_client` 空闲 GET SSE 断连耗尽触发 `FAULTED` 且不误伤 `405`；④ HTTP 退栈 DELETE 异常 `WARNING` 日志与传输异常凭据脱敏）→ L2 逐轮定向修补与内存流 + `httpx2.MockTransport` 全量回归（退出码 `0`）→ Codex R3 全量复审 **`VERDICT: PASS`**（`0×P0 / 0×P1 / 0×P2`，基线 `64dd1bb`）。 |
+| **总体完成进度** | `S1-Plan ✅`、`S1-E1 ✅`、`S1-E2 ✅`、`S1-E3 ✅`（`tests/run_m4pkg1_tests.py` 两阶段静态审计底座与 `tests/m4/game_adapter/__init__.py` 落地，经 Codex `gpt-6.2-sol medium` R1 6×P1 + 2×P2 全修 → R2 全量复审 `VERDICT: PASS`）；`S1-T1` ~ `S1-V1` 待启动 |
+| **当前所处阶段** | `⏳ 待启动 S1-T1（测试阶段 1：Layer 0 离线纯单元测试 + 审计器反例单测）` |
+| **下一推荐接力动作** | 启动 **`S1-T1`**（按 §三 白名单派发 `L1` 执行器落地 `tests/m4/game_adapter/test_layer0_config_protocol.py` 与 `test_layer0_session_unit.py`，覆盖配置反例、双路径解包、四类受控态、错误二分与未知码 Fail-Closed、脱敏、`confirmation_sent` 双值透传、内存流状态机与静态审计器反例；运行 `python Civ5AgentBridge/tests/run_m4pkg1_tests.py --strict-all` 全绿退出码 `0` 且负向 `--filter` 返回非 `0` 后，新开独立 Codex 异构评审线程签结 `PASS`）。 |
+| **最近一次实测摘要** | 2026-12-13 `Session 3`（`S1-E3`）：由 L1 执行器（`CodebuddyCli / deepseek-v4.1-flash`）落地 `tests/run_m4pkg1_tests.py` 与 `tests/m4/game_adapter/__init__.py`；经 Codex `gpt-6.2-sol medium` R1（`REJECT`，0×P0 / 6×P1 / 2×P2：① 3 个核心包零急切加载探针拆为逐目标独立干净子进程且禁 `assert`；② 阶段 1 失败立即短路返回 `1`；③ 修复子目录相对导入解析与根 `__init__.py`/子目录依赖图建边；④ 新增作用域栈 `_RedlineVisitor` 追踪 `print`/`__import__`/`sys.stdout` 别名绑定与遮蔽；⑤ 禁令字面量新增 `JoinedStr`/`BinOp(Add)` 静态求值；⑥ 递归覆盖嵌套类/`async` 方法/条件块公开定义中文 docstring 并补齐核心辅助函数注释；⑦ pytest 用法错误 `exit=4` 优先映射 `2` 并跳过回归；⑧ `.venv` 自举加一次性环境变量重入保护）→ L1 全修与 25/25 反例自检 + 主调度复核 `AST: 12/0`、`STAGE1: 4/0`、`--help=0`、`--filter=1` → Codex R2 全量复审 **`VERDICT: PASS`**（`0×P0 / 0×P1 / 0×P2`，基线 `2f59b6a`）。 |
 
 ---
 
@@ -61,7 +61,7 @@ flowchart LR
 | **`S1-Plan`** | **Layer 0 详细设计与六阶段任务分解** | `docs/M4/game_adapter/M4-Pkg1-S1任务进度.md`<br>`docs/M4/game_adapter/M4-Pkg1-S1验收要求.md` | 全部源码与测试文件 | 4 项决策 `S1-D1`~`S1-D4` 锁定；升级规划器 `Carbon (medium)` 产出完整详细设计（零实现代码）；用户审批通过并确认冻结 `M4-Pkg1-S1验收要求.md` 为 `v1.0` | 主调 + 规划器 `Carbon` | — | `✅ 已完成` |
 | **`S1-E1`** | **执行阶段 1：配置校验与 M2 协议解包翻译层** | `src/civ5_agent_console/orchestrator/game_adapter/__init__.py`<br>`src/civ5_agent_console/orchestrator/game_adapter/config.py`<br>`src/civ5_agent_console/orchestrator/game_adapter/protocol.py` | 全局硬禁区 + `tests/` + `docs/` + `mcp_session.py` | 干净子进程导入校验零急切加载 `mcp`/`PIL`；配置反例抛 `OrchestratorConfigError`；`protocol` 解包受控态/标量/脱敏冒烟退出码 `0`；异构评审 `PASS` | **`L1`** | 发现封版 `schemas/*.py` 字段与解包指纹存在冲突，或需修改 `ports.py` | `✅ 已完成` |
 | **`S1-E2`** | **执行阶段 2：单协程 Owner Task 双传输会话层** | `src/civ5_agent_console/orchestrator/game_adapter/mcp_session.py`<br>`src/civ5_agent_console/orchestrator/game_adapter/__init__.py` | 全局硬禁区 + `tests/` + `docs/`（非衔接修补不改 `config.py`/`protocol.py`） | 内存流异步冒烟验证显式/惰性拉起、多协程并发串行、故障置 `FAULTED` 雪崩排空、`reconnect()` 恢复与跨 Task `aclose()` 零异常，退出码 `0`；异构评审 `PASS` | **`L2`** | Windows 下 `mcp 2.3.0` / `anyio 4.16.0` 上下文栈出现无法经单 Task `AsyncExitStack` 消除的跨 Task 取消异常 | `✅ 已完成` |
-| **`S1-E3`** | **执行阶段 3：两阶段一键验收运行器底座** | `tests/run_m4pkg1_tests.py`<br>`tests/m4/game_adapter/__init__.py` | 全局硬禁区 + `src/` + `docs/` | 独立调用阶段 1 AST 审计与干净子进程零急切加载探针，核验已落地 4 个源码文件 `0` 违规、`100%` 中文 docstring 通过；异构评审 `PASS` | **`L1`** | 阶段 1 静态审计暴露 Layer 0 源码存在结构性违规依赖需重切模块 | `⏳ 待启动` |
+| **`S1-E3`** | **执行阶段 3：两阶段一键验收运行器底座** | `tests/run_m4pkg1_tests.py`<br>`tests/m4/game_adapter/__init__.py` | 全局硬禁区 + `src/` + `docs/` | 独立调用阶段 1 AST 审计与干净子进程零急切加载探针，核验已落地 4 个源码文件 `0` 违规、`100%` 中文 docstring 通过；异构评审 `PASS` | **`L1`** | 阶段 1 静态审计暴露 Layer 0 源码存在结构性违规依赖需重切模块 | `✅ 已完成` |
 | **`S1-T1`** | **测试阶段 1：Layer 0 离线纯单元测试** | `tests/m4/game_adapter/test_layer0_config_protocol.py`<br>`tests/m4/game_adapter/test_layer0_session_unit.py`<br>*（发现源码/脚本缺陷时允许最小化定向修补白名单内 `game_adapter/*.py` 与 `run_m4pkg1_tests.py`）* | 全局硬禁区 + `docs/` | `python Civ5AgentBridge/tests/run_m4pkg1_tests.py --strict-all` 阶段 1 + 阶段 2 `0` 失败、`0` 警告、退出码 `0`；负向 `--filter "__nonexistent__"` 返回非 `0`；异构评审 `PASS` | **`L1`** | 单测暴露 `S1-D1`~`S1-D3` 锁定契约存在逻辑冲突需改公开接口签名 | `⏳ 待启动` |
 | **`S1-T2`** | **测试阶段 2：真实 `civ5-mcp` `MOCK` 双传输集成测试** | `tests/m4/game_adapter/test_layer0_integration.py`<br>*（发现集成边界缺陷时允许最小化定向修补 `mcp_session.py`/`protocol.py`）* | 全局硬禁区 + `docs/` + `data/snapshots/`（临时快照强制放 `tmp_path`） | 真实 `civ5-mcp` `MOCK` 下 `stdio` 与本地 `127.0.0.1` `streamable-http` 全绿（含 `>=10` 并发、强杀子进程置 `FAULTED`、显式 `reconnect()`、跨 Task `aclose()` 与 Windows 零孤儿进程）；`run_m4pkg1_tests.py --strict-all` 退出码 `0`；`data/` 零残留；异构评审 `PASS` | **`L2`** | Windows 下真实 `civ5-mcp` 子进程连续 2 次 `aclose()` 后出现残留孤儿进程或管道死锁 | `⏳ 待启动` |
 | **`S1-V1`** | **验收、结项结论与上位文档更新阶段** | `docs/M4/game_adapter/M4-Pkg1-S1验收要求.md`（仅填签收表）<br>`docs/M4/game_adapter/M4-Pkg1-S1任务进度.md`<br>`docs/M4/game_adapter/M4-Pkg1任务进度.md`<br>*（评审修补期允许定向修复白名单内源码或测试）* | 全局硬禁区（**严禁改动冻结版 `M4-Pkg1验收要求.md`**） | `run_m4pkg1_tests.py` 全模式（默认、`--strict-all`、命中 `-k`、负向 `--filter`、`--with-regression`）全合契约；基线 `8ec5f08` 封版代码/契约零改动且基线 `bebfae0` 冻结版 `M4-Pkg1验收要求.md` 零改动；最终全量跨模型异构只读评审 `VERDICT: PASS`；签收 `S1-AC-01`~`S1-AC-08` 并回写上位 `M4-Pkg1任务进度.md` `S1 ✅` | **`L2`** | 异构评审提出涉及跨层契约或上位 `P1-D1`~`P1-D6` 变更的阻塞项 | `⏳ 待启动` |
@@ -213,9 +213,9 @@ flowchart LR
 - [x] 通过独立跨模型异构只读评审 `PASS`
 
 ### `S1-E3`：两阶段一键验收运行器底座（`L1`）
-- [ ] 落地 `tests/run_m4pkg1_tests.py` 与 `tests/m4/game_adapter/__init__.py`
-- [ ] 阶段 1 AST 红线、层间单向依赖、100% 中文 docstring 与干净子进程零急切加载全部通过
-- [ ] 通过独立跨模型异构只读评审 `PASS`
+- [x] 落地 `tests/run_m4pkg1_tests.py` 与 `tests/m4/game_adapter/__init__.py`
+- [x] 阶段 1 AST 红线、层间单向依赖、100% 中文 docstring 与干净子进程零急切加载全部通过
+- [x] 通过独立跨模型异构只读评审 `PASS`
 
 ### `S1-T1`：Layer 0 离线纯单元测试（`L1`）
 - [ ] 落地 `tests/m4/game_adapter/test_layer0_config_protocol.py` 与 `test_layer0_session_unit.py`（覆盖配置反例、双路径解包、四类受控态、错误二分、脱敏、`confirmation_sent` 双值透传、内存流状态机及静态审计器反例）
@@ -303,3 +303,30 @@ flowchart LR
   1. 先读本文档 §一～§四（重点 §三 `S1-E3` 白名单与 §四 4.5 `tests/run_m4pkg1_tests.py` 两阶段静态审计与 pytest 验收入口底座）与冻结版 [`M4-Pkg1-S1验收要求.md`](M4-Pkg1-S1验收要求.md)（`S1-AC-01`、`S1-AC-08`）；
   2. 按 §三 `S1-E3` 白名单派发 `L1` 执行器落地 `tests/run_m4pkg1_tests.py` 与 `tests/m4/game_adapter/__init__.py`，独立运行阶段 1 AST 红线/层间单向依赖/100% 中文 docstring 审计与干净子进程零急切加载探针（核验已落地 4 个源码文件 `0` 违规），新开独立 `Codex / gpt-6.2-sol medium` 线程进行只读异构验收，获 `PASS` 后推进 `S1-T1`。
   3. **给 `S1-T1` 的提示**：`mcp 2.3.0` 的 `ClientSession.call_tool` 在收到 `structuredContent` 时会自动发起 `tools/list` 核对 `outputSchema`，离线内存流 Mock JSON-RPC 服务端需响应 `tools/list` 请求。
+
+---
+
+### 交接窗口 `Session 3` — 2026-12-13（`S1-E3`：两阶段一键验收运行器底座）
+* **认领阶段**：`S1-E3`（执行阶段 3：`tests/run_m4pkg1_tests.py` 两阶段静态审计底座 + `tests/m4/game_adapter/__init__.py`）
+* **阶段结果**：`✅ S1-E3 已完成（Codex gpt-6.2-sol medium R2 独立只读全量复审 VERDICT: PASS，0×P0 / 0×P1 / 0×P2，基线 2f59b6a），下一阶段进入 S1-T1`
+* **执行与异构评审记录**：
+  * **执行器（`L1`：`CodebuddyCli / deepseek-v4.1-flash`）**：参照 `tests/run_m4pkg4_tests.py` 落地 `tests/m4/game_adapter/__init__.py`（包级中文 docstring）与 `tests/run_m4pkg1_tests.py`（`.venv` 自举切换、默认/`-k|--filter`/`--strict-all`/`--with-regression` 四模式与 `0/1/2` 退出码、`LAYER_0/1/2_MODULES` 层级登记表、6 套上游 `REGRESSION_RUNNERS`、支持临时目录注入的 `_audit_game_adapter_ast`、`_run_stage1_static_and_subprocess_audit`、`_run_stage2_pytest`、`_run_stage3_regression` 与 `main`）；
+  * **R1 异构只读评审（`Codex / gpt-6.2-sol medium`）**：`VERDICT: REJECT`（`0×P0 / 6×P1 / 2×P2`）：
+    * `P1-1` 核心包探针共用同一子进程且使用 `assert`（`PYTHONOPTIMIZE=1` 可关闭）；
+    * `P1-2` 阶段 1 失败后仍继续执行阶段 2/3；
+    * `P1-3` 子目录相对导入（`from ...foundation`）及根 `__init__.py`/子目录依赖图存在漏报与自环误报；
+    * `P1-4` 动态导入与 `print`/`sys.stdout` 缺少作用域绑定追踪（`emit = print`、`load = __import__`、跨作用域同名导入覆盖）；
+    * `P1-5` 禁令字面量遗漏可静态求值的 `JoinedStr` / 常量拼接；
+    * `P1-6` 中文 docstring 自检遗漏嵌套类、`async` 方法、条件块内公开定义及 `_visit`/`_record` 辅助函数；
+    * `P2-1` 阶段 2 pytest 用法错误（`exit=4`）被回归失败覆盖；
+    * `P2-2` `.venv` 自举缺少重入保护；
+  * **R1 定向修补与主调复核**：`L1` 执行器一次性彻底闭环全部 8 项问题并跑通 25/25 项反例验证；主调度独立复核 `AST: 12/0`、`STAGE1: 4/0`（3 个核心包逐目标独立子进程零命中 + `game_adapter` 隔离零命中）、`--help=0`、`--filter "__nonexistent_s1_case__"` 自动切入 `.venv` 且归一化返回 `1`，`git status` 仅见白名单 2 文件；
+  * **R2 异构只读全量复审（`Codex / gpt-6.2-sol medium`）**：**`VERDICT: PASS`**（`0×P0 / 0×P1 / 0×P2`，基线 `2f59b6a`，确认全部 8 项 R1 问题闭环、零回归、零越权）；
+* **本会话新增/修改文件清单**：
+  * `[NEW]` `Civ5AgentBridge/tests/run_m4pkg1_tests.py`
+  * `[NEW]` `Civ5AgentBridge/tests/m4/game_adapter/__init__.py`
+  * `[MOD]` `Civ5AgentBridge/docs/M4/game_adapter/M4-Pkg1-S1任务进度.md`（主调度更新进度看板、追踪表、Checklist 与本交接日志）
+* **交接给下一会话的接力起手指令（认领 `S1-T1`）**：
+  1. 先读本文档 §一～§四（重点 §三 `S1-T1` 白名单与 §4.1~§4.5 契约）与冻结版 [`M4-Pkg1-S1验收要求.md`](M4-Pkg1-S1验收要求.md)（`S1-AC-01`、`S1-AC-02`、`S1-AC-04`、`S1-AC-05`、`S1-AC-06`、`S1-AC-07`、`S1-AC-08`）；
+  2. 按 §三 `S1-T1` 白名单派发 `L1` 执行器落地 `tests/m4/game_adapter/test_layer0_config_protocol.py` 与 `tests/m4/game_adapter/test_layer0_session_unit.py`（覆盖配置 ≥10 类反例、双路径解包、四类受控态、错误二分含未知码 Fail-Closed、凭证脱敏、`confirmation_sent` 双值透传、内存流状态机含 `tools/list` 响应、以及调用 `_audit_game_adapter_ast(tmp_path)` 的静态审计器反例单测）；
+  3. 执行 `python Civ5AgentBridge/tests/run_m4pkg1_tests.py --strict-all`（退出码 `0`、零警告）及负向 `--filter "__nonexistent__"`（非零退出码），新开独立 `Codex / gpt-6.2-sol medium` 线程只读评审获 `PASS` 后推进 `S1-T2`。
