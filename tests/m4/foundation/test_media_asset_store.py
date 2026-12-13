@@ -29,6 +29,7 @@ import time
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from civ5_agent_console.orchestrator.foundation import MediaAssetStore
 from civ5_agent_console.orchestrator.foundation._storage import (
@@ -84,7 +85,7 @@ def _make_short_codes() -> list[ShortCodeEntryDTO]:
     return [
         ShortCodeEntryDTO(
             short_code="U1",
-            entity_id=1001,
+            entity_id="0:1001:SCOUT",
             entity_kind=ShortCodeEntityKindEnum.OUR_UNIT,
             display_name="Unit-Alpha",
             x=12,
@@ -93,7 +94,7 @@ def _make_short_codes() -> list[ShortCodeEntryDTO]:
         ),
         ShortCodeEntryDTO(
             short_code="C1",
-            entity_id=2001,
+            entity_id="0:2001(7)",
             entity_kind=ShortCodeEntityKindEnum.OUR_CITY,
             display_name="City-One",
             x=10,
@@ -536,6 +537,12 @@ class TestMediaAssetStore:
         assert local_path.is_file()
         assert local_path.read_bytes() == SAMPLE_PNG_A
 
+        expected_ids = ["0:1001:SCOUT", "0:2001(7)"]
+        raw_meta = json.loads(local_path.with_suffix(".meta.json").read_text(encoding="utf-8"))
+        disk_ids = [entry["entity_id"] for entry in raw_meta["short_codes"]]
+        assert all(type(entity_id) is str for entity_id in disk_ids)
+        assert disk_ids == expected_ids
+
         # 模拟进程重启后的全新实例冷启动解析与元数据无损还原
         cold_store = MediaAssetStore(root_dir=media_root)
         assert cold_store.resolve_local_path(ref.image_ref_id) == local_path
@@ -543,6 +550,8 @@ class TestMediaAssetStore:
         loaded_ref, loaded_codes = await cold_store.get_asset_meta(ref.image_ref_id)
         assert loaded_ref == ref
         assert loaded_codes == short_codes
+        assert all(type(entry.entity_id) is str for entry in loaded_codes)
+        assert [entry.entity_id for entry in loaded_codes] == expected_ids
 
         turn_assets = await cold_store.list_turn_assets("Game_Alpha-1", 3)
         assert turn_assets == [ref]
@@ -888,6 +897,31 @@ class TestMediaAssetStore:
 
         listed = await store.list_turn_assets("g_corrupt_png", 6)
         assert listed == [ref_good]
+
+    async def test_cold_start_rejects_legacy_integer_entity_id_without_rewriting(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """验证冷启动拒绝旧整数实体 ID 并在列举时跳过该资产，防止静默迁移历史元数据。"""
+        media_root = tmp_path / "media"
+        store = MediaAssetStore(root_dir=media_root)
+        ref = await store.put_png(
+            "g_legacy", 8, SAMPLE_PNG_A, _make_viewport(), _make_short_codes()
+        )
+        meta_path = store.resolve_local_path(ref.image_ref_id).with_suffix(".meta.json")
+        raw_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        raw_meta["short_codes"][0]["entity_id"] = 1001
+        atomic_write_json(meta_path, raw_meta)
+        legacy_bytes = meta_path.read_bytes()
+
+        restarted_store = MediaAssetStore(root_dir=media_root)
+        with pytest.raises(MediaAssetNotFoundError) as exc_info:
+            await restarted_store.get_asset_meta(ref.image_ref_id)
+        assert exc_info.value.image_ref_id == ref.image_ref_id
+        assert exc_info.value.details["reason"] == "meta_file_corrupted"
+        assert isinstance(exc_info.value.__cause__, ValidationError)
+        assert await restarted_store.list_turn_assets(ref.game_id, ref.turn_number) == []
+        assert meta_path.read_bytes() == legacy_bytes
 
     async def test_meta_missing_short_codes_rejected_and_explicit_empty_allowed(
         self,

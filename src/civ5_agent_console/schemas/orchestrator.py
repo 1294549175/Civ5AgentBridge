@@ -684,25 +684,40 @@ class ShortCodeEntryDTO(Civ5OrchestratorBaseDTO):
     """本回合地图实体短码与真实游戏实体双向映射条目契约。
 
     做什么：
-        记录单个短码（如 `'U1'`、`'E2'`、`'C1'`、`'X1'`、`'S1'`）对应的真实整数 ID、实体类别、显示名称、
-        最新已知坐标与归属玩家 ID。
+        将地图短码映射到供 LLM 展示与查询的语义化实体标识字符串 `entity_id`。
+        我军和敌军使用 `owner_id:raw_id:Type`，可用 `旧类型->新类型` 表示升级；
+        我城和敌城使用 `owner_id:city_id(人口)`，城邦使用 `城邦短码:城邦ID(人口)`，未知人口写作 `(?)`。
 
     为什么这么做（决策 4）：
-        将全景/局部态势图上的视觉短码徽标与底层 MCP 工具所需的数字 ID 精准锚定，降低大模型坐标与长 ID 幻觉率。
+        为避免共享契约耦合各类实体的编码规则，本 DTO 仅约束标识为非空且无空白的字符串。
+        语义标识与底层 MCP 数字 ID 之间的构造和反解由 Layer 1 的 `game_adapter/short_codes.py` 负责。
     """
 
     short_code: str = Field(min_length=1)
-    entity_id: int
+    entity_id: str = Field(description="供 LLM 展示与查询的语义化实体标识，必填且不得包含空白字符")
     entity_kind: ShortCodeEntityKindEnum
     display_name: str = ""
     x: int | None = None
     y: int | None = None
     owner_player_id: int | None = None
 
-    @field_validator("entity_id", "x", "y", "owner_player_id", mode="before")
+    @field_validator("entity_id", mode="before")
+    @classmethod
+    def _check_entity_id(cls, value: Any) -> str:
+        """在类型转换前拒绝非字符串、空串及任何空白，原样保留合法标识以保证查询一致。
+
+        统一抛出 ValueError，让 Pydantic 包装为 ValidationError，供媒体存储层按既有路径处理。
+        """
+        if not isinstance(value, str):
+            raise ValueError("ShortCodeEntryDTO.entity_id 必须为字符串")
+        if not value or any(ch.isspace() for ch in value):
+            raise ValueError("ShortCodeEntryDTO.entity_id 不能为空或包含空白字符")
+        return value
+
+    @field_validator("x", "y", "owner_player_id", mode="before")
     @classmethod
     def _check_optional_ints_not_bool(cls, value: Any) -> Any:
-        """拦截布尔值混入实体 ID、坐标或玩家 ID。"""
+        """在整数转换前拦截布尔值，避免将其误作坐标或归属玩家 ID。"""
         if value is None:
             return None
         return _reject_bool_as_int(value, "ShortCodeEntryDTO 整数字段")

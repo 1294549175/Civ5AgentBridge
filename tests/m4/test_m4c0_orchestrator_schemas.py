@@ -212,6 +212,51 @@ def test_all_15_orchestrator_strenums_and_m2_risk_domain_alignment() -> None:
     assert ChiefWakeupReasonEnum.CRASH_RECOVERY_RESYNC == "CRASH_RECOVERY_RESYNC"
 
 
+def test_shortcode_entity_id_schema() -> None:
+    """核验对外契约要求必填字符串，避免调用方继续传入数字 ID。"""
+    schema = ShortCodeEntryDTO.model_json_schema()
+    assert schema["properties"]["entity_id"]["type"] == "string"
+    assert "entity_id" in schema["required"]
+
+
+@pytest.mark.parametrize(
+    ("short_code", "kind", "entity_id"),
+    [
+        ("U1", ShortCodeEntityKindEnum.OUR_UNIT, "0:101:SCOUT"),
+        ("U2", ShortCodeEntityKindEnum.OUR_UNIT, "0:102:COMPOSITE_BOWMAN"),
+        ("E1", ShortCodeEntityKindEnum.ENEMY_UNIT, "63:501:BARBARIAN_ARCHER"),
+        ("U1", ShortCodeEntityKindEnum.OUR_UNIT, "0:101:ARCHER->COMPOSITE_BOWMAN"),
+        ("C1", ShortCodeEntityKindEnum.OUR_CITY, "0:1(7)"),
+        ("X1", ShortCodeEntityKindEnum.ENEMY_CITY, "2:8192(5)"),
+        ("X1", ShortCodeEntityKindEnum.ENEMY_CITY, "2:8192(?)"),
+        ("S1", ShortCodeEntityKindEnum.CITY_STATE, "CUL:22(6)"),
+        ("S2", ShortCodeEntityKindEnum.CITY_STATE, "MAR:23(?)"),
+        ("S3", ShortCodeEntityKindEnum.CITY_STATE, "UNK:24(?)"),
+    ],
+)
+def test_shortcode_entity_id_roundtrip(
+    short_code: str, kind: ShortCodeEntityKindEnum, entity_id: str
+) -> None:
+    """验证五类标识原样往返，确保升级箭头和未知人口等信息可供查询。"""
+    entry = ShortCodeEntryDTO(short_code=short_code, entity_kind=kind, entity_id=entity_id)
+    assert entry.entity_id == entity_id
+    _assert_json_roundtrip(entry)
+
+
+@pytest.mark.parametrize(
+    "entity_id",
+    [
+        101, 0, True, False, b"0:101:SCOUT", None, 1.5, [], {},
+        "", "   ", " 0:101:SCOUT", "0:101:SCOUT ", "0:101:COMPOSITE BOWMAN",
+        "0:101:\tSCOUT", "0:101:\nSCOUT", "0:101:\rSCOUT", "0:101:\u3000SCOUT",
+    ],
+)
+def test_shortcode_rejects_invalid_entity_id(entity_id: Any) -> None:
+    """拒绝非字符串、空串和任意位置的空白，确保媒体层能统一捕获校验异常。"""
+    with pytest.raises(ValidationError, match="entity_id"):
+        ShortCodeEntryDTO(short_code="U1", entity_kind=ShortCodeEntityKindEnum.OUR_UNIT, entity_id=entity_id)
+
+
 def test_media_shortcode_and_turn_sync_dtos_roundtrip() -> None:
     """AC-04.3（分组 A）：核验媒体视口、`ImageRefDTO`、短码条目、存活快照、回合同步与单位战术快照 JSON 无损往返。"""
     image_ref = _build_sample_image_ref()
@@ -220,7 +265,7 @@ def test_media_shortcode_and_turn_sync_dtos_roundtrip() -> None:
 
     sc_unit = ShortCodeEntryDTO(
         short_code="U1",
-        entity_id=101,
+        entity_id="0:101:COMPOSITE_BOWMAN",
         entity_kind=ShortCodeEntityKindEnum.OUR_UNIT,
         display_name="第1复合弓手",
         x=14,
@@ -229,7 +274,7 @@ def test_media_shortcode_and_turn_sync_dtos_roundtrip() -> None:
     )
     sc_enemy = ShortCodeEntryDTO(
         short_code="E1",
-        entity_id=501,
+        entity_id="2:501:HORSE_ARCHER",
         entity_kind=ShortCodeEntityKindEnum.ENEMY_UNIT,
         display_name="匈奴骑射手",
         x=16,
@@ -270,6 +315,10 @@ def test_media_shortcode_and_turn_sync_dtos_roundtrip() -> None:
         survival_snapshot=[survival, dead_survival],
     )
     _assert_json_roundtrip(sync_ctx)
+    restored_sync = TurnSyncContextDTO.model_validate_json(sync_ctx.model_dump_json())
+    entity_ids = [entry.entity_id for entry in restored_sync.short_codes]
+    assert entity_ids == ["0:101:COMPOSITE_BOWMAN", "2:501:HORSE_ARCHER"]
+    assert all(type(entity_id) is str for entity_id in entity_ids)
 
     tactical_snap = UnitTacticalSnapshotDTO(
         unit_ref="U1",
@@ -490,7 +539,7 @@ def test_receipts_blockers_tail_sync_and_gate_dtos_roundtrip() -> None:
         local_short_codes=[
             ShortCodeEntryDTO(
                 short_code="U1",
-                entity_id=101,
+                entity_id="0:101:COMPOSITE_BOWMAN",
                 entity_kind=ShortCodeEntityKindEnum.OUR_UNIT,
                 display_name="第1复合弓手",
                 x=14,
@@ -508,6 +557,10 @@ def test_receipts_blockers_tail_sync_and_gate_dtos_roundtrip() -> None:
         fault=fault,
     )
     _assert_json_roundtrip(ro_ok)
+    restored_result = ReadOnlyToolResultDTO.model_validate_json(ro_ok.model_dump_json())
+    local_id = restored_result.local_short_codes[0].entity_id
+    assert local_id == "0:101:COMPOSITE_BOWMAN"
+    assert type(local_id) is str
     _assert_json_roundtrip(ro_fault)
 
     blocker = TurnBlockerSummaryDTO(
