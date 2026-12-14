@@ -18,12 +18,12 @@
 | **所属上级任务** | `M4-Pkg1`（游戏适配器子包 `orchestrator/game_adapter` · [`M4-Pkg1任务进度.md`](M4-Pkg1任务进度.md)） |
 | **本阶段目标范围** | `M4-Pkg1-S2`（Layer 1：感知与纯内存视觉层）含前置受控契约变更 `S2-E0`、短码与摘要、六边形几何与同源双层图例、全 8 图层纯内存渲染、MCP 分页感知与落盘编排、运行器门禁升级、离线单测、真实 `civ5-mcp` MOCK 集成测试、全模式验收与上位文档更新 |
 | **基线提交锚点** | 上位冻结基线 `8ec5f08`，S1 起始 `bebfae0`，本阶段 `S2-Plan` 起始 `c35c908`，`S2-Plan` 冻结提交 `a39a3fd`，**`S2-E0` 再冻结锚点 `beee221`**（完整 SHA：`beee221774cdb4ee64fe922a2c7eb39eca65ab66`） |
-| **本次规划与执行配置** | `S2-T1` 规划器 `Codex / gpt-6.3-astra (medium)`，L3 执行器 `Codex / gpt-6.3-astra (high)`（`T1-A`、`T1-B`、`T1-C` 并行单文件落地），L2 定点修复 `Codex / gpt-6.3-astra (medium)`（R1–R2）及主调度极小参数/断言修补（R3–R10）；R1–R7 三路联合全量只读验收（`Codex / gpt-6.2-sol medium` + `CodeBuddy / deepseek-v4.1-flash` + `CodeBuddy / hy4std`，其中 `hy4std` R1–R7 连续 7 轮全票 `PASS` 后于 R8 触发 `429` 配额上限），经用户批准 R9–R11 改由 `Codex / gpt-6.2-sol (medium)` + `CodeBuddy / deepseek-v4.1-flash` 双路完整全量终审（叠加 `hy4std` R1–R7 记录），双路于 R11 全票签结 **`VERDICT: PASS`** |
-| **前置依赖就绪度** | ✅ 已就绪（`M4-C0 ✅`、`M4-Pkg4 ✅`、`M4-Pkg1-S1 ✅`、`S2-E0 ✅` 锚点 `beee221`、`S2-E1 ✅` 锚点 `20c80ec`、`S2-E2a ✅` 锚点 `5647e89`、`S2-E2b ✅` 锚点 `5154d89`、`S2-E3 ✅` 锚点 `97ccbf4`、`S2-T1 ✅`，`Pillow>=11.0` 已安装，M2 离线快照 `default_turn45_ambush.json` 与 6 份 `turn2_live_smoke_*.json` 可用，当前无指向 `game_adapter` 的 `OPEN` 工单） |
+| **本次规划与执行配置** | `S2-T2` 规划器 `Codex / gpt-6.3-astra (high)`，L3 执行器 `Codex / gpt-6.3-astra (high)`（首版落地），L2 定点修复 `Codex / gpt-6.3-astra (medium)`（R1–R3）及主调度极小 2 处断言修补（R4）；R1–R5 双路联合完整全量只读验收（`Codex / gpt-6.2-astra medium` + `CodeBuddy / deepseek-v4.1-flash high`），双路于 R5 基于终版 blob `6f804be2294c1e73923376b123dfbd8d6c18c9a3` 全票签结 **`VERDICT: PASS`** |
+| **前置依赖就绪度** | ✅ 已就绪（`M4-C0 ✅`、`M4-Pkg4 ✅`、`M4-Pkg1-S1 ✅`、`S2-E0 ✅` 锚点 `beee221`、`S2-E1 ✅` 锚点 `20c80ec`、`S2-E2a ✅` 锚点 `5647e89`、`S2-E2b ✅` 锚点 `5154d89`、`S2-E3 ✅` 锚点 `97ccbf4`、`S2-T1 ✅` 锚点 `03d9c1f`、`S2-T2 ✅`，`Pillow>=11.0` 已安装，M2 离线快照 `default_turn45_ambush.json` 与 6 份 `turn2_live_smoke_*.json` 可用，当前无指向 `game_adapter` 的 `OPEN` 工单） |
 | **S2 验收基线状态** | [`M4-Pkg1-S2验收要求.md`](M4-Pkg1-S2验收要求.md)（**`v1.0` 正式冻结锁定**，2026-12-13 经 `AGY / Gemini 4 Neon (medium)` R2 独立异构复审 `VERDICT: PASS` 且经用户书面确认正式冻结，共 `S2-AC-01` 至 `S2-AC-09`；上位 [`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md) 已于 `S2-E0` 受控升版 `v1.1` 并于 `beee221` 立即再冻结） |
-| **总体完成进度** | `S2-Plan ✅`、`S2-E0 ✅`（锚点 `beee221`，6 份特批受控文件已再冻结）、`S2-E1 ✅`（`short_codes.py`、`digest.py`）、`S2-E2a ✅`（`hex_geometry.py`、`map_legend.py`）、`S2-E2b ✅`（`map_renderer.py`）、`S2-E3 ✅`（`perception.py`、`__init__.py`、`tests/run_m4pkg1_tests.py`）、`S2-T1 ✅`（三份 Layer 1 离线单测合计 `545 passed`，全量 `--strict-all` `920 passed`，R11 终审全票 `PASS`）；`S2-T2` 与 `S2-V1` 待启动 |
-| **当前所处阶段** | `⏳ 待启动 S2-T2（真实 civ5-mcp MOCK 子进程集成）` |
-| **下一推荐接力动作** | 开启新会话认领 **`S2-T2`（真实 `civ5-mcp` MOCK 子进程集成）**，仅在白名单 `T/test_layer1_integration.py` 落地真实 `civ5-mcp --mock-snapshot` 子进程端到端集成测试（分别加载 `default_turn45_ambush.json` 17 格/3 隐藏迷雾敌军与至少 1 份已跟踪 `turn2_live_smoke_*.json` 68 格/12 我军/2 敌军，缩小 `page_size<=25` 实证跨页分页、全景与局部高亮渲染、迷雾隐藏敌军零泄露、经 `tmp_path` 局部 `MediaAssetStorePort` 桩落盘读回与进程树彻底回收），严禁触碰源码、运行器、既有 Layer 0/1 离线测试、原始快照、LIVE 服务及 `beee221` 6 份再冻结文件，严禁创建 `tests/m4/fakes/` 或在 `data/` 遗留文件；完成 `--strict-all` 与 `-k "test_layer1"` 全绿、经独立评审 `PASS` 后交接 `S2-V1`。 |
+| **总体完成进度** | `S2-Plan ✅`、`S2-E0 ✅`（锚点 `beee221`，6 份特批受控文件已再冻结）、`S2-E1 ✅`（`short_codes.py`、`digest.py`）、`S2-E2a ✅`（`hex_geometry.py`、`map_legend.py`）、`S2-E2b ✅`（`map_renderer.py`）、`S2-E3 ✅`（`perception.py`、`__init__.py`、`tests/run_m4pkg1_tests.py`）、`S2-T1 ✅`（三份 Layer 1 离线单测合计 `545 passed`）、`S2-T2 ✅`（`test_layer1_integration.py` 4 例真实 MOCK 子进程端到端集成，`--strict-all` 全量 `924 passed`，R5 双路终审全票 `PASS`）；仅余 `S2-V1` 终审签收待启动 |
+| **当前所处阶段** | `⏳ 待启动 S2-V1（全模式验收、六套回归、多锚点审计与上位回写）` |
+| **下一推荐接力动作** | 开启新会话认领 **`S2-V1`（全模式验收与上位回写）**：按冻结版 [`M4-Pkg1-S2验收要求.md`](M4-Pkg1-S2验收要求.md) §三完整执行运行器全模式（默认、`--strict-all`、`-k "test_layer1"`、负向 `--filter` 退 1、`--with-regression`）、M2/M3/M4-P1/M4-P2/M4-C0/M4-Pkg4 六套回归、仓库根 `.venv\Scripts\pytest.exe` 全量回归与四锚点（`8ec5f08`/`bebfae0`/`c35c908`/`beee221`）历史及净差异审计；经独立跨模型只读终审 `VERDICT: PASS` 后，仅在白名单内填写 `M4-Pkg1-S2验收要求.md` §四 9 项签收表（严禁改动 §二条款正文）、回写上位 `M4-Pkg1任务进度.md`（`S2 ✅`）与本文档，交接 `S3`。 |
 
 ---
 
@@ -80,7 +80,7 @@ flowchart LR
 | **`S2-E2b`** ← E2a | 全 8 层离屏渲染 | `P`、`A/map_renderer.py` | 几何与图例源、感知、入口及测试 | 内存解码尺寸与 PNG 魔数，逐层开关、叠栈、恶意迷雾、无 HUD、图文一致 | 高 · 高复杂度 | 安全遮罩失效或既有图例无法表达绘制结果 | ✅ 已完成 |
 | **`S2-E3`** ← E2b | 感知编排、渐进导出与审计 | `P`、`A/perception.py`、`A/__init__.py`、`tests/run_m4pkg1_tests.py` | 前五模块、Layer 0、测试用例与端口 | 5+2、分页故障、刷新与取消冒烟，六模块审计、优化模式探针及现有 `--strict-all` 全绿 | 很高 · 最高预警 | 接口反复调整、原子发布或审计兼容受阻 | ✅ 已完成 |
 | **`S2-T1`** ← E3 | 离线单测与门禁反例 | `P`、`T/test_layer1_short_codes_digest.py`、`T/test_layer1_renderer_legend.py`、`T/test_layer1_perception_unit.py` | 源码、运行器、既有测试与真实服务 | `--strict-all` 和 `-k "test_layer1"` 有效非零用例全绿，负向零匹配退出 1 | 高 | 测试暴露跨模块规格矛盾或需回修源码 | ✅ 已完成 |
-| **`S2-T2`** ← T1 | 真实 `civ5-mcp` MOCK 子进程集成 | `P`、`T/test_layer1_integration.py` | 源码、运行器、离线测试、原始快照和 LIVE | 真分页、可解码资产与元数据、局部零往返及显式刷新、进程回收，严格套件通过 | 中高 · 重点 | 快照不足以触发分页、子进程泄漏或真实协议不符 | ⏳ 待启动 |
+| **`S2-T2`** ← T1 | 真实 `civ5-mcp` MOCK 子进程集成 | `P`、`T/test_layer1_integration.py` | 源码、运行器、离线测试、原始快照和 LIVE | 真分页、可解码资产与元数据、局部零往返及显式刷新、进程回收，严格套件通过 | 中高 · 重点 | 快照不足以触发分页、子进程泄漏或真实协议不符 | ✅ 已完成 |
 | **`S2-V1`** ← T2 | 全模式验收、上位回写 | `P`、`D/M4-Pkg1-S2验收要求.md`（仅填 §四签收表）、`D/M4-Pkg1任务进度.md` | 源码、测试、上位冻结验收、S2 验收条款正文与模块文档 | §五全模式、六套回归、多锚点审计、九项签收与独立跨模型只读评审 `PASS` | 高 · 重点 | 任一回归失败、锚点异常、评审未通过或证据不足 | ⏳ 待启动 |
 
 ### 3.3 各会话工作量评估与高复杂度/重点会话升级预警
@@ -334,8 +334,8 @@ flowchart LR
 
 ### `S2-T2`：真实 MOCK 集成
 
-- [ ] 真实 `civ5-mcp` MOCK 子进程分别加载 `default_turn45_ambush.json`（17 格，3 个隐藏迷雾敌军）及至少一份已跟踪 `turn2_live_smoke_*.json`（68 格，12 我军、2 敌军）。缩小分页大小至如 25，实证跨页、全景和局部高亮。
-- [ ] 经 `tmp_path` 局部资产端口桩落盘读回，核对零泄露、刷新与清理。零 LIVE 依赖、零快照改动、零孤儿进程与残留，完成评审。
+- [x] 真实 `civ5-mcp` MOCK 子进程分别加载 `default_turn45_ambush.json`（17 格，3 个隐藏迷雾敌军）及至少一份已跟踪 `turn2_live_smoke_*.json`（68 格，12 我军、2 敌军）。缩小分页大小至如 25，实证跨页、全景和局部高亮。
+- [x] 经 `tmp_path` 局部资产端口桩落盘读回，核对零泄露、刷新与清理。零 LIVE 依赖、零快照改动、零孤儿进程与残留，完成评审。
 
 ### `S2-V1`：全模式验收与签收
 
@@ -594,3 +594,35 @@ flowchart LR
   1. 先读本文档 §一、§二、§三（`S2-T2` 精确白名单与禁区）、§四、§五及冻结版 [`M4-Pkg1-S2验收要求.md`](M4-Pkg1-S2验收要求.md)（重点 `S2-AC-07`、`S2-AC-08`、`S2-AC-09`）。
   2. 仅在白名单 `tests/m4/game_adapter/test_layer1_integration.py` 落地真实 `civ5-mcp` MOCK 子进程端到端集成测试：分别加载 `default_turn45_ambush.json`（17 探索格，含 3 个隐藏迷雾敌军）与至少 1 份已跟踪 `turn2_live_smoke_*.json`（68 探索格、12 我军、2 敌军），缩小 `page_size`（如 `<=25`）实证跨页分页、全景与局部高亮渲染、迷雾隐藏敌军零泄露、经 `tmp_path` 局部 `MediaAssetStorePort` 桩落盘读回、局部缓存 0 MCP 与显式刷新，以及 `aclose()` 后进程树 0 孤儿回收（注意 MOCK 模式下 `BridgeStatusDTO.active_session_id` 为空，需显式传 `game_id_override`）。
   3. 严禁触碰源码、运行器、既有 Layer 0/1 离线测试、原始快照、LIVE 服务及 `beee221` 6 份再冻结文件，严禁创建 `tests/m4/fakes/` 或在 `data/` 遗留文件；跑通 `tests/run_m4pkg1_tests.py --strict-all`、`-k "test_layer1"` 与负向 `--filter` 退出 1，经独立评审 `VERDICT: PASS` 后回写本文档并交接 `S2-V1`。
+
+---
+
+### 交接窗口 `Session 7` — 2026-12-14（`S2-T2`：真实 `civ5-mcp` MOCK 子进程端到端集成）
+
+* **认领阶段**　`S2-T2`，起始基线 `HEAD = 03d9c1f`（`S2-E0` 再冻结锚点 `beee221`，`S2-Plan` 起始 `c35c908`，上位冻结基线 `8ec5f08`）。
+* **阶段结果**　✅ **`S2-T2` 已完成并通过 R1–R5 双路联合全量只读终审**（白名单新建 `tests/m4/game_adapter/test_layer1_integration.py` 共 4 例高强度真实子进程集成与载荷扫描反例测试；`--strict-all` 全量 **924 passed** `exit=0`、`-k "test_layer1"` **549 passed** `exit=0`、负向 `--filter` 归一返回 `exit=1`；R5 双路终审 `Codex / gpt-6.2-astra medium` **`VERDICT: PASS`** `0×P0 / 0×P1 / 0×P2` + `CodeBuddy / deepseek-v4.1-flash high` **`VERDICT: PASS`** `0×P0 / 0×P1 / 1×P2` 非阻断冗余变量观察，共同核验终版 blob `6f804be2294c1e73923376b123dfbd8d6c18c9a3`），下一阶段进入 **`S2-V1`**。
+* **调度、规划、执行与 R1–R5 联合评审闭环记录**
+  * **只读规划器**（`Codex / gpt-6.3-astra high`）：实测核对 `default_turn45_ambush.json`（17 探索格，3 隐藏未探索敌军 `2:901/902/903`）与选定 `turn2_live_smoke_mcp_20261203_132147.json`（68 探索格、12 我军 / 2 可见敌军，含跨阵营共享 `raw_id=16385` 及同格双我军），锁定 `page_size=10`（实证 Turn 45 2 页 / Turn 2 7 页跨页）、第 2 回合非空跨 X 接缝双段矩形 `(29,2,39,24)`（19 格 / 2 页）+ `(0,2,11,24)`（6 格 / 1 页）、局部 `tmp_path` `_DiskAssetStore`（符合 `MediaAssetStorePort` 协议）与透明 `_RecordingMcpSession` 代理，确认无源码或白名单阻塞。
+  * **L3 首版落地**（`Codex / gpt-6.3-astra high`）：单段落地 `test_layer1_integration.py`（532 行，3 组参数化端到端实例：`turn45-border`、`turn45-no-border`、`turn2-border`），一次跑通 `--strict-all` 与 `-k "test_layer1"`。
+  * **R1–R5 双路联合全量只读评审与闭环**（验收器 A：`Codex / gpt-6.2-astra medium`；验收器 B：`CodeBuddy / deepseek-v4.1-flash high`；定点修复：L2 `Codex / gpt-6.3-astra medium` + R4 主调度 2 处极小断言修补）：
+    * **R1 → R2**：闭环 A 的 `4×P1 / 3×P2` 与 B 的 `2×P2`（补齐刷新后窗口外逐格不变与完整接缝请求轨迹、结构化迷雾与双格式坐标 token `"(17, 17)"`/`"17,17"` 及逐次渲染即时缓存核查、SDK 强杀计数 `== 0` 与全部进程自然退出、`data/` 运行前后完整文件/目录/不可访问路径清单比对、`survival_snapshot` 逐项精确对账、全景资产短码精确全量对账 Turn 45=5 / Turn 2=15 及末次重读旧资产不可变、焦点邻域像素变化与动态说明绘制状态核对）；R2 B 签结 **`PASS`**。
+    * **R2 → R3**：闭环 A 的 `1×P1 / 4×P2`（补齐对外载荷任意位置 `data:image/` 与 PNG Base64 及映射键递归扫描并新增 `test_forbidden_payload_scan` 1×1 PNG 反例、刷新期望脱离生产 `_sanitize` 独立构造、5 类真实 MCP 响应独立对账 `scalar_digest` 与可见敌军统计、Win32 进程枚举仅接受 `ERROR_NO_MORE_FILES(18)` 与关闭前根 PID 核验、空 `active_session_id` 故障精确指向 `get_bridge_status` 且唯一调用）；R3 B 签结 **`PASS`**。
+    * **R3 → R4**：闭环 A 的 `1×P1 / 2×P2`（载荷扫描兼顾对象 `__dict__` 额外属性与循环引用并补 `LocalMapResult` 子类 `preview` 反例、常规与跨接缝刷新前在窗口内注入 `STALE_IMPROVEMENT_SENTINEL` 实证真实响应覆盖缓存、`scalar_digest` 标量段与尾部全景动态说明段分别对账）；R4 B 签结 **`PASS`**。
+    * **R4 → R5（终审）**：闭环 A 最后 `2×P2`（`focus_path` 与 `plain_path` 双图同做三隐藏坐标 `UNEXPLORED` 雾色像素断言、最终资产清单与磁盘 `*.png`/`*.meta.json`/`iterdir()` 精确 ID 集合对账），**R5 双路 2/2 全票签结 `VERDICT: PASS`**（A：`0×P0 / 0×P1 / 0×P2`；B：`0×P0 / 0×P1 / 1×P2` 非阻断 `refresh_start` 冗余变量观察）。
+* **本会话新增/修改文件清单（严格 100% 落入 `S2-T2` 精确白名单，零触碰源码、运行器、既有测试、原始快照与 `beee221` 6 份再冻结文件）**
+  * `[NEW]` `Civ5AgentBridge/tests/m4/game_adapter/test_layer1_integration.py`（blob `6f804be2294c1e73923376b123dfbd8d6c18c9a3`，874 行，4 例，AST 中文 docstring 39/39 覆盖率 100%）
+  * `[MOD]` `Civ5AgentBridge/docs/M4/game_adapter/M4-Pkg1-S2任务进度.md`（仅阶段交接回写）
+* **主调度与 R5 终审实测命令与真实退出码（均在 `Civ5AgentBridge` 目录执行）**
+  * `.venv\Scripts\python.exe -B -m pytest tests/m4/game_adapter/test_layer1_integration.py -v -W error -p no:cacheprovider` → `exit=0`（`4 passed in 6.49s`）
+  * `.venv\Scripts\python.exe -B tests/run_m4pkg1_tests.py --strict-all -p no:cacheprovider` → `exit=0`（阶段 1 `9/9`、AST `12/12` 审计 10 源码文件零违规、三核心包普通与 `PYTHONOPTIMIZE=1` 6 探针 0 命中、全部 7 份测试文件正式收集齐全、**`924 passed in 41.90s`**、`-W error` 零告警）
+  * `.venv\Scripts\python.exe -B tests/run_m4pkg1_tests.py -k "test_layer1" -p no:cacheprovider` → `exit=0`（`549 passed, 375 deselected`）
+  * `.venv\Scripts\python.exe -B tests/run_m4pkg1_tests.py --filter "__nonexistent_s2_case__" -p no:cacheprovider` → `exit=1`（`924 deselected`，pytest 退出码 5 归一返回 1）
+  * 多锚点与再冻结审计（`beee221` 6 份再冻结文件零净差异/零后续历史、`8ec5f08` `data/` 零差异、`tests/m4/fakes/` 不存在、`data/` 前后清单与快照 SHA-256 一致）→ `exit=0`（`MULTIANCHOR_REFREEZE_OK`）
+* **未决风险与注意事项（供 `S2-V1` 关注）**
+  * 本阶段全部 7 份 `game_adapter` 测试文件（Layer 0 三份 + Layer 1 四份）均已齐全落盘并纳入 `tests/run_m4pkg1_tests.py` 全门禁。
+  * 本机既有 `data/runtime/` 含已忽略文件及少量权限受限目录，属环境既有机内运行态，审计时按冻结验收要求排除 `!! data/runtime/` 即可。
+  * `S2-V1` 期间严禁修改任何源码、测试、上位冻结验收文档或 `M4-Pkg1-S2验收要求.md` §二条款正文（仅允许填写 §四签收表）。
+* **交接给下一会话的接力起手指令（认领 `S2-V1`：全模式验收、六套回归与上位回写）**
+  1. 先读本文档 §一、§三、§五及冻结版 [`M4-Pkg1-S2验收要求.md`](M4-Pkg1-S2验收要求.md) §二–§四。
+  2. 严格按 `M4-Pkg1-S2验收要求.md` §三清单依次执行：`run_m4pkg1_tests.py` 默认、`--strict-all`、`-k "test_layer1"`、负向 `--filter`（退 1）、`--with-regression`；M2 / M3 / M4-P1 / M4-P2 / M4-C0（`--strict-all`）/ M4-Pkg4（`--strict-all`）六套回归；仓库根 `.venv\Scripts\pytest.exe` 全量回归；四锚点（`8ec5f08` / `bebfae0` / `c35c908` / `beee221`）历史与净差异审计。
+  3. 汇总 `S2-E0` ~ `S2-T2` 与 `S2-V1` 独立跨模型只读终审 `VERDICT: PASS` 证据，在白名单内填写 `M4-Pkg1-S2验收要求.md` §四 9 项签收表、回写上位 `M4-Pkg1任务进度.md`（`S2 ✅`）与本文档，完成 `M4-Pkg1-S2` 结项并交接 `S3`。
