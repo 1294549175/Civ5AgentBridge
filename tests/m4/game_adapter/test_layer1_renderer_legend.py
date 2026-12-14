@@ -11,7 +11,7 @@ import math
 import os
 import re
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 import pytest
 
 from civ5_agent_console.orchestrator.game_adapter.hex_geometry import (
@@ -864,6 +864,193 @@ def test_unit_hp_without_maximum_cannot_change_badge(kind):
         images.append(image)
     _same(images[0], images[1])
     _same(images[0], images[2])
+
+
+def _terrain_extent(viewport, view):
+    """分五次按格号换色，从 PNG 的差分位还原各像素所属格，独立测量裁后范围。"""
+    cells = sorted(view.canonical_to_unwrapped)
+    assert len(cells) == 19
+    base, result = _draw([_tile(c) for c in cells], viewport)
+    sources = Image.new("L", base.size)
+    for bit in range(len(cells).bit_length()):
+        tiles = [_tile(c, terrain="TERRAIN_DESERT") if i & (1 << bit) else _tile(c)
+                 for i, c in enumerate(cells, 1)]
+        changed, _ = _draw(tiles, viewport)
+        mask = _diff(base, changed).getchannel("R").point(lambda v: (1 << bit) if v else 0)
+        sources = ImageChops.add(sources, mask)
+    counts = sources.histogram()
+    assert not any(counts[len(cells) + 1:])
+    actual = [view.canonical_to_unwrapped[c] for i, c in enumerate(cells, 1) if counts[i]]
+    xs, ys = zip(*actual)
+    return result.metadata, (min(xs), min(ys), max(xs), max(ys))
+
+
+@pytest.mark.parametrize("x", [5, 0])
+@pytest.mark.parametrize("zoom", [1, 1.96, 10])
+def test_cropped_extent_matches_terrain_and_empty_map(x, zoom):
+    """实图、空地图和说明共用裁后几何范围，原半径窗口仍供上游刷新。"""
+    viewport = _viewport(center=(x, 4), zoom=zoom)
+    view = _transform(viewport)
+    assert view.unwrapped_bounds == (x - 2, 2, x + 2, 6)
+    meta, bounds = _terrain_extent(viewport, view)
+    assert bounds == {1: (x - 2, 2, x + 2, 6), 1.96: (x - 2, 2, x + 1, 6), 10: (x, 4, x, 4)}[zoom]
+    rects = split_wrap_rect(bounds, WORLD)
+    _, blank = _draw([], viewport)
+    for actual in (meta, blank.metadata):
+        assert actual.unwrapped_bounds == bounds and actual.canonical_rects == rects
+        assert actual.zoom_scale == zoom
+        text = build_dynamic_view_description(actual)
+        assert f"展开坐标区间 {bounds}" in text and f"归一化合法区间 {list(rects)}" in text
+        assert ("跨接缝拆为多段" in text) == (x == 0 and zoom != 10)
+
+
+def test_cropped_corner_outside_hex_cannot_supply_badge():
+    """东北格外接框碰到画角但斜边未入画，不能把徽标钳制到别的可见格上。"""
+    viewport = _viewport([BADGES], zoom=3.5, size=(400, 640))
+    view = _transform(viewport)
+    coord = (6, 6)
+    vertices = hex_vertices(coord, view)
+    assert min(x for x, _ in vertices) < 375 and max(y for _, y in vertices) > 25
+    assert all(y - (x - 375) / math.sqrt(3) < 25 for x, y in vertices)
+    tiles = [_tile(c) for c in view.canonical_to_unwrapped if c != coord]
+    code = _entry("U41", Kind.OUR_UNIT, "1:41:WARRIOR", 1, coord)
+    before, _ = _draw(tiles, viewport)
+    after, result = _draw([*tiles, _tile(coord, friendly_units=[_friendly()])], viewport, [code])
+    _same(before, after)
+    assert not result.short_codes
+
+
+@pytest.mark.parametrize("x", [5, 0])
+@pytest.mark.parametrize("zoom", [1, 1.96, 10])
+def test_cropped_focus_individual_pixel_contributions(x, zoom):
+    """逐个撤销焦点并保留普通徽标，核对最终像素贡献、坐标、短码和动态说明。"""
+    viewport = _viewport([BADGES, FOCUS], center=(x, 4), zoom=zoom)
+    people = {(x, 4): 41, (x, 6): 42, ((x - 2) % 11, 4): 43}
+    codes = [_entry(f"U{i}", Kind.OUR_UNIT, f"1:{i}:WARRIOR", 1, c) for c, i in people.items()]
+    tiles = [_tile(c, friendly_units=[_friendly().model_copy(update={"unit_id": people[c]})])
+             if c in people else _tile(c) for c in _transform(viewport).canonical_to_unwrapped]
+    focus = tuple(e.short_code for e in codes)
+    image, result = _draw(tiles, viewport, codes, TacticalOverlayInput(focus_short_codes=focus))
+    contributing = []
+    for entry in codes:
+        other = tuple(code for code in focus if code != entry.short_code)
+        minus, _ = _draw(tiles, viewport, codes, TacticalOverlayInput(focus_short_codes=other))
+        if _diff(image, minus).getbbox():
+            contributing.append(entry)
+    expected = tuple(e.short_code for e in contributing)
+    coords = tuple(sorted((e.x, e.y) for e in contributing))
+    assert expected == (focus if zoom == 1 else ("U41",))
+    if zoom == 1.96:
+        assert {e.short_code for e in result.short_codes} == {"U41", "U42"}
+        no_north, _ = _draw(tiles, viewport, codes[:1], TacticalOverlayInput(focus_short_codes=focus))
+        assert _diff(image, no_north).crop((320, 25, 400, 55)).getbbox()
+    assert result.metadata.focus_coords == coords and result.metadata.focus_short_codes == expected
+    lines = build_dynamic_view_description(result.metadata).splitlines()
+    assert f"高亮焦点坐标 {list(coords)}" in lines and "高亮焦点短码 " + "、".join(expected) in lines
+
+
+@pytest.mark.parametrize("x", [5, 0])
+@pytest.mark.parametrize("zoom", [1, 1.96, 10])
+def test_cropped_labels_complete_inside_frame(labels, x, zoom):
+    """按实际锚点逐字串核对 PNG 的不透明笔画和描边，边框内不留残字。"""
+    viewport = _viewport([BADGES, FOCUS], center=(x, 4), zoom=zoom)
+    view = _transform(viewport)
+    tiles = [_tile(c, friendly_units=[_friendly()]) if c == view.center else _tile(c)
+             for c in view.canonical_to_unwrapped]
+    code = _entry("U41", Kind.OUR_UNIT, "1:41:WARRIOR", 1, view.center)
+    image, _ = _draw(tiles, viewport, [code], TacticalOverlayInput(focus_coords=(view.center,)))
+    required = {f"({a},{b})" for a, b in view.canonical_to_unwrapped
+                if 25 <= hex_center((a, b), view)[0] < 775 and 25 <= hex_center((a, b), view)[1] < 615}
+    assert len(required) == {1: 19, 1.96: 7, 10: 1}[zoom]
+    found = set()
+    font = ImageFont.load_default(size=14)
+    for (px, py), text in tuple(labels):
+        if not text.startswith("(") or px == 12 or py == 12:
+            continue
+        ref = Image.new("RGBA", (80, 40))
+        u, v = int(px) - 40, int(py) - 20
+        ImageDraw.Draw(ref).text((px - u, py - v), text, anchor="mm", font=font, fill=(234, 237, 241),
+                                 stroke_width=1, stroke_fill=(12, 14, 20))
+        left, top, right, bottom = ref.getbbox()
+        assert 25 <= u + left < u + right <= 775 and 25 <= v + top < v + bottom <= 615, text
+        opaque = ref.getchannel("A").point(lambda a: 255 if a == 255 else 0)
+        actual = image.crop((u, v, u + 80, v + 40))
+        difference = Image.composite(_diff(actual, ref), Image.new("RGB", ref.size), opaque)
+        assert opaque.getbbox() and not difference.getbbox(), (text, px, py)
+        found.add(text)
+    assert required <= found
+
+
+@pytest.mark.parametrize(("x", "offset", "zoom", "size", "city"), [
+    (5, (-2, 0), 1.45, (800, 640), False),
+    (0, (-2, 0), 1.51, (800, 640), True),
+    (5, (2, 0), 1.45, (800, 640), True),
+    (0, (2, 0), 1.58, (801, 641), False),
+    (5, (0, 2), 1.80, (800, 640), False),
+    (0, (0, -2), 1.80, (800, 640), False),
+    (5, (-2, 1), 2.55, (1024, 640), True),
+    (0, (1, -1), 2.55, (1024, 640), True),
+    (0, (-2, -1), 2.60, (1024, 640), False),
+    (5, (1, 1), 2.60, (1024, 640), False),
+])
+def test_clipped_cell_coordinate_png(monkeypatch, x, offset, zoom, size, city):
+    """从最终 PNG 差分反推锚点，逐像素复核完整描边、所属格及徽标血条避让。"""
+    viewport = _viewport([BADGES] if city else (), center=(x, 4), zoom=zoom, size=size)
+    view = _transform(viewport)
+    coord = ((x + offset[0]) % WORLD.width, 4 + offset[1])
+    tiles, codes = [_tile(coord)], []
+    if city:
+        town = ExploredTileCityDTO(city_id=31, owner_id=1, pop=7, name="都城", hp=100, max_hp=200)
+        tiles = [_tile(coord, city=town)]
+        codes = [_entry("C3", Kind.OUR_CITY, "1:31(7)", 1, coord)]
+    image, _ = _draw(tiles, viewport, codes)
+    color = (234, 237, 241)
+    original = ImageDraw.ImageDraw.text
+
+    def omit_cell_text(draw, xy, text, *args, **kwargs):
+        """仅去掉格内坐标，保留边缘刻度、徽标和血条作为像素基准。"""
+        if kwargs.get("fill") != color:
+            return original(draw, xy, text, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ImageDraw.ImageDraw, "text", omit_cell_text)
+        baseline, _ = _draw(tiles, viewport, codes)
+        if city:
+            plain, _ = _draw(tiles, viewport)
+    changed = _diff(image, baseline).getbbox()
+    assert changed, (coord, hex_center(coord, view))
+    text = f"({coord[0]},{coord[1]})"
+    font = ImageFont.load_default(size=14)
+    glyph = Image.new("RGBA", (80, 40))
+    ImageDraw.Draw(glyph).text((40, 20), text, anchor="mm", font=font, fill=color,
+                               stroke_width=1, stroke_fill=(12, 14, 20))
+    left, top, _, _ = glyph.getbbox()
+    origin = changed[0] - left, changed[1] - top
+    expected = baseline.copy()
+    expected.alpha_composite(glyph, dest=origin)
+    _same(image, expected)
+    point = origin[0] + 40, origin[1] + 20
+    box = ImageDraw.Draw(glyph).textbbox(point, text, anchor="mm", font=font, stroke_width=1)
+    assert 25 <= box[0] < box[2] <= size[0] - 25 and 25 <= box[1] < box[3] <= size[1] - 25
+    mask = Image.new("L", size)
+    ImageDraw.Draw(mask).polygon(hex_vertices(coord, view), fill=255)
+    assert mask.crop(box).getextrema() == (255, 255)
+    if city:
+        assert _count(baseline, GREEN) and _count(baseline, TRACK)
+        badge = _diff(baseline, plain).getbbox()
+        assert box[2] + 2 <= badge[0] or badge[2] + 2 <= box[0] or (
+            box[3] + 2 <= badge[1] or badge[3] + 2 <= box[1])
+
+
+def test_clipped_sliver_cannot_borrow_neighbor_pixels(labels):
+    """左侧仅剩窄条，右侧同色已探索邻格不能为它补足文字宽度。"""
+    viewport = _viewport(zoom=1.88)
+    view = _transform(viewport)
+    sliver, neighbor = (3, 4), (4, 4)
+    assert 0 < max(x for x, _ in hex_vertices(sliver, view)) - 25 < 15
+    image, _ = _draw([_tile(sliver), _tile(neighbor)], viewport)
+    assert [s for (x, y), s in labels if x >= 25 and y >= 25] == ["(4,4)"]
+    assert not _count(image, (234, 237, 241), (25, 25, 40, 615))
 
 
 def test_coordinate_ticks_local_labels_and_no_global_hud(labels):

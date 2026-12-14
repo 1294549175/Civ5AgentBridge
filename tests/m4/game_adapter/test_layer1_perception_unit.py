@@ -16,6 +16,7 @@ import json
 import logging
 from pathlib import Path
 import threading
+from types import SimpleNamespace
 from typing import Any
 
 from PIL import Image
@@ -32,7 +33,7 @@ from civ5_agent_console.orchestrator.game_adapter.perception import (
     LocalMapResult, PerceptionService, PerceptionServiceConfig, TurnPerceptionCache,
 )
 from civ5_agent_console.orchestrator.game_adapter.protocol import (
-    McpOutcomeKind, McpToolCallOutcome, build_adapter_fault_error,
+    McpOutcomeKind, McpToolCallOutcome, build_adapter_fault_error, unpack_mcp_tool_result,
 )
 from civ5_agent_console.orchestrator.game_adapter.short_codes import StickyShortCodeResolver
 from civ5_agent_console.orchestrator.ports import (
@@ -41,7 +42,7 @@ from civ5_agent_console.orchestrator.ports import (
 from civ5_agent_console.schemas.bridge import BridgeStatusDTO, HeartbeatDTO
 from civ5_agent_console.schemas.diplomacy import CityStateInfoDTO, CityStatesOverviewDTO
 from civ5_agent_console.schemas.game_state import (
-    EconomyDTO, EnemyUnitDTO, EmpireIntelDTO, TurnOverviewDTO, UnitSummaryDTO, VisibilitySummaryDTO,
+    EconomyDTO, EnemyCityDTO, EnemyUnitDTO, EmpireIntelDTO, TurnOverviewDTO, UnitSummaryDTO, VisibilitySummaryDTO,
 )
 from civ5_agent_console.schemas.orchestrator import (
     ImageRefDTO, MapViewportSpecDTO, ShortCodeEntryDTO, TacticalOverlayEnum as Layer, TurnSyncContextDTO,
@@ -933,6 +934,256 @@ def _scan_public(value: Any, *, forbidden=()):
     elif isinstance(value, (Sequence, set, frozenset)):
         for item in value:
             _scan_public(item, forbidden=forbidden)
+
+
+def _wire_states(states):
+    """走实际服务端全量导出和客户端协议解包，重现缺省字段在线上丢失来源的问题。"""
+    from civ5_agent_console.mcp_server.server import _serialize_dto
+
+    payload = json.loads(json.dumps(_serialize_dto(states)))
+    result = SimpleNamespace(is_error=False, content=[], structured_content=payload)
+    outcome = unpack_mcp_tool_result(STATES, result, expected_model=CityStatesOverviewDTO)
+    assert outcome.kind is McpOutcomeKind.OK
+    return outcome.model
+
+
+async def _scan_disclosure(rig, context, local, forbidden):
+    """逐次检查公开缓存、索引、解析别名、图文和磁盘记录，防止只清理显示文本。"""
+    resolver = rig.service.resolver
+    entries = resolver.list_active_entries()
+    for entry in entries:
+        assert resolver.resolve_entity(entry.short_code) == entry
+        assert resolver.resolve_entity(entry.entity_id) == entry
+    assert all(resolver.resolve_entity(name) is None for name in forbidden)
+    ref = context.overview_image_ref if local is None else local.image_ref
+    meta = await rig.store.get_asset_meta(ref.image_ref_id)
+    raw = json.loads((rig.store.root / f"{ref.image_ref_id}.meta.json").read_text(encoding="utf-8"))
+    _scan_public((rig.service.cache, context, local, resolver.format_index_markdown(), entries, meta, raw),
+                 forbidden=forbidden)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fog", [False, True])
+@pytest.mark.parametrize("case,expected", [
+    ("absent", ""), ("unmet", ""), ("implicit", ""), ("placeholder", ""),
+    ("wire_implicit", ""), ("wire_explicit", ""), ("role_conflict", ""),
+    ("conflict", ""), ("mixed", ""), ("degraded", ""), ("undated", ""),
+    ("ally", ""), ("minor", "已遇城邦"),
+])
+async def test_enemy_city_owner_disclosure(rig, fog, case, expected):
+    """两路归属名均须由本回合证据重建，重绘、同城刷新和切局均不得复用原名。"""
+    session, service = rig.session, rig.service
+    secrets = ("OVERVIEW_PRIVATE_OWNER", "INTEL_PRIVATE_OWNER", "PRIVATE_ALLY", "PRIVATE_OTHER")
+    city = EnemyCityDTO(
+        city_id="2:19", owner_id=2, owner_name=secrets[0], name="公开城市", x=3, y=2,
+        hp=100, pop=7, in_fog=fog, is_at_war=True, is_minor_civ=case == "minor",
+    )
+    session.models[OVERVIEW].visible_enemy_cities = [city]
+    session.models[INTEL].visibility = VisibilitySummaryDTO(
+        visible_enemy_cities=[city.model_copy(update={"owner_name": secrets[1]})],
+    )
+    session.tiles = [_tile(3, 2, fog=fog, city=ExploredTileCityDTO(city_id=19, owner_id=2, name=city.name, pop=7))]
+    ally = CityStateInfoDTO(
+        player_id=27, team_id=27, name="日内瓦", ally_player_id=2,
+        ally_name=" UNMET " if case == "placeholder" else (expected or secrets[2]),
+    )
+    if case not in ("implicit", "wire_implicit"):
+        ally.ally_is_unmet = case == "unmet"
+    if case not in ("implicit", "wire_implicit", "wire_explicit"):
+        ally.ally_influence = 72
+    states = [ally]
+    if case == "minor":
+        states = [CityStateInfoDTO(player_id=2, team_id=2, name="已遇城邦")]
+    elif case == "absent":
+        states = []
+    elif case in ("conflict", "mixed"):
+        states.append(CityStateInfoDTO(
+            player_id=28, team_id=28, name="里加", ally_player_id=2,
+            ally_name=secrets[3], ally_is_unmet=case == "mixed", ally_influence=80,
+        ))
+    elif case == "role_conflict":
+        states.append(CityStateInfoDTO(player_id=2, team_id=2, name="已遇城邦"))
+    elif case == "degraded":
+        session.script[STATES] = _failure(STATES, "reject")
+    session.models[STATES] = CityStatesOverviewDTO(
+        active_player=1, city_states=states, met_city_state_count=len(states),
+        **({} if case == "undated" else {"turn": 12}),
+    )
+    if case not in ("implicit", "undated"):
+        # 按服务端完整导出、客户端重新校验。省略标志和显式 False 在线上不可区分。
+        payload = session.models[STATES].model_dump(mode="json")
+        if case in ("wire_implicit", "wire_explicit"):
+            assert ("ally_is_unmet" in ally.model_fields_set) == (case == "wire_explicit")
+            assert payload["city_states"][0]["ally_is_unmet"] is False
+            explicit = ally.model_copy(update={"ally_is_unmet": False})
+            assert payload["city_states"][0] == explicit.model_dump(mode="json")
+        session.models[STATES] = _wire_states(session.models[STATES])
+        if states:
+            assert "ally_is_unmet" in session.models[STATES].city_states[0].model_fields_set
+    before = deepcopy(session.models)
+    context = await service.sync_turn_context()
+    assert [call[0] for call in session.calls] == [*REQUIRED, *OPTIONAL]
+    for refresh in (None, False, True):
+        if refresh:
+            session.tiles[0].city.pop = 8
+        local = None if refresh is None else await service.inspect_local_map(_view(), refresh_tiles=refresh)
+        cache = service.cache
+        copies = [cache.overview.visible_enemy_cities, cache.intel.visibility.visible_enemy_cities]
+        assert [[c.owner_name for c in row] for row in copies] == [[expected], [expected]]
+        if cache.city_states is not None:
+            assert all(cs.ally_name is None for cs in cache.city_states.city_states)
+        if case == "minor":
+            assert expected in context.scalar_digest
+            assert expected in service.resolver.format_index_markdown()
+        for row in copies:
+            assert row == [city.model_copy(update={"owner_name": expected, "pop": None if refresh else 7})]
+        assert any(o.x == 3 and o.y == 2 and o.population == (8 if refresh else 7) for o in cache.observations)
+        assert cache.short_codes and [c.short_code for c in cache.short_codes] == [c.short_code for c in context.short_codes]
+        assert len(session.calls) == (8 if refresh else 7)
+        await _scan_disclosure(rig, context, local, secrets)
+        assert session.models == before
+
+    if expected:
+        session.script[STATES] = _failure(STATES, "reject")
+        switched = await service.sync_turn_context(game_id_override="game-B")
+        assert switched.game_id == "game-B"
+        await _scan_disclosure(rig, switched, None, (*secrets, expected))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", [
+    "wire_missing", "wire_zero", "missing_turn", "missing_player", "missing_overview_player",
+    "count", "duplicate", "role", "self_role", "placeholder", "player_zero",
+])
+async def test_minor_name_disclosure(rig, case):
+    """对照零值碰撞与正常玩家零，核对城邦名在观察、双路归属及重建索引中的一致性。"""
+    session, service = rig.session, rig.service
+    turn = 0 if case in ("wire_missing", "wire_zero") else 12
+    overview = session.models[OVERVIEW]
+    overview.turn_number = session.models[META].current_turn = session.models[NOTES].turn_number = turn
+    overview.active_player_id = 0
+    if case == "missing_overview_player":
+        overview.model_fields_set.discard("active_player_id")
+    owner = 0 if case == "self_role" else 22
+    name = "UNKNOWN" if case == "placeholder" else "MINOR_SENTINEL"
+    city = EnemyCityDTO(city_id=f"{owner}:19", owner_id=owner, name="公开城市", owner_name="PRIVATE_OV",
+                        x=3, y=2, hp=100, pop=7, is_minor_civ=True)
+    overview.visible_enemy_cities = [city]
+    session.models[INTEL].visibility = VisibilitySummaryDTO(
+        visible_enemy_cities=[city.model_copy(update={"owner_name": "PRIVATE_INTEL"})],
+    )
+    session.tiles = [_tile(3, 2, city=ExploredTileCityDTO(city_id=19, owner_id=owner, name=city.name, pop=7))]
+    minor = CityStateInfoDTO(player_id=owner, team_id=owner, name=name, capital_x=3, capital_y=2)
+    rows = [minor]
+    if case == "duplicate":
+        rows.extend([minor.model_copy(update={"name": "PRIVATE_DUPLICATE"}), minor])
+    if case == "role":
+        rows.append(CityStateInfoDTO(player_id=23, team_id=23, name="里加", ally_player_id=owner,
+                                     ally_name="PRIVATE_ROLE", ally_influence=70))
+    states = CityStatesOverviewDTO(city_states=rows, met_city_state_count=len(rows))
+    if turn == 0:
+        implicit = _wire_states(states)
+        explicit = _wire_states(states.model_copy(update={"turn": 0, "active_player": 0}))
+        assert not {"turn", "active_player"} & states.model_fields_set
+        assert {"turn", "active_player"} <= implicit.model_fields_set
+        assert implicit == explicit and (implicit.turn, implicit.active_player) == (0, 0)
+        states = implicit if case == "wire_missing" else explicit
+    else:
+        if case != "missing_turn":
+            states.turn = turn
+        if case != "missing_player":
+            states.active_player = 0
+        if case == "count":
+            states.met_city_state_count = 0
+    session.models[STATES] = states
+    before = deepcopy(session.models)
+    expected = name if case == "player_zero" else ""
+    secrets = ("PRIVATE_OV", "PRIVATE_INTEL", "PRIVATE_DUPLICATE", "PRIVATE_ROLE")
+    if not expected and case != "placeholder":
+        secrets += (name,)
+    context = await service.sync_turn_context()
+    for refresh in (None, False, True):
+        local = None if refresh is None else await service.inspect_local_map(_view(), refresh_tiles=refresh)
+        cache = service.cache
+        assert cache.city_states.city_states[0].name == expected
+        assert cache.overview.visible_enemy_cities[0].owner_name == expected
+        assert cache.intel.visibility.visible_enemy_cities[0].owner_name == expected
+        assert service.resolver.resolve_entity(owner, "PLAYER").display_name == expected
+        assert [o.display_name for o in cache.observations if o.key.owner_player_id == owner] == [expected]
+        await _scan_disclosure(rig, context, local, secrets)
+        assert session.models == before
+    assert [c[0] for c in session.calls] == [*REQUIRED, *OPTIONAL, MAP]
+    if expected:
+        assert expected in context.scalar_digest and expected in context.short_code_table_md
+        states.city_states[0].name = "新城邦"
+        switched = await service.sync_turn_context("game-B")
+        assert "新城邦" in switched.short_code_table_md
+        await _scan_disclosure(rig, switched, None, (*secrets, expected))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("met", ["false", True, False])
+async def test_mock_ally_disclosure(rig, met):
+    """用生产 MOCK 验证字符串与布尔真值的同形披露，保留编号、影响力和未遇标志。"""
+    from civ5_agent_console.mcp_server._mock_v2_diplo import ensure_diplomacy_state, get_city_states_overview
+
+    sandbox = SimpleNamespace(_v2_extensions={}, _turn_number=12, _war_teams=set())
+    state = ensure_diplomacy_state(sandbox)
+    major = state["major_civs"][3]
+    major["name"] = "PRIVATE_MOCK"
+    major["met"] = True
+    positive = _wire_states(get_city_states_overview(sandbox))
+    major["met"] = met
+    states = _wire_states(get_city_states_overview(sandbox))
+    source = states.city_states[0]
+    assert (states == positive) is (met is not False)
+    if met is False:
+        assert source.ally_is_unmet and source.ally_name == "UNMET"
+    else:
+        assert (source.ally_player_id, source.ally_name, source.ally_influence) == (3, major["name"], 72)
+    session = rig.session
+    session.models[STATES] = states
+    session.models[OVERVIEW].active_player_id = 0
+    city = EnemyCityDTO(city_id="3:19", owner_id=3, name="公开城市", owner_name="PRIVATE_OWNER",
+                        x=3, y=2, hp=100)
+    session.models[OVERVIEW].visible_enemy_cities = [city]
+    session.models[INTEL].visibility = VisibilitySummaryDTO(visible_enemy_cities=[city])
+    session.tiles = [_tile(3, 2, city=ExploredTileCityDTO(city_id=19, owner_id=3, name=city.name))]
+    context = await rig.service.sync_turn_context()
+    for refresh in (None, False, True):
+        local = None if refresh is None else await rig.service.inspect_local_map(_view(), refresh_tiles=refresh)
+        cache = rig.service.cache
+        assert cache.city_states.city_states[0] == source.model_copy(update={"ally_name": None})
+        assert cache.overview.visible_enemy_cities[0].owner_name == ""
+        assert cache.intel.visibility.visible_enemy_cities[0].owner_name == ""
+        assert source.name in context.scalar_digest
+        await _scan_disclosure(rig, context, local, ("PRIVATE_MOCK", "PRIVATE_OWNER"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("player", [0, 1])
+@pytest.mark.parametrize("case", ["matched", "forged", "unmet", "missing", "conflict"])
+async def test_self_ally_disclosure(rig, player, case):
+    """己方盟友名必须与独立概览一致，禁止用同一编号替伪造名称或冲突记录背书。"""
+    session = rig.session
+    overview = session.models[OVERVIEW]
+    overview.active_player_id = player
+    name = {"forged": "PRIVATE_SELF", "missing": None}.get(case, overview.player_civ)
+    rows = [CityStateInfoDTO(player_id=22, team_id=22, name="日内瓦", ally_player_id=player,
+                             ally_name=name, ally_is_unmet=case == "unmet", ally_influence=80)]
+    if case == "conflict":
+        rows.append(CityStateInfoDTO(player_id=23, team_id=23, name="里加", ally_player_id=player,
+                                     ally_name="PRIVATE_SELF", ally_influence=80))
+    session.models[STATES] = _wire_states(CityStatesOverviewDTO(
+        turn=12, active_player=player, city_states=rows, met_city_state_count=len(rows),
+    ))
+    context = await rig.service.sync_turn_context()
+    expected = overview.player_civ if case == "matched" else None
+    for refresh in (None, False, True):
+        local = None if refresh is None else await rig.service.inspect_local_map(_view(), refresh_tiles=refresh)
+        assert rig.service.cache.city_states.city_states == [cs.model_copy(update={"ally_name": expected}) for cs in rows]
+        assert (f"盟友{overview.player_civ}" in context.scalar_digest) is bool(expected)
+        await _scan_disclosure(rig, context, local, ("PRIVATE_SELF",))
 
 
 def _pixels(store, ref):

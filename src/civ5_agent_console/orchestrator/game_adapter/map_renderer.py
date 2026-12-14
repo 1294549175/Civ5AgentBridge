@@ -25,8 +25,8 @@ from civ5_agent_console.schemas.orchestrator import (
 from civ5_agent_console.schemas.world_map import ExploredTileDTO
 
 from .hex_geometry import (
-    Coord, MapGeometry, Point, ViewportTransform, build_viewport, hex_center,
-    hex_vertices, normalize_coord, river_edge_segment,
+    Coord, MapGeometry, Point, Rect, ViewportTransform, build_viewport, hex_center,
+    hex_vertices, normalize_coord, river_edge_segment, split_wrap_rect,
 )
 from .map_legend import BadgeShapeEnum, RenderedViewMetadata, VisualSpec, get_visual_spec
 from .short_codes import parse_entity_raw_id
@@ -190,14 +190,39 @@ def _view_and_tiles(
     return view, result, notes
 
 
+def _interior(view: ViewportTransform) -> tuple[int, int, int, int]:
+    """返回边框内侧的半开像素区间，和最终覆盖边距的整数取整保持一致。"""
+    left, top = int(view.margin_left_px) + 1, int(view.margin_top_px) + 1
+    return left, top, view.width_px - left, view.height_px - top
+
+
 def _in_window(coord: Coord, view: ViewportTransform) -> bool:
-    """同时裁剪六边形窗口和实际像素窗口，排除缩放后完全离屏的地块。"""
+    """用内框到格心的最短横纵距离检验尖顶六边形，排除仅外接框碰角的格。"""
     if coord not in view.canonical_to_unwrapped:
         return False
+    if view.is_full_overview:
+        return True
+    left, top, right, bottom = _interior(view)
+    if left >= right or top >= bottom:
+        return False
     cx, cy = hex_center(coord, view)
-    rx, ry = math.sqrt(3) * view.hex_radius_px / 2, view.hex_radius_px
-    return (cx + rx > view.margin_left_px and cx - rx < view.width_px - view.margin_right_px
-            and cy + ry > view.margin_top_px and cy - ry < view.height_px - view.margin_bottom_px)
+    dx = max(left - cx, 0, cx - right)
+    dy = max(top - cy, 0, cy - bottom)
+    r = view.hex_radius_px
+    return dx < math.sqrt(3) * r / 2 and dy + dx / math.sqrt(3) < r
+
+
+def _rendered_extent(view: ViewportTransform) -> tuple[Rect, tuple[Rect, ...]]:
+    """仅用已选展开副本计算裁后范围，不依赖探索数据，也不缩小上游刷新窗口。"""
+    if view.is_full_overview:
+        return view.unwrapped_bounds, view.canonical_rects
+    cells = [u for c, u in view.canonical_to_unwrapped.items() if _in_window(c, view)]
+    if not cells:
+        # 微型画布可能完全被边框占满，保留中心锚点但不发布任何可见区间。
+        return (*view.center, *view.center), ()
+    xs, ys = zip(*cells)
+    bounds = min(xs), min(ys), max(xs), max(ys)
+    return bounds, split_wrap_rect(bounds, view.geometry)
 
 
 def _raw_city_id(value: int | str, owner: int) -> int | None:
@@ -543,7 +568,7 @@ def _path_lines(draw: ImageDraw.ImageDraw, scene: _Scene) -> None:
 
 
 def _tactical_layer(image: Image.Image, layer: TacticalOverlayEnum, scene: _Scene) -> Image.Image:
-    """绘显式威胁、射程、可达路径、控制区及焦点，并以实时可见像素遮罩裁剪。"""
+    """绘显式威胁、射程、可达路径及控制区，并以实时可见像素遮罩裁剪。"""
     overlay = Image.new("RGBA",image.size,(0,0,0,0))
     draw = ImageDraw.Draw(overlay)
     view, r = scene.view, scene.view.hex_radius_px
@@ -577,18 +602,54 @@ def _tactical_layer(image: Image.Image, layer: TacticalOverlayEnum, scene: _Scen
             ImageDraw.Draw(mask).polygon(tuple((px-x0,py-y0) for px,py in vertices),fill=255)
             hatch.putalpha(ImageChops.multiply(hatch.getchannel("A"),mask))
             overlay.alpha_composite(hatch,dest=(x0,y0))
-        draw = ImageDraw.Draw(overlay)
-    elif layer is TacticalOverlayEnum.FOCUS_TARGETS:
-        for coord in scene.coords["focus_coords"]:
-            cx,cy = hex_center(coord,view)
-            for factor in (.65,.8):
-                draw.ellipse((cx-r*factor,cy-r*factor,cx+r*factor,cy+r*factor),outline=(255,246,76,255),width=max(2,int(r*.055)))
-            for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
-                draw.line(((cx+dx*r*.5,cy+dy*r*.5),(cx+dx*r*.9,cy+dy*r*.9)),fill=(255,246,76,255),width=max(1,int(r*.04)))
     # 全部战术像素都限制在 VISIBLE 地块内，未知格不会被跨格线段着色。
     alpha = ImageChops.multiply(overlay.getchannel("A"),_tile_mask(scene,visible_only=True))
     overlay.putalpha(alpha)
     return Image.alpha_composite(image,overlay)
+
+
+_FocusMasks = dict[Coord, tuple[tuple[int, int, int, int], Image.Image]]
+
+
+def _focus_layer(scene: _Scene) -> tuple[Image.Image, _FocusMasks]:
+    """逐靶标记录紧凑掩码，累加覆盖次数，区分同色靶线重叠和单独贡献的像素。"""
+    view, r = scene.view, scene.view.hex_radius_px
+    size = view.width_px, view.height_px
+    counts = Image.new("L", size)
+    scratch = Image.new("L", size)
+    draw = ImageDraw.Draw(scratch)
+    patches: _FocusMasks = {}
+    for coord in scene.coords["focus_coords"]:
+        cx, cy = hex_center(coord, view)
+        # 复用画布坐标，避免离屏负坐标改为局部坐标后取整产生一像素偏移。
+        x0, y0 = max(0, math.floor(cx - r) - 2), max(0, math.floor(cy - r) - 2)
+        x1, y1 = min(size[0], math.ceil(cx + r) + 2), min(size[1], math.ceil(cy + r) + 2)
+        box = x0, y0, x1, y1
+        for factor in (.65, .8):
+            d = r * factor
+            draw.ellipse((cx - d, cy - d, cx + d, cy + d), outline=1, width=max(2, int(r * .055)))
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            draw.line(((cx + dx * r * .5, cy + dy * r * .5), (cx + dx * r * .9, cy + dy * r * .9)),
+                      fill=1, width=max(1, int(r * .04)))
+        mask = scratch.crop(box)
+        scratch.paste(0, box)
+        counts.paste(ImageChops.add(counts.crop(box), mask), box)
+        patches[coord] = box, mask
+    layer = Image.new("RGBA", size, (255, 246, 76, 0))
+    visible = _tile_mask(scene, visible_only=True)
+    layer.putalpha(ImageChops.multiply(counts.point(lambda n: 255 if n else 0), visible))
+    unique = counts.point(lambda n: 255 if n == 1 else 0)
+    for coord, (box, mask) in patches.items():
+        patches[coord] = box, ImageChops.multiply(mask, unique.crop(box))
+    return layer, patches
+
+
+def _visible_focus(final: Image.Image, without: Image.Image, patches: _FocusMasks) -> tuple[Coord, ...]:
+    """复用整层消融差分，只有经过迷雾、文字和边距覆盖仍改变最终 RGB 的独占笔画才算高亮。"""
+    red, green, blue = ImageChops.difference(final, without).convert("RGB").split()
+    changed = ImageChops.lighter(red, ImageChops.lighter(green, blue)).point(lambda n: 255 if n else 0)
+    return tuple(coord for coord, (box, mask) in patches.items()
+                 if ImageChops.multiply(changed.crop(box), mask).getbbox())
 
 
 def _resource_yield_layer(image: Image.Image, layer: TacticalOverlayEnum, scene: _Scene) -> Image.Image:
@@ -700,11 +761,10 @@ def _health_bar(draw: ImageDraw.ImageDraw, bar: tuple[int, int, int, int], ratio
         draw.rectangle((left, top, left + fill_cols - 1, bottom), fill=(81, 233, 111))
 
 
-def _badge_layer(image: Image.Image, scene: _Scene) -> tuple[Image.Image, dict[Coord,list[tuple]], tuple[_BadgePatch, ...]]:
+def _badge_layer(image: Image.Image, scene: _Scene) -> tuple[Image.Image, tuple[_BadgePatch, ...]]:
     """以紧凑裁片绘制徽标，保留固定布局供最终像素贡献裁剪使用。"""
     font = _font(scene)
     draw = ImageDraw.Draw(image)
-    boxes: dict[Coord,list[tuple]] = {}
     all_boxes: list[tuple] = []
     safe_mask, visible_mask = _tile_mask(scene), _tile_mask(scene,visible_only=True)
     patches: list[_BadgePatch] = []
@@ -724,7 +784,6 @@ def _badge_layer(image: Image.Image, scene: _Scene) -> tuple[Image.Image, dict[C
         w,h = tb[2]-tb[0]+14,tb[3]-tb[1]+12
         if scene.spec.badge_styles[entry.entity_kind].shape in (BadgeShapeEnum.DIAMOND,BadgeShapeEnum.STAR):
             w,h = w*1.45,h*1.4
-        occupied = boxes.setdefault(coord,[])
         # 先把候选框移入画布再检查碰撞，避免边缘钳制重新挤回上一枚徽标。
         positions = ((0,0),(0,1),(0,-1),(1,0),(-1,0),(1,1),(-1,-1),(1,-1),(-1,1))
         candidates = []
@@ -783,32 +842,81 @@ def _badge_layer(image: Image.Image, scene: _Scene) -> tuple[Image.Image, dict[C
         candidate.putalpha(ImageChops.multiply(candidate.getchannel("A"), local_mask))
         bounds = candidate.getchannel("A").getbbox()
         if bounds is not None:
-            occupied.append(box)
             all_boxes.append(box)
             patch = _BadgePatch(entity, candidate.crop(bounds), (patch_left + bounds[0], patch_top + bounds[1]))
             patches.append(patch)
             badge_layer.alpha_composite(patch.image, dest=patch.position)
-    return badge_layer, boxes, tuple(patches)
+    return badge_layer, tuple(patches)
 
 
-def _spatial_labels(image: Image.Image, scene: _Scene, boxes: dict[Coord,list[tuple]]) -> Image.Image:
+def _cell_label_point(coord: Coord, view: ViewportTransform, occupied: Image.Image,
+                      offsets: tuple[int, int, int, int]) -> tuple[int, int] | None:
+    """先试原有锚点，再在所属格与内框的交集内寻找能放下整块描边的空位。"""
+    # 先按底图的方式取整再平移，避免画布外的负坐标在局部栅格化时偏移一像素。
+    vertices = [(int(x), int(y)) for x, y in hex_vertices(coord, view)]
+    xs, ys = zip(*vertices)
+    left, top, right, bottom = _interior(view)
+    left, top = max(left, min(xs)), max(top, min(ys))
+    right, bottom = min(right, max(xs) + 1), min(bottom, max(ys) + 1)
+    dx, dy, x1, y1 = offsets
+    width, height = x1 - dx, y1 - dy
+    if right - left < width or bottom - top < height:
+        return None
+
+    blocked = Image.new("L", (right - left, bottom - top), 255)
+    ImageDraw.Draw(blocked).polygon([(x - left, y - top) for x, y in vertices], fill=0)
+    blocked = ImageChops.lighter(blocked, occupied.crop((left, top, right, bottom)))
+    cx, cy = hex_center(coord, view)
+    target_x = round(cx) + dx - left
+    for shift in (.72, -.72, 0, .4, -.4):
+        y = round(cy + view.hex_radius_px * shift) + dy - top
+        if 0 <= target_x <= blocked.width - width and 0 <= y <= blocked.height - height:
+            if not blocked.crop((target_x, y, target_x + width, y + height)).getbbox():
+                return round(cx), top + y - dy
+
+    # 以文字高度为窗口做列投影，只有整列无障碍才可用。按距格心的纵向距离
+    # 逐行尝试，每行选横向最近的连续空段，避免在大格上逐像素试放矩形。
+    target_y = round(cy) + dy - top
+    for y in sorted(range(blocked.height - height + 1), key=lambda row: abs(row - target_y)):
+        columns, _ = blocked.crop((0, y, blocked.width, y + height)).getprojection()
+        starts = [max(run.start(), min(target_x, run.end() - width))
+                  for run in re.finditer(b"\x00+", bytes(columns)) if run.end() - run.start() >= width]
+        if starts:
+            x = min(starts, key=lambda start: abs(start - target_x))
+            return left + x - dx, top + y - dy
+    return None
+
+
+def _cell_labels(draw: ImageDraw.ImageDraw, scene: _Scene, font: ImageFont.FreeTypeFont,
+                 patches: Sequence[_BadgePatch]) -> None:
+    """以同一张占用图避开跨格徽标、血条及先前画出的坐标。"""
+    view = scene.view
+    occupied = Image.new("L", (view.width_px, view.height_px))
+
+    def reserve(box: tuple[int, int, int, int]) -> None:
+        """登记完整裁片或描边范围，四边保留两像素间距。"""
+        x0, y0, x1, y1 = box
+        occupied.paste(255, (x0 - 2, y0 - 2, x1 + 2, y1 + 2))
+
+    for patch in patches:
+        reserve(_patch_bbox(patch, occupied.size))
+    for coord in scene.tiles:
+        text = f"({coord[0]},{coord[1]})"
+        offsets = draw.textbbox((0, 0), text, font=font, anchor="mm", stroke_width=1)
+        point = _cell_label_point(coord, view, occupied, offsets)
+        if point is not None:
+            _label(draw, point, text, font, (234, 237, 241))
+            x, y = point
+            reserve((x + offsets[0], y + offsets[1], x + offsets[2], y + offsets[3]))
+
+
+def _spatial_labels(image: Image.Image, scene: _Scene, patches: Sequence[_BadgePatch]) -> Image.Image:
     """绘局部格心坐标与画布边缘空间刻度，全部数字均为地图位置。"""
     result = image.copy()
     draw, font = ImageDraw.Draw(result),_font(scene,small=True)
     view,r = scene.view,scene.view.hex_radius_px
     if not view.is_full_overview and r >= 27:
-        for coord in scene.tiles:
-            cx,cy = hex_center(coord,view)
-            text = f"({coord[0]},{coord[1]})"
-            for dy in (.72,-.72,0):
-                point = cx,cy+r*dy
-                tb = _text_box(draw,text,point,font)
-                if not any(_overlap(tb,old) for old in boxes.get(coord,())):
-                    _label(draw,point,text,font,(234,237,241))
-                    break
-    # 格心文字也只覆盖已探明区域，禁止跨格文字给未知区域添加事实。
-    result = Image.composite(result,image,_tile_mask(scene))
-    draw = ImageDraw.Draw(result)
+        _cell_labels(draw, scene, font, patches)
     # 先恢复边距背景，再画边框和刻度，微型画布用整数界限避免反向矩形。
     left,top = int(view.margin_left_px),int(view.margin_top_px)
     right,bottom = view.width_px-1-left,view.height_px-1-top
@@ -971,8 +1079,9 @@ def render_map(
     transparent = Image.new("RGBA", base.size)
     layers: dict[TacticalOverlayEnum, Image.Image] = {}
     drawn,empty,notes = [],{},list(initial_notes)
-    boxes: dict[Coord,list[tuple]] = {}
     patches: tuple[_BadgePatch, ...] = ()
+    focus_patches: _FocusMasks = {}
+    focus_coords: tuple[Coord, ...] = ()
     order = (TacticalOverlayEnum.THREAT_AND_RANGE,TacticalOverlayEnum.MOVEMENT_AND_PATH,
              TacticalOverlayEnum.ZOC_HIGHLIGHT,TacticalOverlayEnum.RESOURCE_MARKERS,TacticalOverlayEnum.YIELD_ICONS,
              TacticalOverlayEnum.BORDER_AND_FOG,TacticalOverlayEnum.SHORT_CODE_BADGES,TacticalOverlayEnum.FOCUS_TARGETS)
@@ -985,18 +1094,23 @@ def render_map(
         elif layer is TacticalOverlayEnum.BORDER_AND_FOG:
             layers[layer] = _border_fog_layer(base,scene)
         elif layer is TacticalOverlayEnum.SHORT_CODE_BADGES:
-            layers[layer],boxes,patches = _badge_layer(transparent,scene)
+            layers[layer],patches = _badge_layer(transparent,scene)
+        elif layer is TacticalOverlayEnum.FOCUS_TARGETS:
+            layers[layer], focus_patches = _focus_layer(scene)
         else:
             layers[layer] = _tactical_layer(transparent,layer,scene)
-    spatial = _spatial_labels(transparent,scene,boxes)
+    spatial = _spatial_labels(transparent,scene,patches)
     image = _compose(base,layers,spatial)
     final_pixels = image.tobytes()
     for layer, cached in layers.items():
-        if _compose(base,layers,spatial,skip=layer).tobytes() == final_pixels:
+        without = _compose(base,layers,spatial,skip=layer)
+        if without.tobytes() == final_pixels:
             empty[layer] = ("当前画布尺寸下该层被后续图层或边缘刻度完全覆盖"
                             if cached.getchannel("A").getbbox() is not None else reasons[layer])
         else:
             drawn.append(layer)
+            if layer is TacticalOverlayEnum.FOCUS_TARGETS:
+                focus_coords = _visible_focus(image, without, focus_patches)
     if TacticalOverlayEnum.SHORT_CODE_BADGES in requested:
         entries_list = []
         if TacticalOverlayEnum.SHORT_CODE_BADGES in drawn:
@@ -1023,16 +1137,17 @@ def render_map(
             notes.append("地块单位摘要未披露生命上限，未绘制单位比例血条")
     else:
         entries = _unbadged_entries(scene,spatial)
-    visible_codes = {entry.short_code for entry in entries}
+    highlighted = set(focus_coords)
+    focus_codes = {entry.short_code for entry in entries if (entry.x, entry.y) in highlighted}
+    bounds, rects = _rendered_extent(view)
     metadata = RenderedViewMetadata(
         is_full_overview=view.is_full_overview,center=view.center,radius=view.radius,zoom_scale=view.zoom_scale,
-        width_px=view.width_px,height_px=view.height_px,unwrapped_bounds=view.unwrapped_bounds,
-        canonical_rects=view.canonical_rects,requested_overlays=requested,
+        width_px=view.width_px,height_px=view.height_px,unwrapped_bounds=bounds,
+        canonical_rects=rects,requested_overlays=requested,
         drawn_overlays=tuple(layer for layer in TacticalOverlayEnum if layer in drawn),empty_overlays=empty,
         visible_short_codes=entries,
-        focus_coords=scene.coords["focus_coords"] if TacticalOverlayEnum.FOCUS_TARGETS in drawn else (),
-        focus_short_codes=tuple(code for code in scene.focus_codes if code in visible_codes)
-        if TacticalOverlayEnum.FOCUS_TARGETS in drawn else (),
+        focus_coords=focus_coords,
+        focus_short_codes=tuple(code for code in scene.focus_codes if code in focus_codes),
         missing_data_notes=tuple(notes),is_wrap_x=view.geometry.is_wrap_x,is_wrap_y=view.geometry.is_wrap_y,
         spec_version=visual.version,
     )

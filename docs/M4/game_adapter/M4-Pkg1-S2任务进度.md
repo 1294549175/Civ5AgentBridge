@@ -18,12 +18,12 @@
 | **所属上级任务** | `M4-Pkg1`（游戏适配器子包 `orchestrator/game_adapter` · [`M4-Pkg1任务进度.md`](M4-Pkg1任务进度.md)） |
 | **本阶段目标范围** | `M4-Pkg1-S2`（Layer 1：感知与纯内存视觉层）含前置受控契约变更 `S2-E0`、短码与摘要、六边形几何与同源双层图例、全 8 图层纯内存渲染、MCP 分页感知与落盘编排、运行器门禁升级、离线单测、真实 `civ5-mcp` MOCK 集成测试、全模式验收与上位文档更新 |
 | **基线提交锚点** | 上位冻结基线 `8ec5f08`，S1 起始 `bebfae0`，本阶段 `S2-Plan` 起始 `c35c908`，`S2-Plan` 冻结提交 `a39a3fd`，**`S2-E0` 再冻结锚点 `beee221`**（完整 SHA：`beee221774cdb4ee64fe922a2c7eb39eca65ab66`） |
-| **本次规划与执行配置** | `S2-T2` 规划器 `Codex / gpt-6.3-astra (high)`，L3 执行器 `Codex / gpt-6.3-astra (high)`（首版落地），L2 定点修复 `Codex / gpt-6.3-astra (medium)`（R1–R3）及主调度极小 2 处断言修补（R4）；R1–R5 双路联合完整全量只读验收（`Codex / gpt-6.2-astra medium` + `CodeBuddy / deepseek-v4.1-flash high`），双路于 R5 基于终版 blob `6f804be2294c1e73923376b123dfbd8d6c18c9a3` 全票签结 **`VERDICT: PASS`** |
+| **本次规划与执行配置** | `S2-V1` 技术终审由 `Codex / gpt-6.2-astra medium` 与 `CodeBuddy / deepseek-v4.1-flash` 独立全量只读复核，均为 `VERDICT: PASS`。详见 §七 `Session 8`。 |
 | **前置依赖就绪度** | ✅ 已就绪（`M4-C0 ✅`、`M4-Pkg4 ✅`、`M4-Pkg1-S1 ✅`、`S2-E0 ✅` 锚点 `beee221`、`S2-E1 ✅` 锚点 `20c80ec`、`S2-E2a ✅` 锚点 `5647e89`、`S2-E2b ✅` 锚点 `5154d89`、`S2-E3 ✅` 锚点 `97ccbf4`、`S2-T1 ✅` 锚点 `03d9c1f`、`S2-T2 ✅`，`Pillow>=11.0` 已安装，M2 离线快照 `default_turn45_ambush.json` 与 6 份 `turn2_live_smoke_*.json` 可用，当前无指向 `game_adapter` 的 `OPEN` 工单） |
 | **S2 验收基线状态** | [`M4-Pkg1-S2验收要求.md`](M4-Pkg1-S2验收要求.md)（**`v1.0` 正式冻结锁定**，2026-12-13 经 `AGY / Gemini 4 Neon (medium)` R2 独立异构复审 `VERDICT: PASS` 且经用户书面确认正式冻结，共 `S2-AC-01` 至 `S2-AC-09`；上位 [`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md) 已于 `S2-E0` 受控升版 `v1.1` 并于 `beee221` 立即再冻结） |
-| **总体完成进度** | `S2-Plan ✅`、`S2-E0 ✅`（锚点 `beee221`，6 份特批受控文件已再冻结）、`S2-E1 ✅`（`short_codes.py`、`digest.py`）、`S2-E2a ✅`（`hex_geometry.py`、`map_legend.py`）、`S2-E2b ✅`（`map_renderer.py`）、`S2-E3 ✅`（`perception.py`、`__init__.py`、`tests/run_m4pkg1_tests.py`）、`S2-T1 ✅`（三份 Layer 1 离线单测合计 `545 passed`）、`S2-T2 ✅`（`test_layer1_integration.py` 4 例真实 MOCK 子进程端到端集成，`--strict-all` 全量 `924 passed`，R5 双路终审全票 `PASS`）；仅余 `S2-V1` 终审签收待启动 |
-| **当前所处阶段** | `⏳ 待启动 S2-V1（全模式验收、六套回归、多锚点审计与上位回写）` |
-| **下一推荐接力动作** | 开启新会话认领 **`S2-V1`（全模式验收与上位回写）**：按冻结版 [`M4-Pkg1-S2验收要求.md`](M4-Pkg1-S2验收要求.md) §三完整执行运行器全模式（默认、`--strict-all`、`-k "test_layer1"`、负向 `--filter` 退 1、`--with-regression`）、M2/M3/M4-P1/M4-P2/M4-C0/M4-Pkg4 六套回归、仓库根 `.venv\Scripts\pytest.exe` 全量回归与四锚点（`8ec5f08`/`bebfae0`/`c35c908`/`beee221`）历史及净差异审计；经独立跨模型只读终审 `VERDICT: PASS` 后，仅在白名单内填写 `M4-Pkg1-S2验收要求.md` §四 9 项签收表（严禁改动 §二条款正文）、回写上位 `M4-Pkg1任务进度.md`（`S2 ✅`）与本文档，交接 `S3`。 |
+| **总体完成进度** | `S2-Plan` 及 `S2-E0` 至 `S2-V1` 全部完成，[专项验收表](M4-Pkg1-S2验收要求.md) 9/9 通过。 |
+| **当前所处阶段** | `S2 ✅` 已结项，已回写上位进度。 |
+| **下一推荐接力动作** | 按[上位任务进度](M4-Pkg1任务进度.md) §4.3 启动 `S3` 详细设计，获批后编码。 |
 
 ---
 
@@ -81,7 +81,7 @@ flowchart LR
 | **`S2-E3`** ← E2b | 感知编排、渐进导出与审计 | `P`、`A/perception.py`、`A/__init__.py`、`tests/run_m4pkg1_tests.py` | 前五模块、Layer 0、测试用例与端口 | 5+2、分页故障、刷新与取消冒烟，六模块审计、优化模式探针及现有 `--strict-all` 全绿 | 很高 · 最高预警 | 接口反复调整、原子发布或审计兼容受阻 | ✅ 已完成 |
 | **`S2-T1`** ← E3 | 离线单测与门禁反例 | `P`、`T/test_layer1_short_codes_digest.py`、`T/test_layer1_renderer_legend.py`、`T/test_layer1_perception_unit.py` | 源码、运行器、既有测试与真实服务 | `--strict-all` 和 `-k "test_layer1"` 有效非零用例全绿，负向零匹配退出 1 | 高 | 测试暴露跨模块规格矛盾或需回修源码 | ✅ 已完成 |
 | **`S2-T2`** ← T1 | 真实 `civ5-mcp` MOCK 子进程集成 | `P`、`T/test_layer1_integration.py` | 源码、运行器、离线测试、原始快照和 LIVE | 真分页、可解码资产与元数据、局部零往返及显式刷新、进程回收，严格套件通过 | 中高 · 重点 | 快照不足以触发分页、子进程泄漏或真实协议不符 | ✅ 已完成 |
-| **`S2-V1`** ← T2 | 全模式验收、上位回写 | `P`、`D/M4-Pkg1-S2验收要求.md`（仅填 §四签收表）、`D/M4-Pkg1任务进度.md` | 源码、测试、上位冻结验收、S2 验收条款正文与模块文档 | §五全模式、六套回归、多锚点审计、九项签收与独立跨模型只读评审 `PASS` | 高 · 重点 | 任一回归失败、锚点异常、评审未通过或证据不足 | ⏳ 待启动 |
+| **`S2-V1`** ← T2 | 全模式验收、上位回写 | `P`、`D/M4-Pkg1-S2验收要求.md`（仅填 §四签收表）、`D/M4-Pkg1任务进度.md` | 源码、测试、上位冻结验收、S2 验收条款正文与模块文档 | §五全模式、六套回归、多锚点审计、九项签收与独立跨模型只读评审 `PASS` | 高 · 重点 | 任一回归失败、锚点异常、评审未通过或证据不足 | ✅ 已完成（9/9） |
 
 ### 3.3 各会话工作量评估与高复杂度/重点会话升级预警
 
@@ -339,9 +339,9 @@ flowchart LR
 
 ### `S2-V1`：全模式验收与签收
 
-- [ ] `tests/run_m4pkg1_tests.py` 默认、`--strict-all`、`-k "test_layer1"`、`--with-regression` 均退出 0，负向 `--filter "__nonexistent__"` 退出 1。M2、M3、M4-P1、M4-P2、M4-C0、M4-Pkg4 六套回归全绿，仓库根 `.venv\Scripts\pytest.exe` 全量零失败。
-- [ ] 审计 `8ec5f08` 封版路径、`bebfae0` 上位冻结历史、`c35c908` S1 与 S2 增量、E0 完工 SHA 后再冻结文件。核对提交历史与净差异，排除特批外越权改动，核实中文 docstring 100%、无 `tests/m4/fakes/` 及 `data/` 残留。
-- [ ] 汇总逐段与终版独立跨模型只读评审 `PASS`，逐条记录 `S2-AC-01` 至 `S2-AC-09` 证据与签收结论到交接台账，回写上位 `S2 ✅` 并交接 S3，冻结验收正文零改动。
+- [x] `tests/run_m4pkg1_tests.py` 默认、`--strict-all`、`-k "test_layer1"`、`--with-regression` 均退出 0，负向 `--filter "__nonexistent__"` 退出 1。M2、M3、M4-P1、M4-P2、M4-C0、M4-Pkg4 六套回归全绿，仓库根 `.venv\Scripts\pytest.exe` 全量零失败。
+- [x] 审计 `8ec5f08` 封版路径、`bebfae0` 上位冻结历史、`c35c908` S1 与 S2 增量、E0 完工 SHA 后再冻结文件。核对提交历史与净差异，排除特批外越权改动，核实中文 docstring 100%、无 `tests/m4/fakes/` 及 `data/` 残留。
+- [x] 汇总逐段与终版独立跨模型只读评审 `PASS`，逐条记录 `S2-AC-01` 至 `S2-AC-09` 证据与签收结论到交接台账，回写上位 `S2 ✅` 并交接 S3，冻结验收正文零改动。
 
 ---
 
@@ -350,6 +350,8 @@ flowchart LR
 | 申请编号 | 变更原因与批准范围 | 影响、验证与再冻结 | 当前状态 |
 | :--- | :--- | :--- | :--- |
 | **`P1-CR-01` / `M4-SYNC-04`** | 整数无法独立表达归属、兵种演变、城邦类型与人口。批准仅在 `S2-E0` 按 §4.0 变更 `ShortCodeEntryDTO.entity_id`、两份测试和四份上位文档，保留整数反查及端口签名。 | 旧整数元数据失效按 `MediaAssetNotFoundError` 处理，不静默迁移。核验五类往返、重启读盘、三套严格检查与特批差异，上位升版 `v1.1` 后重冻。**`S2-E0` 再冻结锚点已登记为 `beee221`（完整 SHA：`beee221774cdb4ee64fe922a2c7eb39eca65ab66`）**，`AGY / Gemini 4 Neon (medium)` 独立跨 Provider 终审 `VERDICT: PASS`。 | ✅ 已批准并完成落地再冻结（2026-12-13 `S2-E0` 锚点 `beee221`，后续 `S2-E1`~`S2-V1` 严格锁定 6 份再冻结文件） |
+| `S2-V1` F1 / F2 | 为防归属名泄露及修正裁后图文偏差，用户一次性批准仅改 `A/perception.py`、`T/test_layer1_perception_unit.py`、`A/map_renderer.py`、`T/test_layer1_renderer_legend.py`。 | 按左列顺序以 blob `1cfcf00`、`248122a`、`fc4cd18`、`4901dd8` 再冻结。契约与验收条款不变。 | ✅ 2026-12-14 已再冻结 |
+| `S2-AC-07.4` | 用户批准按落盘资产不可变、返回副本隔离签收。 | `ImageRefDTO` 可赋值，修改副本不影响缓存和已存资产。 | 2026-12-14 已批准（Session 8） |
 
 ---
 
@@ -626,3 +628,13 @@ flowchart LR
   1. 先读本文档 §一、§三、§五及冻结版 [`M4-Pkg1-S2验收要求.md`](M4-Pkg1-S2验收要求.md) §二–§四。
   2. 严格按 `M4-Pkg1-S2验收要求.md` §三清单依次执行：`run_m4pkg1_tests.py` 默认、`--strict-all`、`-k "test_layer1"`、负向 `--filter`（退 1）、`--with-regression`；M2 / M3 / M4-P1 / M4-P2 / M4-C0（`--strict-all`）/ M4-Pkg4（`--strict-all`）六套回归；仓库根 `.venv\Scripts\pytest.exe` 全量回归；四锚点（`8ec5f08` / `bebfae0` / `c35c908` / `beee221`）历史与净差异审计。
   3. 汇总 `S2-E0` ~ `S2-T2` 与 `S2-V1` 独立跨模型只读终审 `VERDICT: PASS` 证据，在白名单内填写 `M4-Pkg1-S2验收要求.md` §四 9 项签收表、回写上位 `M4-Pkg1任务进度.md`（`S2 ✅`）与本文档，完成 `M4-Pkg1-S2` 结项并交接 `S3`。
+
+### 交接窗口 `Session 8` — 2026-12-14（`S2-V1` 全量验收与签收）
+
+* `HEAD 065a346` 加 §六四文件。证据根为 `C:\Users\Chen\AppData\Local\Temp\Civ5AgentBridge-S2-V1-603d7851-65d8-44b1-a700-87a7e0ee4913`。`FinalC/matrix.md` 按编号列出 01.1 至 09.3 及 09.4 逐段评审，09.4 后续终审与回写见本卡。
+* `F1R3` 双路 `PASS`。过滤未遇归属名，外方盟友隐名，己方名称冲突时可隐名。MCP 5+2 不变。
+* `F2R2` 双路 `PASS`。按裁后画面报告范围与焦点，坐标避让，空间不足时省略文字。刷新窗口不变。
+* `FinalA` 中 `run_m4pkg1_tests.py` 默认及 `--strict-all` 各 1004 通过，`-k test_layer1` 629 通过，两个负向 `--filter` 均退出 1。`--with-regression` 首次退出 1，缩短 `TEMP/TMP` 并调整缓存路径后同版本复跑退出 0。
+* `FinalB` 中 M2、M3、M4-P1、M4-P2、M4-C0、M4-Pkg4 分别通过 219、93、21、56、103、207 例，仓库根 `pytest` 1703 通过。以上正向终版命令均退出 0。未跑 LIVE。
+* `FinalC` 四锚点历史与净差异合规，公开中文 docstring 含构造器 83/83。沙箱权限受限项经授权在沙箱外复核通过。临时快照已移出，17 份原件未变，无孤儿进程或测试残留。终审首轮因 07.4 口径缺授权退回，用户已批准按 §六签收。
+* `S2-E0` 至 `S2-T2` 逐段评审均通过。`V1-C/R` 两路技术终审均为 `VERDICT: PASS`，无 P0/P1。`V1-D` 填写[验收要求](M4-Pkg1-S2验收要求.md) §四 9/9，更新本台账及[上位进度](M4-Pkg1任务进度.md) `Session 3`。`S2 ✅`，交接 `S3` 详细设计，待启动。

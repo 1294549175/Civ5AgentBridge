@@ -192,17 +192,6 @@ def _validate_page(
     return size, pages, total
 
 
-def _sanitize_city_states(states: CityStatesOverviewDTO | None) -> CityStatesOverviewDTO | None:
-    """在建缓存和生成摘要前清除未遇盟友真名，保留未披露字段的缺省语义。"""
-    if states is None or not states.city_states:
-        return states
-    return states.model_copy(update={"city_states": [
-        cs.model_copy(update={"ally_name": None})
-        if cs.ally_is_unmet is True and cs.ally_name is not None else cs
-        for cs in states.city_states
-    ]})
-
-
 def _sanitize(tile: ExploredTileDTO) -> ExploredTileDTO:
     """先排除雾中单位再复制已披露字段，防止默认值和阵亡单位变成当前事实。"""
     excluded = _UNIT_FIELDS if tile.visibility != "VISIBLE" else frozenset()
@@ -398,9 +387,71 @@ def _refresh_cities(cache: TurnPerceptionCache, rects: tuple[Rect, ...]) -> Turn
     return replace(cache, overview=overview, intel=intel)
 
 
+def _disclosed_name(name: str | None) -> str:
+    """排除未知和未遇占位，防止把占位文本当成可验证的名称。"""
+    clean = (name or "").strip()
+    return "" if clean.upper() in {"UNMET", "UNKNOWN", "未遇文明", "未知文明", "未知", "?"} else clean
+
+
+def _city_names(cache: TurnPerceptionCache) -> tuple[dict[int, str], str | None]:
+    """只从同回合已遇列表取城邦本名，己方盟友另由概览核对，两类名称不可互用。"""
+    states, overview = cache.city_states, cache.overview
+    player = overview.active_player_id
+    # 服务端全量导出会把缺失上下文补成 0/0。零回合保留事实但隐名，正常回合允许玩家 0。
+    if (states is None or cache.turn_number == 0 or "active_player_id" not in overview.model_fields_set
+            or not {"turn", "active_player"} <= states.model_fields_set
+            or states.turn != cache.turn_number or states.active_player != player
+            or states.met_city_state_count != len(states.city_states)):
+        return {}, None
+
+    # MOCK 的字符串 "false" 与布尔 True 可生成相同的盟友信息，影响力也无法证明已遇。
+    excluded = {player, *(cs.ally_player_id for cs in states.city_states)}
+    names: dict[int, str] = {}
+    own = _disclosed_name(overview.player_civ)
+    for cs in states.city_states:
+        # 同一玩家只能出现一次。先前的冲突不能被后续同名记录覆盖。
+        if cs.player_id in excluded or cs.player_id in names or not _natural(cs.player_id):
+            names[cs.player_id] = ""
+        else:
+            names[cs.player_id] = _disclosed_name(cs.name)
+        if cs.player_id == player or (cs.ally_player_id == player and (
+                not _natural(cs.ally_player_id) or cs.ally_is_unmet is not False
+                or _disclosed_name(cs.ally_name) != own)):
+            own = ""
+    return names, own or None
+
+
+def _sanitize_city_names(cache: TurnPerceptionCache) -> TurnPerceptionCache:
+    """在产生观察前净化三处名称，让短码、摘要及刷新都只读取同一批安全副本。"""
+    names, own = _city_names(cache)
+    overview, intel, states = cache.overview, cache.intel, cache.city_states
+
+    def disclosed(cities: list[EnemyCityDTO]) -> list[EnemyCityDTO]:
+        """两路归属只按已遇城邦编号重建，原名、可见性和战争状态均不证明已遇。"""
+        return [city.model_copy(update={
+            "owner_name": names.get(city.owner_id, "") if _natural(city.owner_id) else "",
+        }) for city in cities]
+
+    if states is not None:
+        states = states.model_copy(update={"city_states": [
+            cs.model_copy(update={
+                "name": names.get(cs.player_id, ""),
+                "ally_name": own if cs.ally_player_id == overview.active_player_id else None,
+            }) for cs in states.city_states
+        ]})
+    overview = overview.model_copy(update={"visible_enemy_cities": disclosed(overview.visible_enemy_cities)})
+    if intel.visibility is not None:
+        visibility = intel.visibility.model_copy(update={
+            "visible_enemy_cities": disclosed(intel.visibility.visible_enemy_cities),
+        })
+        intel = intel.model_copy(update={"visibility": visibility})
+    return replace(cache, overview=overview, intel=intel, city_states=states)
+
+
 def _index(cache: TurnPerceptionCache, candidate: StickyShortCodeResolver) -> TurnPerceptionCache:
     """按当前净化视野建立候选注册表，同时裁剪摘要源中的过期单位。"""
     try:
+        cache = _sanitize_city_names(cache)
         units = _units(cache.overview, cache.intel, cache.tiles)
         observations = (*units.values(), *_cities(cache).values())
         candidate.update(cache.game_id, cache.turn_number, observations)
@@ -629,9 +680,7 @@ class PerceptionService:
             except (ValueError, TypeError):
                 raise _fault("地图几何不支持当前视口", "get_game_metadata") from None
             tiles = await self._pages(geometry)
-            states = _sanitize_city_states(
-                await self._call("get_city_states_overview", {}, CityStatesOverviewDTO)
-            )
+            states = await self._call("get_city_states_overview", {}, CityStatesOverviewDTO)
             notes = await self._call("get_notifications", {}, NotificationsDTO)
             for dto, key, expected in ((states, "turn", turn), (states, "active_player", overview.active_player_id),
                                        (notes, "turn_number", turn)):
@@ -645,7 +694,7 @@ class PerceptionService:
             table = candidate.format_index_markdown()
             try:
                 digest = build_scalar_digest(
-                    cache.overview, cache.intel, metadata, city_states=states, notifications=notes,
+                    cache.overview, cache.intel, metadata, city_states=cache.city_states, notifications=notes,
                     limits=self._config.digest_limits,
                 )
                 survival = build_unit_survival_snapshot(cache.overview, candidate)
