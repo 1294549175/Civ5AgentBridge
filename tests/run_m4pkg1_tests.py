@@ -15,10 +15,10 @@
          条件块内公开定义）100% 具备有效中文 docstring，并同步核验本验收运行器
          `tests/run_m4pkg1_tests.py` 自身的中文 docstring 覆盖率；
        - 对 `civ5_agent_console`、`civ5_agent_console.orchestrator`、
-         `civ5_agent_console.orchestrator.ports` 三个目标分别启动独立干净子进程，
+         `civ5_agent_console.orchestrator.ports` 三个目标分别在普通和优化模式下启动独立干净子进程，
          逐次核验 `sys.modules` 零命中 `mcp` / `PIL` / `httpx2` / `langgraph` / `llm_gateway`
-         等禁用模块；再以独立子进程导入 `orchestrator.game_adapter`，核验零急切加载任何禁导包
-         （`S1` 阶段额外要求零 `PIL`）。探针脚本禁用 `assert`，在 `PYTHONOPTIMIZE=1` 下同样严格生效。
+         等禁用模块；再以独立子进程导入 `orchestrator.game_adapter`，核验零急切加载禁导包与
+         `PIL`。探针脚本禁用 `assert`，在 `PYTHONOPTIMIZE=1` 下同样严格生效。
     2. 阶段 2（`tests/m4/game_adapter/` 全量 pytest 单元测试套件）：
        按固定优先顺序收集 `tests/m4/game_adapter/test_*.py` 并执行；支持 `-k / --filter`
        用例筛选与 `--strict-all` 的 `-W error` 严格告警转错模式；无匹配用例（pytest 退出码 5）
@@ -80,9 +80,12 @@ GAME_ADAPTER_PACKAGE_DOTTED: str = ".".join(GAME_ADAPTER_PACKAGE_PARTS)
 INIT_MODULE_NAME = "__init__.py"
 CONFIG_MODULE_NAME = "config.py"
 
-# 三层指挥链的层间登记表（S1 阶段仅落地 Layer 0，Layer 1 / Layer 2 预留为空集）
+# 只登记已落地的层级模块，新增文件必须显式归层才能通过审计。
 LAYER_0_MODULES = frozenset({"config.py", "protocol.py", "mcp_session.py"})
-LAYER_1_MODULES: frozenset[str] = frozenset()
+LAYER_1_MODULES = frozenset({
+    "short_codes.py", "digest.py", "hex_geometry.py",
+    "map_legend.py", "map_renderer.py", "perception.py",
+})
 LAYER_2_MODULES: frozenset[str] = frozenset()
 
 # 全包严格禁止导入的模块前缀（内部禁导包、兄弟子包与禁用在案的重依赖）
@@ -103,8 +106,9 @@ FORBIDDEN_IMPORT_PREFIXES: tuple[str, ...] = (
 # `config.py` 额外禁止导入的低层传输依赖根模块（仅会话层 `mcp_session.py` 允许使用）
 CONFIG_FORBIDDEN_IMPORT_ROOTS: frozenset[str] = frozenset({"mcp", "httpx2", "anyio"})
 
-# 图像处理重依赖根模块（Layer 0 与 S1 阶段的 `__init__.py` 均零容忍）
+# 图像依赖只允许渲染模块直接导入，包入口必须保持惰性。
 PIL_ROOT_MODULE = "PIL"
+PIL_ALLOWED_MODULES = frozenset({"map_renderer.py"})
 
 # 输出红线的属性访问前缀（`sys.stdout.write(...)` 与别名 `out = sys.stdout` 同样命中）
 OUTPUT_STDOUT_PREFIXES: tuple[str, ...] = ("sys.stdout", "sys.__stdout__")
@@ -133,7 +137,7 @@ CORE_EAGER_BANNED_MODULES: tuple[str, ...] = (
     "civ5_agent_console.mcp_server",
 )
 
-# 核心包零急切加载探针的 3 个独立目标（每个目标各起一个干净子进程）
+# 每个核心包分别在普通模式与优化模式下独立探测。
 CORE_EAGER_PROBE_MODULES: tuple[str, ...] = (
     "civ5_agent_console",
     "civ5_agent_console.orchestrator",
@@ -143,11 +147,15 @@ CORE_EAGER_PROBE_MODULES: tuple[str, ...] = (
 # `.venv` 自举子进程的一次性重入保护环境变量标记
 REEXEC_ENV_FLAG = "M4PKG1_RUNNER_REEXEC"
 
-# 固定有序的 M4-Pkg1 测试文件清单（按 `S1-T1` ~ `S1-T2` 渐进落地）
+# 按阶段登记测试文件，实际收集时跳过尚未落地的文件。
 ORDERED_GAME_ADAPTER_TEST_NAMES: tuple[str, ...] = (
     "test_layer0_config_protocol.py",
     "test_layer0_session_unit.py",
     "test_layer0_integration.py",
+    "test_layer1_short_codes_digest.py",
+    "test_layer1_renderer_legend.py",
+    "test_layer1_perception_unit.py",
+    "test_layer1_integration.py",
 )
 
 # 可选上游零回归联动运行器清单（按 `AC-11.2` 要求的 6 套顺序固定）
@@ -169,9 +177,9 @@ AUDIT_CHECKS: tuple[tuple[str, str], ...] = (
     ("layer_registration", "层间登记完整性（未登记模块防漏审）"),
     ("layer0_purity", "Layer 0 零 `PIL` 与零 Layer 1/2 依赖"),
     ("config_low_level", "`config.py` 零 `mcp` / `httpx2` / `anyio`"),
-    ("layer1_isolation", "Layer 1 零 Layer 2 依赖"),
+    ("layer1_isolation", "Layer 1 零 Layer 2 依赖且仅 `map_renderer.py` 允许 `PIL`"),
     ("cycle_free", "包内导入图 `DFS` 零环路"),
-    ("init_no_pil", "`__init__.py` 在 S1 阶段零 `PIL`"),
+    ("init_no_pil", "`__init__.py` 零直接导入 `PIL`"),
     ("docstring_coverage", "`game_adapter` 100% 中文 docstring 覆盖"),
 )
 
@@ -454,6 +462,171 @@ def _resolve_intra_package_module(target: str, module_index: dict[str, str]) -> 
     if best_module is None:
         return None
     return module_index[best_module]
+
+
+def _scope_nodes(body: list[ast.stmt]) -> Iterator[ast.AST]:
+    """按源码顺序遍历当前作用域，避免把嵌套函数的返回值当成当前分支的导出。"""
+    stack: list[ast.AST] = list(reversed(body))
+    while stack:
+        node = stack.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            stack.extend(reversed(list(ast.iter_child_nodes(node))))
+
+
+def _lazy_condition_names(test: ast.expr, param: str) -> set[str]:
+    """合并或条件中的公开名，等值比较允许交换两端，成员判断仅接受形参在左侧。"""
+    if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.Or):
+        return {name for part in test.values for name in _lazy_condition_names(part, param)}
+    if not isinstance(test, ast.Compare) or len(test.ops) != 1:
+        return set()
+    left, op, right = test.left, test.ops[0], test.comparators[0]
+    if isinstance(op, (ast.Eq, ast.Is)) and isinstance(right, ast.Name) and right.id == param:
+        left, right = right, left
+    if not isinstance(left, ast.Name) or left.id != param:
+        return set()
+    if isinstance(op, (ast.Eq, ast.Is)):
+        values = [right]
+    elif isinstance(op, ast.In) and isinstance(right, (ast.Set, ast.Tuple, ast.List)):
+        values = right.elts
+    else:
+        return set()
+    return {name for value in values if (name := _static_str_value(value)) is not None}
+
+
+def _lazy_pattern_names(pattern: ast.pattern) -> set[str]:
+    """递归展开别名与或模式，仅收集字符串值，避免把捕获变量当作公开名。"""
+    if isinstance(pattern, ast.MatchAs) and pattern.pattern is not None:
+        return _lazy_pattern_names(pattern.pattern)
+    if isinstance(pattern, ast.MatchOr):
+        return {name for part in pattern.patterns for name in _lazy_pattern_names(part)}
+    if isinstance(pattern, ast.MatchValue):
+        name = _static_str_value(pattern.value)
+        if name is not None:
+            return {name}
+    return set()
+
+
+def _lazy_branches(
+    function: ast.FunctionDef, param: str,
+) -> Iterator[tuple[set[str], list[ast.stmt]]]:
+    """仅提取形参参与匹配的公开名，保留带守卫的潜在导出路径。"""
+    for node in _scope_nodes(function.body):
+        if isinstance(node, ast.Match) and isinstance(node.subject, ast.Name) and node.subject.id == param:
+            for case in node.cases:
+                names = _lazy_pattern_names(case.pattern)
+                if names:
+                    yield names, case.body
+        elif isinstance(node, ast.If):
+            names = _lazy_condition_names(node.test, param)
+            if names:
+                yield names, node.body
+
+
+def _is_globals_call(expr: ast.expr) -> bool:
+    """识别内置全局命名空间调用，排除普通字典的缓存写入。"""
+    return isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id == "globals"
+
+
+def _lazy_bindings(
+    names: set[str], body: list[ast.stmt], param: str,
+    imports: dict[ast.ImportFrom, dict[str, str]],
+) -> Iterator[tuple[str, str]]:
+    """分支独立追踪局部绑定，返回来源文件名或待闭合的包级符号名。"""
+    local: dict[str, set[str]] = {}
+    imported: set[str] = set()
+    outputs: list[tuple[set[str], set[str]]] = []
+    for node in _scope_nodes(body):
+        if isinstance(node, ast.ImportFrom):
+            for symbol, source in imports.get(node, {}).items():
+                local.setdefault(symbol, set()).add(source)
+                imported.add(source)
+            continue
+        if not isinstance(node, (ast.Return, ast.Assign, ast.AnnAssign)):
+            continue
+        value = node.value
+        if value is None:
+            continue
+        keys: list[ast.expr] = []
+        if (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute)
+                and value.func.attr == "setdefault" and _is_globals_call(value.func.value)
+                and len(value.args) == 2):
+            keys.append(value.args[0])
+            value = value.args[1]
+        sources = local.get(value.id, set()) if isinstance(value, ast.Name) else set()
+        if isinstance(node, ast.Return):
+            outputs.append((names, sources))
+        else:
+            for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                if isinstance(target, ast.Name):
+                    local.setdefault(target.id, set()).update(sources)
+                elif isinstance(target, ast.Subscript) and _is_globals_call(target.value):
+                    keys.append(target.slice)
+        for key in keys:
+            if isinstance(key, ast.Name) and key.id == param:
+                outputs.append((names, sources))
+            elif (literal := _static_str_value(key)) is not None:
+                outputs.append(({literal}, sources))
+    # 分支外统一返回或复杂表达式无法静态还原时，仅回退到本分支的导入。
+    if not any(names <= public for public, _ in outputs):
+        outputs.append((names, imported))
+    for public, sources in outputs:
+        for symbol in public:
+            for source in sources or imported:
+                yield symbol, source
+
+
+def _collect_init_reexports(
+    tree: ast.Module, module_index: dict[str, str],
+) -> dict[str, set[str]]:
+    """收集包入口各作用域的静态重导出，展开别名链以免漏审上层依赖。"""
+    exports: dict[str, set[str]] = {}
+    aliases: list[tuple[str, str]] = []
+    imports: dict[ast.ImportFrom, dict[str, str]] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        base = _resolve_relative_module(node, GAME_ADAPTER_PACKAGE_PARTS)
+        if not base:
+            continue
+        for alias in node.names:
+            if alias.name == "*":
+                continue
+            symbol = alias.asname or alias.name
+            target = _resolve_intra_package_module(f"{base}.{alias.name}", module_index)
+            if target is not None and target != INIT_MODULE_NAME:
+                exports.setdefault(symbol, set()).add(target)
+                imports.setdefault(node, {})[symbol] = target
+            elif base == GAME_ADAPTER_PACKAGE_DOTTED:
+                imports.setdefault(node, {})[symbol] = alias.name
+                if symbol != alias.name:
+                    aliases.append((symbol, alias.name))
+
+    for node in _scope_nodes(tree.body):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Name):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            aliases.extend((t.id, node.value.id) for t in targets if isinstance(t, ast.Name))
+        if not isinstance(node, ast.FunctionDef) or node.name != "__getattr__":
+            continue
+        param = next(_iter_argument_names(node.args), None)
+        if param is None:
+            continue
+        for names, body in _lazy_branches(node, param):
+            for symbol, source in _lazy_bindings(names, body, param, imports):
+                if source.endswith(".py"):
+                    exports.setdefault(symbol, set()).add(source)
+                else:
+                    aliases.append((symbol, source))
+
+    # 只传播新增的模块，允许逆序声明、条件分支和循环别名。
+    changed = True
+    while changed:
+        changed = False
+        for symbol, source in aliases:
+            if source in exports and not exports[source].issubset(exports.get(symbol, set())):
+                exports.setdefault(symbol, set()).update(exports[source])
+                changed = True
+    return exports
 
 
 def _detect_import_cycles(graph: dict[str, set[str]]) -> list[str]:
@@ -916,6 +1089,7 @@ class _RedlineVisitor(ast.NodeVisitor):
 def _collect_file_findings(
     file_path: Path,
     rel_name: str,
+    tree: ast.Module | None = None,
 ) -> tuple[int, dict[str, list[str]], list[tuple[int, str]]]:
     """对单个 `game_adapter` 源码文件执行禁导、动态导入、输出红线与字面量审计。
 
@@ -934,8 +1108,8 @@ def _collect_file_findings(
     findings: dict[str, list[str]] = {key: [] for key, _ in AUDIT_CHECKS}
     display_prefix = f"game_adapter/{rel_name}"
 
-    source_text = file_path.read_text(encoding="utf-8")
-    tree = ast.parse(source_text, filename=str(file_path))
+    if tree is None:
+        tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
     findings["docstring_coverage"].extend(
         _collect_public_docstring_violations(tree, display_prefix=display_prefix)
     )
@@ -982,7 +1156,7 @@ def _audit_game_adapter_ast(
     做什么：
         1. 逐文件执行禁导红线、动态导入、输出红线、禁令字面量与中文 docstring 审计；
         2. 执行层间登记完整性、Layer 0 零 `PIL`/零上层依赖、`config.py` 零低层传输依赖、
-           Layer 1 零 Layer 2 依赖与 S1 阶段 `__init__.py` 零 `PIL` 校验；
+           Layer 1 零 Layer 2 依赖与仅渲染模块可直接导入 `PIL` 校验；
         3. 以包内模块导入图执行 `DFS` 环路检测，环数必须为 `0`；
         4. 可选核验本运行器自身模块级与全部公开符号的中文 docstring 覆盖率。
 
@@ -1027,10 +1201,18 @@ def _audit_game_adapter_ast(
         module_index[module_name] = rel_name
 
     graph: dict[str, set[str]] = {rel_name: set() for rel_name in module_index.values()}
+    init_reexports: dict[str, set[str]] = {}
+    init_tree = None
+    if INIT_MODULE_NAME in graph:
+        init_path = target_dir / INIT_MODULE_NAME
+        init_tree = ast.parse(init_path.read_text(encoding="utf-8"), filename=str(init_path))
+        init_reexports = _collect_init_reexports(init_tree, module_index)
 
     for file_path in source_files:
         rel_name = file_path.relative_to(target_dir).as_posix()
-        _, file_findings, import_targets = _collect_file_findings(file_path, rel_name)
+        _, file_findings, import_targets = _collect_file_findings(
+            file_path, rel_name, init_tree if rel_name == INIT_MODULE_NAME else None,
+        )
         for key, messages in file_findings.items():
             findings[key].extend(messages)
 
@@ -1049,32 +1231,41 @@ def _audit_game_adapter_ast(
                     f"{displayed} config.py 禁止导入低层传输依赖 {target}"
                 )
 
-            dependency = _resolve_intra_package_module(target, module_index)
-            if dependency is not None and dependency != rel_name:
-                graph[rel_name].add(dependency)
-
             if layer == 0:
                 if root == PIL_ROOT_MODULE:
                     findings["layer0_purity"].append(
                         f"{displayed} Layer 0 禁止导入图像处理依赖 {target}"
                     )
-                if dependency is not None and (
+            elif layer == 1:
+                if root == PIL_ROOT_MODULE and rel_name not in PIL_ALLOWED_MODULES:
+                    findings["layer1_isolation"].append(
+                        f"{displayed} Layer 1 禁止导入图像处理依赖 {target}（仅 map_renderer.py 允许）"
+                    )
+            direct = _resolve_intra_package_module(target, module_index)
+            dependencies = {direct} if direct is not None else set()
+            if direct == INIT_MODULE_NAME and rel_name != INIT_MODULE_NAME:
+                # 精确子模块优先，仅展开包入口直接暴露的符号。
+                package, _, symbol = target.rpartition(".")
+                if package == GAME_ADAPTER_PACKAGE_DOTTED and symbol in init_reexports:
+                    dependencies = init_reexports[symbol]
+            for dependency in sorted(dependencies):
+                if dependency != rel_name:
+                    graph[rel_name].add(dependency)
+                if layer == 0 and (
                     dependency in LAYER_1_MODULES or dependency in LAYER_2_MODULES
                 ):
                     findings["layer0_purity"].append(
                         f"{displayed} Layer 0 禁止依赖上层模块 {dependency}"
                     )
-            elif layer == 1:
-                if dependency is not None and dependency in LAYER_2_MODULES:
+                elif layer == 1 and dependency in LAYER_2_MODULES:
                     findings["layer1_isolation"].append(
                         f"{displayed} Layer 1 禁止依赖 Layer 2 模块 {dependency}"
                     )
 
-            if rel_name == INIT_MODULE_NAME and not LAYER_1_MODULES and not LAYER_2_MODULES:
-                if root == PIL_ROOT_MODULE:
-                    findings["init_no_pil"].append(
-                        f"{displayed} S1 阶段 __init__.py 禁止导入 {target}"
-                    )
+            if rel_name == INIT_MODULE_NAME and root == PIL_ROOT_MODULE:
+                findings["init_no_pil"].append(
+                    f"{displayed} __init__.py 禁止导入 {target}"
+                )
 
     for dependency in sorted(graph):
         graph.setdefault(dependency, set())
@@ -1128,21 +1319,30 @@ def _build_probe_source(module: str, banned: tuple[str, ...]) -> str:
     )
 
 
-def _run_clean_subprocess_probe(module: str, banned_modules: tuple[str, ...]) -> tuple[bool, str]:
+def _run_clean_subprocess_probe(
+    module: str, banned_modules: tuple[str, ...], *, optimize: bool = False,
+) -> tuple[bool, str]:
     """在独立干净子进程中导入单个目标模块并核验 `sys.modules` 零命中禁用模块。
 
     做什么：
         以 `sys.executable` 启动全新解释器，`PYTHONPATH` 指向仓库 `src/`，仅导入 `module`
-        后检查 `sys.modules` 中不存在任何禁用模块或其子模块。
+        后检查 `sys.modules` 中不存在任何禁用模块或其子模块。显式设置优化级别，
+        避免父进程的 `PYTHONOPTIMIZE` 让普通模式也在优化状态下运行。
 
     原因（`S1-AC-01.4`）：
         同进程 `sys.modules` 会受既有导入污染，且多个目标共用同一解释器会互相污染；
         只有每个目标各自一个全新子进程才能证明“导入即零急切加载”。
     """
+    env = _utf8_env()
+    env["PYTHONPATH"] = str(SRC_DIR)
+    if optimize:
+        env["PYTHONOPTIMIZE"] = "1"
+    else:
+        env.pop("PYTHONOPTIMIZE", None)
     proc = subprocess.run(
         [sys.executable, "-c", _build_probe_source(module, banned_modules)],
         cwd=str(PROJECT_ROOT),
-        env=_utf8_env(SRC_DIR),
+        env=env,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -1195,38 +1395,26 @@ def _run_stage1_static_and_subprocess_audit() -> tuple[int, int]:
     )
     _record(
         "game_adapter 静态 AST 红线 / 层间单向依赖 / 100% 中文 docstring 审计"
-        "（S1-AC-01 / S1-AC-08）",
+        "（S2-AC-01 / S2-AC-09）",
         audit_failed == 0 and not violations,
         f"审计 {len(list(GAME_ADAPTER_DIR.rglob('*.py')))} 个源码文件，零违规"
         if audit_failed == 0 and not violations
         else "; ".join(violations),
     )
 
-    # 3. 干净子进程核心包零急切加载探针（每个目标各自一个独立子进程）
-    core_results = [
-        (module, *_run_clean_subprocess_probe(module, CORE_EAGER_BANNED_MODULES))
-        for module in CORE_EAGER_PROBE_MODULES
-    ]
-    core_ok = all(ok for _, ok, _ in core_results)
-    core_detail = (
-        f"{len(CORE_EAGER_PROBE_MODULES)} 个目标独立子进程均零命中"
-        f"（{len(CORE_EAGER_BANNED_MODULES)} 项禁用清单）"
-        if core_ok
-        else "; ".join(detail for _, ok, detail in core_results if not ok)
-    )
-    _record(
-        "干净子进程核心包零急切加载核验（S1-AC-01.4，逐目标独立子进程）",
-        core_ok,
-        core_detail,
-    )
+    # 3. 每个目标和优化级别单独启动解释器，逐项保留失败诊断。
+    for module in CORE_EAGER_PROBE_MODULES:
+        for optimize in (False, True):
+            mode = "PYTHONOPTIMIZE=1" if optimize else "普通模式"
+            ok, detail = _run_clean_subprocess_probe(
+                module, CORE_EAGER_BANNED_MODULES, optimize=optimize,
+            )
+            _record(f"核心包零急切加载核验（S2-AC-01.3，{mode}）", ok, detail)
 
-    # 4. 干净子进程 game_adapter 导入隔离探针
-    adapter_banned: tuple[str, ...] = FORBIDDEN_IMPORT_PREFIXES
-    if not LAYER_1_MODULES and not LAYER_2_MODULES:
-        adapter_banned = (*adapter_banned, PIL_ROOT_MODULE)
+    # 4. 只导入包入口，不访问会主动加载 PIL 的渲染符号。
     adapter_ok, adapter_detail = _run_clean_subprocess_probe(
-        "civ5_agent_console.orchestrator.game_adapter",
-        adapter_banned,
+        GAME_ADAPTER_PACKAGE_DOTTED,
+        (*FORBIDDEN_IMPORT_PREFIXES, PIL_ROOT_MODULE),
     )
     _record(
         "干净子进程 game_adapter 导入隔离核验（S1-AC-01.4）",
@@ -1256,7 +1444,7 @@ def _discover_game_adapter_tests() -> list[Path]:
             seen.add(candidate.resolve())
 
     for extra in sorted(GAME_ADAPTER_TESTS_DIR.glob("test_*.py")):
-        if extra.resolve() not in seen:
+        if extra.is_file() and extra.resolve() not in seen:
             ordered.append(extra)
             seen.add(extra.resolve())
     return ordered
@@ -1280,6 +1468,11 @@ def _run_stage2_pytest(
     """
     print("\n—— 阶段 2：M4-Pkg1 game_adapter pytest 单元测试套件 ——")
     present_files = _discover_game_adapter_tests()
+    collected = {path.name for path in present_files}
+    pending = [name for name in ORDERED_GAME_ADAPTER_TEST_NAMES if name not in collected]
+    print(f"  · 已收集文件数：{len(present_files)}（{', '.join(p.name for p in present_files)}）")
+    if pending:
+        print(f"  · 待后续阶段落地（未计入测试）：{', '.join(pending)}")
     if not present_files:
         print(
             f"  [错误] 未在 {GAME_ADAPTER_TESTS_DIR} 发现任何 test_*.py 测试文件，"
@@ -1287,9 +1480,6 @@ def _run_stage2_pytest(
             file=sys.stderr,
         )
         return 1, 0.0
-
-    print(f"  · 按序收集到 {len(present_files)} 个测试文件："
-          f"{', '.join(p.name for p in present_files)}")
 
     cmd = [sys.executable, "-m", "pytest", *(str(p) for p in present_files), "-v"]
     if strict_all:
