@@ -25,8 +25,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 import json
+import math
 import re
+import threading
 from typing import Any, Generic, TypeVar
+import weakref
 
 from pydantic import BaseModel, ValidationError
 
@@ -109,6 +112,43 @@ _DIAGNOSTIC_MESSAGE_LIMIT: int = 800
 _WHITESPACE_PATTERN: re.Pattern[str] = re.compile(r"\s+")
 """错误码内部空白规范化正则（`GameAdapterFaultDTO.code` 禁止内部空白）。"""
 
+_FRAMEWORK_PRECHECK_SEAL: object = object()
+"""仅由本模块 `_classify_framework_rejection` 签发的内部防伪哨兵（不对外导出）。"""
+
+_MAX_RAW_PAYLOAD_FINGERPRINT_DEPTH: int = 64
+"""`raw_payload` 精确类型指纹遍历的最大容器嵌套深度上限（超深 Fail-Closed 返回 `None`）。"""
+
+
+@dataclass(frozen=True, slots=True)
+class _FrameworkPrecheckProof:
+    """协议层框架前拒不可伪造分类凭证（模块私有）。
+
+    做什么：
+        在 `_classify_framework_rejection` 依据完整未截断原文完成分类并经
+        `_classify_tool_error` 脱敏收口时，以模块私有哨兵 `_FRAMEWORK_PRECHECK_SEAL`
+        绑定工具名、分类码、脱敏诊断消息、纠偏提示、截断标志与脱敏原始载荷的精确类型规范指纹。
+
+    为什么这么做：
+        超长框架前拒原文经先截断后脱敏（甚至坍缩为单占位符）后，下游仅凭保留文本无法
+        区分真实协议分类与手工伪造/篡改回包；通过模块私有凭证+精确类型全字段指纹绑定，
+        可在不改变公开 DTO 与 `McpToolCallOutcome` 既有契约的前提下实现确定性防伪与防篡改。
+    """
+
+    _seal: object
+    tool_name: str
+    code: str
+    message: str
+    remediation_hint: str
+    truncated: bool
+    raw_payload_fingerprint: tuple[Any, ...]
+
+
+_FRAMEWORK_PROOF_LOCK: threading.Lock = threading.Lock()
+"""保护框架前拒弱引用凭证注册表的线程锁。"""
+
+_FRAMEWORK_PROOF_REGISTRY: dict[int, tuple[weakref.ReferenceType[Any], _FrameworkPrecheckProof]] = {}
+"""以对象身份为键、弱引用与内部凭证二元组为值的框架前拒凭证注册表（零内存泄漏）。"""
+
 
 # =============================================================================
 # 二、 受控态枚举与统一返回契约
@@ -133,7 +173,7 @@ class McpOutcomeKind(StrEnum):
     BUSINESS_REJECTED = "BUSINESS_REJECTED"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, weakref_slot=True)
 class McpToolCallOutcome(Generic[TModel]):
     """单次 MCP 工具调用的统一强类型返回契约。
 
@@ -326,6 +366,217 @@ def _truncate_diagnostic(text: str) -> str:
     if len(text) <= _DIAGNOSTIC_MESSAGE_LIMIT:
         return text
     return text[:_DIAGNOSTIC_MESSAGE_LIMIT] + "...(truncated)"
+
+
+def _build_exact_raw_payload_fingerprint(raw_payload: Any) -> tuple[Any, ...] | None:
+    """为 `raw_payload` 生成精确 JSON 类型敏感的不可变规范指纹；非法输入返回 `None`。
+
+    做什么：
+        使用显式迭代栈、活动容器集合（防循环引用）与 `_MAX_RAW_PAYLOAD_FINGERPRINT_DEPTH`
+        深度上限，全程严格以 `type(x) is ...`（零 `isinstance`）校验并编码：
+        1. 顶层仅允许 `None`、原生 `str` 或原生 `dict`；
+        2. 嵌套值仅接受严格原生 JSON 类型：`None`、`bool`、`int`、有限 `float`、`str`、
+           `list`、`dict`（且所有键必须满足 `type(k) is str`）；
+        3. 严格拒绝 `tuple`、任意自定义子类、`NaN`/`Inf`、循环引用与超深嵌套；
+        4. 输出带精确类型标签的不可变元组指纹，严格区分 `int` `1` 与 `float` `1.0`、
+           `bool` 与 `int`、`-0.0` 与 `0.0`，`dict` 按键排序、`list` 保序。
+
+    为什么这么做：
+        `json.dumps` 会把 `list` 与 `tuple`、原生类型与自定义子类编码为相同文本，无法
+        阻断签发后的原地类型篡改；精确类型指纹可确保任何结构、数值或运行时类型篡改
+        在 `is_verified_framework_precheck_outcome` 复核时 100% 失配并 Fail-Closed。
+    """
+    if raw_payload is None:
+        return ("none",)
+    if type(raw_payload) is str:
+        return ("str", raw_payload)
+    if type(raw_payload) is not dict:
+        return None
+
+    # 顶层 dict 键必须全部为原生 str，按字典序排序保证规范性
+    root_items: list[tuple[str, Any]] = []
+    for k, v in dict.items(raw_payload):
+        if type(k) is not str:
+            return None
+        root_items.append((k, v))
+    root_items.sort(key=lambda pair: pair[0])
+
+    root_id = id(raw_payload)
+    active_ids: set[int] = {root_id}
+    # 栈帧布局：[kind, obj_id, depth, items, next_idx, acc]
+    stack: list[list[Any]] = [["dict", root_id, 0, root_items, 0, []]]
+
+    while stack:
+        frame = stack[-1]
+        kind: str = frame[0]
+        obj_id: int = frame[1]
+        depth: int = frame[2]
+        items: Any = frame[3]
+        idx: int = frame[4]
+        acc: list[Any] = frame[5]
+
+        if idx == len(items):
+            stack.pop()
+            active_ids.remove(obj_id)
+            container_fp: tuple[Any, ...] = (kind, tuple(acc))
+            if not stack:
+                return container_fp
+            parent = stack[-1]
+            if parent[0] == "list":
+                parent[5].append(container_fp)
+            else:
+                parent_key = parent[3][parent[4] - 1][0]
+                parent[5].append((parent_key, container_fp))
+            continue
+
+        frame[4] = idx + 1
+        if kind == "list":
+            child_key: str | None = None
+            child = items[idx]
+        else:
+            child_key, child = items[idx]
+
+        child_type = type(child)
+        if child is None:
+            child_fp: tuple[Any, ...] = ("none",)
+        elif child_type is bool:
+            child_fp = ("bool", "true" if child else "false")
+        elif child_type is int:
+            child_fp = ("int", child)
+        elif child_type is float:
+            if not math.isfinite(child):
+                return None
+            child_fp = ("float", float.hex(child))
+        elif child_type is str:
+            child_fp = ("str", child)
+        elif child_type is list:
+            child_depth = depth + 1
+            if child_depth > _MAX_RAW_PAYLOAD_FINGERPRINT_DEPTH:
+                return None
+            child_id = id(child)
+            if child_id in active_ids:
+                return None
+            active_ids.add(child_id)
+            stack.append(["list", child_id, child_depth, child, 0, []])
+            continue
+        elif child_type is dict:
+            child_depth = depth + 1
+            if child_depth > _MAX_RAW_PAYLOAD_FINGERPRINT_DEPTH:
+                return None
+            child_id = id(child)
+            if child_id in active_ids:
+                return None
+            child_items: list[tuple[str, Any]] = []
+            for ck, cv in dict.items(child):
+                if type(ck) is not str:
+                    return None
+                child_items.append((ck, cv))
+            child_items.sort(key=lambda pair: pair[0])
+            active_ids.add(child_id)
+            stack.append(["dict", child_id, child_depth, child_items, 0, []])
+            continue
+        else:
+            return None
+
+        if kind == "list":
+            acc.append(child_fp)
+        else:
+            acc.append((child_key, child_fp))
+
+    return None
+
+
+def _register_framework_precheck_proof(
+    outcome: McpToolCallOutcome[Any],
+    proof: _FrameworkPrecheckProof,
+) -> None:
+    """将框架前拒凭证登记到模块私有弱引用注册表，GC 时安全回收且防 `id` 复用 ABA 竞态。
+
+    做什么：
+        以 `id(outcome)` 为键写入 `(weakref.ref(outcome, _on_finalize), proof)`；
+        对象回收回调在 `_FRAMEWORK_PROOF_LOCK` 锁内仅当当前表项弱引用 `is dead_ref` 时才删除。
+
+    为什么这么做：
+        不向 `McpToolCallOutcome` 增加任何 dataclass 字段即可为不可哈希（含 `dict` 载荷）的
+        实例绑定不可伪造凭证，同时保证零内存泄漏且免疫对象回收后 `id` 复用导致的误删或误命中。
+    """
+    obj_id = id(outcome)
+
+    def _on_finalize(dead_ref: weakref.ReferenceType[Any]) -> None:
+        with _FRAMEWORK_PROOF_LOCK:
+            entry = _FRAMEWORK_PROOF_REGISTRY.get(obj_id)
+            if entry is not None and entry[0] is dead_ref:
+                _FRAMEWORK_PROOF_REGISTRY.pop(obj_id, None)
+
+    ref = weakref.ref(outcome, _on_finalize)
+    with _FRAMEWORK_PROOF_LOCK:
+        _FRAMEWORK_PROOF_REGISTRY[obj_id] = (ref, proof)
+
+
+def is_verified_framework_precheck_outcome(
+    outcome: Any,
+    *,
+    expected_tool: str,
+    expected_code: str,
+) -> bool:
+    """核验结果是否为本模块基于完整原文签发的未篡改框架前拒回包。
+
+    做什么：
+        全程使用精确类型判定（零 `isinstance` 防恶意 `__class__`），严格核对：
+        1. `outcome` 为 `McpToolCallOutcome` 且 `kind is McpOutcomeKind.BUSINESS_REJECTED`；
+        2. 在 `_FRAMEWORK_PROOF_LOCK` 保护下查询模块私有弱引用注册表 `_FRAMEWORK_PROOF_REGISTRY`，
+           确认存在登记项且弱引用解引用结果与 `outcome` 严格同一对象（`entry[0]() is outcome`），
+           且凭证为 `_FrameworkPrecheckProof` 并持有模块私有哨兵 `_FRAMEWORK_PRECHECK_SEAL`；
+        3. `proof.tool_name`、`outcome.tool_name` 与 `tool_error.tool_name` 均等于 `expected_tool`；
+        4. `proof.code` 与 `tool_error.code` 均等于 `expected_code`，且 `tool_error` 为原生
+           `ToolErrorDTO`、`tool_error.message == proof.message`、`tool_error.details` 含
+           `framework_precheck=True`；
+        5. `outcome.remediation_hint == proof.remediation_hint`；
+        6. 当前 `outcome.raw_payload` 重新计算精确 JSON 类型指纹后严格等于
+           `proof.raw_payload_fingerprint`。
+
+    为什么这么做：
+        当超长框架前拒原文经截断与脱敏后丢失特征关键词甚至坍缩为单占位符时，
+        下游写侧内核必须仅凭本模块签发的不可伪造凭证与全字段指纹放行；通过外置弱引用注册表
+        既保持 `McpToolCallOutcome` 严格 8 字段公开契约零变更，又天然拦截 `dataclasses.replace`
+        复制与 `raw_payload` 原地篡改。
+    """
+    if type(expected_tool) is not str or type(expected_code) is not str:
+        return False
+    if type(outcome) is not McpToolCallOutcome:
+        return False
+    if outcome.kind is not McpOutcomeKind.BUSINESS_REJECTED:
+        return False
+    with _FRAMEWORK_PROOF_LOCK:
+        entry = _FRAMEWORK_PROOF_REGISTRY.get(id(outcome))
+    if entry is None or entry[0]() is not outcome:
+        return False
+    proof = entry[1]
+    if type(proof) is not _FrameworkPrecheckProof:
+        return False
+    if proof._seal is not _FRAMEWORK_PRECHECK_SEAL:
+        return False
+    if proof.tool_name != expected_tool or outcome.tool_name != expected_tool:
+        return False
+    if proof.code != expected_code:
+        return False
+    tool_error = outcome.tool_error
+    if type(tool_error) is not ToolErrorDTO:
+        return False
+    if (
+        tool_error.code != expected_code
+        or tool_error.message != proof.message
+        or tool_error.tool_name != expected_tool
+        or type(tool_error.details) is not dict
+        or tool_error.details.get("framework_precheck") is not True
+    ):
+        return False
+    if type(outcome.remediation_hint) is not str or outcome.remediation_hint != proof.remediation_hint:
+        return False
+    current_raw_fp = _build_exact_raw_payload_fingerprint(outcome.raw_payload)
+    if current_raw_fp is None or current_raw_fp != proof.raw_payload_fingerprint:
+        return False
+    return True
 
 
 # =============================================================================
@@ -540,6 +791,8 @@ def _classify_tool_error(
     raw_payload: dict[str, Any] | str | None,
     confirmation_sent: bool,
     secrets: tuple[str, ...],
+    _framework_precheck_verified: bool = False,
+    _framework_precheck_truncated: bool = False,
 ) -> McpToolCallOutcome[Any]:
     """按四级优先级把标准 `ToolErrorDTO` 归类为受控态或抛出脱敏故障。
 
@@ -595,19 +848,37 @@ def _classify_tool_error(
     )
 
     if normalized_code in RECOVERABLE_BUSINESS_ERROR_CODES:
-        return McpToolCallOutcome(
+        safe_raw_payload = _redact_json_like(raw_payload, secrets)
+        hint = build_remediation_hint(
+            effective_tool_name,
+            normalized_code,
+            safe_message,
+            safe_details,
+            secret_values=secrets,
+        )
+        proof: _FrameworkPrecheckProof | None = None
+        if _framework_precheck_verified:
+            raw_payload_fingerprint = _build_exact_raw_payload_fingerprint(safe_raw_payload)
+            if raw_payload_fingerprint is not None:
+                proof = _FrameworkPrecheckProof(
+                    _seal=_FRAMEWORK_PRECHECK_SEAL,
+                    tool_name=tool_name,
+                    code=normalized_code,
+                    message=safe_error.message,
+                    remediation_hint=hint,
+                    truncated=bool(_framework_precheck_truncated),
+                    raw_payload_fingerprint=raw_payload_fingerprint,
+                )
+        outcome = McpToolCallOutcome(
             kind=McpOutcomeKind.BUSINESS_REJECTED,
             tool_name=tool_name,
-            raw_payload=_redact_json_like(raw_payload, secrets),
+            raw_payload=safe_raw_payload,
             tool_error=safe_error,
-            remediation_hint=build_remediation_hint(
-                effective_tool_name,
-                normalized_code,
-                safe_message,
-                safe_details,
-                secret_values=secrets,
-            ),
+            remediation_hint=hint,
         )
+        if proof is not None:
+            _register_framework_precheck_proof(outcome, proof)
+        return outcome
 
     classification = (
         "INFRA_FAULT" if normalized_code in INFRA_FAULT_ERROR_CODES else "UNKNOWN_CODE_FAIL_CLOSED"
@@ -661,6 +932,7 @@ def _classify_framework_rejection(
         synthesized_code = "INVALID_PARAMS"
 
     if synthesized_code is not None:
+        is_truncated = len(diagnostic_text) > _DIAGNOSTIC_MESSAGE_LIMIT
         synthesized_dto = ToolErrorDTO(
             code=synthesized_code,
             message=_truncate_diagnostic(diagnostic_text),
@@ -673,6 +945,8 @@ def _classify_framework_rejection(
             raw_payload=payload_mapping if payload_mapping is not None else diagnostic_text,
             confirmation_sent=confirmation_sent,
             secrets=secrets,
+            _framework_precheck_verified=True,
+            _framework_precheck_truncated=is_truncated,
         )
 
     raise build_adapter_fault_error(
@@ -1091,5 +1365,6 @@ __all__: list[str] = [
     "McpToolCallOutcome",
     "build_adapter_fault_error",
     "build_remediation_hint",
+    "is_verified_framework_precheck_outcome",
     "unpack_mcp_tool_result",
 ]
