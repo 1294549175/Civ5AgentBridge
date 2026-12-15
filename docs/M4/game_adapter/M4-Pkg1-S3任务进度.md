@@ -14,7 +14,7 @@
 |---|---|---|---|---|
 | Plan | S1、S2 交接 | 本设计与专项验收要求，不编码 | 逐符号与清单对账、双审、用户审批和冻结 | 已完成，双 PASS、用户批准并冻结 |
 | E1 | Plan 冻结 | 共享生命周期、快照、实体边界，不实现业务路由 | 首次并发、关闭、故障重连、读档隔离与升级绑定 | 已完成，第十五轮双 PASS |
-| E2 | E1 | A 同步、战术、当前阻塞与占领，不执行清障 | 对照图文、0/1/16/17 目标、逐类阻塞 | 待启动 |
+| E2 | E1 | A 同步、战术、当前阻塞与占领，不执行清障 | 对照图文、0/1/16/17 目标、逐类阻塞 | 已完成，三段异构验收 PASS |
 | E3 | E1 | 通用写确认与故障归一，不铺领域路由 | 四种底层结果、两阶段故障及零重放计数 | 待启动 |
 | E4 | E2、E3 | 26 路写参数与领域回执、升级衔接，不结束回合 | 逐入口成功、错类、歧义、结算不明 | 待启动 |
 | E5 | E2、E3、E4 | 结束与续等、外交补读，不代答 | 四态、并发重入、真实超时与未决隔离 | 待启动 |
@@ -654,7 +654,43 @@ T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、�
 
 ### E2 交接窗口
 
-待认领。承接 E1。交接时附对照图文、0/1/16/17 目标、逐类阻塞的实测记录。
+2026-12-15，E2 已完成实现、三段独立 Codex 异构验收（`gpt-6.2-sol medium`）及离场全量门禁。主调度模型 `Antigravity / gemini-4-neon (medium)`，规划器 `Antigravity / gemini-4-neon (high)`，E2-1/E2-2 主实现 `Antigravity / gemini-4-neon (medium)`，E2-3 集成与定向修复 `Claude_DeepSeek / deepseek-flash[1m]`。输入 HEAD 为 `c76989595d57e8265cb3f9c3fd89f17b001d2fb6`，初始 `git status --short` 为空。台账输入 SHA-256 为 `AF320524970D46D172819DE2F5CD864C81292987DA736FAD3A6476340D72132B`，专项验收与 Plan 冻结哈希一致，`default_turn45_ambush.json` 为 `5C2908A95A0388E90992A72A0DFFF151789D438A784E5114B8CD33B8EF082EB5`。
+
+#### E2 分段签结记录（适配 258K 异构验收窗口）
+
+| 分段 | 交付范围 | 最终异构验收（Codex `gpt-6.2-sol medium`） | 关键核验结论 |
+|---|---|---|---|
+| E2-1 | `layer2_tactical.py`、`test_layer2_tactical.py`、`run_m4pkg1_tests.py` 登记 | [第 7 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A9dd1a9eb-2fcd-4379-a5c0-37437fa3964a%3Adelegate-task%3Am4-pkg1-s3-e2-1-review-07) | 103 passed，静态 9/9 通过。覆盖同步原样委托、0/1/16/17 批测、迷雾友军/敌军红线、迭代上限防谎报 `__len__`、显式栈纯 JSON 校验（独立布尔栈帧、全 `is` 判断、深度上限、无不受信任 `__name__` 读取）及模型比较异常隔离。 |
+| E2-2 | `layer2_blockers.py`、`test_layer2_blockers.py`、`run_m4pkg1_tests.py` 登记 | [第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A44b10e58-7b53-4694-b751-6b20322890b8%3Adelegate-task%3Am4-pkg1-s3-e2-2-review-02) | 118 passed，静态 9/9 通过。覆盖 Lua 24 类枚举 100% 逐项对账、逐样本阻塞、待决占领共存/去重/`stale` 单次重查、`get_turn_overview` 单次补查与矛盾故障、未知阻塞上提、故障详情安全归一化及全程零写。 |
+| E2-3 | `test_layer2_e2_integration.py`、`run_m4pkg1_tests.py` 登记 | [第 4 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A84ccc1e8-afce-425e-97df-ce27c452e8d8%3Adelegate-task%3Am4-pkg1-s3-e2-3-review-04) | 正筛选 223 passed（含 2 项真实 stdio MOCK 用例），负筛选 `--filter __s3_nonexistent_case__` 退出码 1（预期）。覆盖对照图文（PNG 魔数/PIL/短码与血量）、固定坐标 1/16 目标逐字段比对、派生快照直启零写轨迹（含关闭全过程）与 `finally` 进程树退出兜底。 |
+
+#### E2 工作树输出 SHA-256（源码相对 `src/civ5_agent_console/orchestrator/game_adapter`，本台账不自哈希）
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_tactical.py | 0CDDD42ECA76CEAB6BA892AB4BC98C7BD205E94A96D0E8AA66CF779EC6DA82DB |
+| layer2_blockers.py | D4CF57CC58BAEBEA5A6652656CC8FDCD8F89699597933F5D1AEDF9F0B72B4F92 |
+| tests/m4/game_adapter/test_layer2_tactical.py | B1B34A4AACB7572DCC9C3907C6203C50856F09E64292EF552FF2CF3A486CD98A |
+| tests/m4/game_adapter/test_layer2_blockers.py | 524871AA553F46A358CAE68D2383E7DC62CEDFA3FD1B610E27A1449C541593F6 |
+| tests/m4/game_adapter/test_layer2_e2_integration.py | 924A7920E4045C90F5C4BF41B93B735C14C9668BE8B38CC8BCDB00920A8CB0AE |
+| tests/run_m4pkg1_tests.py | 4E0C033A57137D0A5AC7CACBFF97D61E99C086960952DBF11EA340EF444E5D70 |
+
+#### E2 离场全量门禁实测证据
+
+日志位于 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`，每轮独立设置 `TEMP`、`TMP`、pytest `basetemp` 与 `cache_dir`（正斜杠路径）及 `PYTHONDONTWRITEBYTECODE=1`，未在仓内残留新缓存。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --strict-all -k layer2` | 0，静态阶段 9/9 通过，593 passed, 1004 deselected in 75.64s | cab-e2-final-strict-20261215144122 | F3C7A78DDB91496ADE510B460147505BB0192789F60CD98D364504CA276D0467 |
+| `.\.venv\Scripts\python.exe -m pytest -v -W error tests/m4/game_adapter` | 0，1597 passed in 120.42s | cab-e2-final-full-20261215144122 | ADAC68EF0D143F0E7FDB258A1965EA5F10068C73788E41F006E887DB5ACFE670 |
+
+#### E2 下游交接说明与未决事项
+
+- **不触碰封版文件**：未修改任何 S1/S2/E1 源码与测试、未触碰 `game_adapter/__init__.py`（归 E7）及 `data/`。
+- **下游复用入口**：
+  - E5（`end_turn_and_wait_sync`）可直接复用 `layer2_blockers.py` 导出的纯辅助函数 `resolve_blocker_entity_ref`、`build_end_turn_blocker`、`build_pending_capture_blocker`、`deduplicate_blockers` 及 `BlockerScanOperations(state).scan_turn_blockers()` 合并 `blocking_info` 与重扫结果；
+  - E7（公开工厂与适配器装配）组合 `TacticalQueryOperations(state)` 与 `BlockerScanOperations(state)` 暴露 `sync_turn_context`、`get_tactical_candidates`、`scan_turn_blockers`。
+- **未决事项**：本包未运行 `--with-regression` 上游全量历史回归与 streamable-http 双模式实证，仍留 T2/V1 统一收口。下一包可按依赖推进 E3（并行已就绪）或 E6（依赖 E1、E2）。
 
 ### E3 交接窗口
 
