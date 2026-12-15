@@ -2,7 +2,7 @@
 
 ## 一、审批边界
 
-2026-12-14，Plan 已获批准并冻结，当前为 E1 待启动，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭。
+2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭。
 
 规划用 Codex / gpt-6.3-astra high，执行用 Codex / gpt-6.3-astra medium。Plan 和 V1 两个阶段均须由 Codex / GPT-6.2-Astra、CodeBuddy / deepseek-V4.1-Flash 各开新会话，只读、独立、同版全量复核，均须 PASS。不得分摊条款、沿用旧票或使用 AGY。打回由执行方修复，重新固化候选并重开两路全审。Plan 双 PASS 后交用户明确批准，开发前以本台账记录获批版本、验收原文 SHA-256 和冻结时间，不改验收正文。审批后只追加证据和更新进度，保留获批设计快照。执行会话自主安排包内步骤、验证及必要拆分，不规定包内 L1/L2、私有文件、类或锁实现。每包聚焦一组交付，按依赖就绪调度，共享文件串行交接。
 
@@ -13,7 +13,7 @@
 | 包 | 硬前置 | 交付与职责排除 | 离场验证 | 状态 |
 |---|---|---|---|---|
 | Plan | S1、S2 交接 | 本设计与专项验收要求，不编码 | 逐符号与清单对账、双审、用户审批和冻结 | 已完成，双 PASS、用户批准并冻结 |
-| E1 | Plan 冻结 | 共享生命周期、快照、实体边界，不实现业务路由 | 首次并发、关闭、故障重连、读档隔离与升级绑定 | 待启动 |
+| E1 | Plan 冻结 | 共享生命周期、快照、实体边界，不实现业务路由 | 首次并发、关闭、故障重连、读档隔离与升级绑定 | 已完成，第十五轮双 PASS |
 | E2 | E1 | A 同步、战术、当前阻塞与占领，不执行清障 | 对照图文、0/1/16/17 目标、逐类阻塞 | 待启动 |
 | E3 | E1 | 通用写确认与故障归一，不铺领域路由 | 四种底层结果、两阶段故障及零重放计数 | 待启动 |
 | E4 | E2、E3 | 26 路写参数与领域回执、升级衔接，不结束回合 | 逐入口成功、错类、歧义、结算不明 | 待启动 |
@@ -225,7 +225,432 @@ TIER1_ADVISOR 与 TIER2_CHIEF 共享以下 25 项及 §5.2 两项，共 27 项�
 
 ### E1 交接窗口
 
-待认领。承接 Plan 冻结。交接时附首次并发、关闭、故障重连、读档隔离与升级绑定的实测记录。
+2026-12-14，E1 实现待审。任务指定 Codex / GPT-6.3-Astra medium。输入 HEAD 为 `1956ad7107585755d2c30ff6b4c8f42800e915da`，初始 git status --short 为空。Windows，仓库 .venv Python 3.14.6。任务进度输入 SHA-256 为 `F8AB953415826DDBEF2DAAE4C8F5A6F929A51CAD10C0D2ADFB9513943C0227A3`，专项验收与 Plan 冻结哈希一致，default_turn45_ambush.json 为 `5C2908A95A0388E90992A72A0DFFF151789D438A784E5114B8CD33B8EF082EB5`。
+
+工作树输出 SHA-256 如下，源码相对 src/civ5_agent_console/orchestrator/game_adapter，本台账不自哈希。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_state.py | B7C1B97D432CD3F91F0075FDD4F48D1024814ED14C91973064B55A71B2E94918 |
+| layer2_snapshots.py | 1550E7CFD69FD391F7C0AEDBFE6B322A9EB9ADFC0C288D42D7819A1640CF812C |
+| layer2_entities.py | 84264D294E848BDD69FB38DF6F93112018E9CBE1FEB525027DDB5BA68AAA77E6 |
+| tests/m4/game_adapter/test_layer2_shared.py | E434D07340853699216FA4EB6507A0BFF8EEF0C549494DC5D908A6DE51839C70 |
+| tests/run_m4pkg1_tests.py | B6796307C391AD0DA8A4F06750084BB0CE563CB91B4418D55035A8F6E347FFA5 |
+
+证据在 `%LOCALAPPDATA%\Temp\<目录>\log.txt`，每轮独立 TEMP、TMP。前两轮 pytest 路径转义异常，仓内缓存移存见下文，后续 basetemp 和缓存均独立置于临时目录。先运行 `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --strict-all -k layer2`，再运行 `.\.venv\Scripts\python.exe -m pytest -v -W error tests/m4/game_adapter`。
+
+| 命令与轮次 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner 1 | 2，路径误替换装饰器导致收集失败，已修复 | cab-e1-runner1-7be23d0e | BD34E0E29DBA99327DCD9C09C46AB578668A886F22AC1BDC5F6C9DC428BE83D5 |
+| runner 2 | 1，PYTEST_ADDOPTS 反斜杠被转义，17 个夹具错误，改用正斜杠 | cab-e1-runner2-d8f9ed93 | E808E05D138936DFFC9E145A2FA94FD4F0A867E96A38190F57DE394027A53F16 |
+| runner 3 | 0，17 passed, 1004 deselected in 3.94s | cab-e1-runner3-5cab6c75 | 51F168D7FFB0A229E28DE4A1C16ACDC91A1549EB0E98475436BFE89904931C07 |
+| runner 4 | 0，补重建与落图竞争后 19 passed, 1004 deselected in 4.15s | cab-e1-runner4-575140c1 | 741040D52A8C8C4F95F35719D6B9EF7375A172D4E4A70A2E541447C4AF8D551F |
+| pytest 全量 | 0，1023 passed in 58.64s | cab-e1-full1-eccfb35a | 0A85432C1CA66323D281E570EA95546DF4C6A2578B23D74245FA07E09645A0A1 |
+
+节点均在 test_layer2_shared.py，前缀 test_layer2_。first_calls_and_fault_rebuild 使用真实 Owner 与内存传输，两代各 8 个首调响应按 tag 匹配，每代仅启动一次，断开后无追加请求。close_drain、rebuild_requires_sync 验证关闭拒新、取消等待者和重新同步。load_waits_for_image、load_isolation 验证落图串行、读档一次、取消及异常载荷屏蔽、排队请求拦截与同号旧收尾失效。entities、upgrade、upgrade_conflict 验证五类、同号歧义、同局继承、回合收敛、补读至多一次及零任务重放。
+
+E2 直接委托 AdapterState.synchronize，其他复合操作在最外层进入 operation，内部使用 require_cache 和 resolve_target。E3 成功或结果不明调用 invalidate。E4 在同一操作内先 prepare_upgrade，确认成功后 record_confirmed_upgrade。E5 用 require_turn 返回的完整 TurnIdentity 区分不同分支，推进时 invalidate(turn_advanced=True)。回放需调用方传独立 game_id_override，外层重建前仍须对账。E7 将 AdapterState 作为短码端口，共用 SnapshotOperations，禁止直接暴露内部 resolver。E1 离线证据与既有 S1/S2 集成回归不替代 T2 的双模式实证。旧 data/runtime/46a1906340/pytest-of-Chen 读取风险留 V1，未改权限，未作全仓签收。
+
+#### E1 首轮修复，待复审
+
+2026-12-15，任务指定 Codex / GPT-6.3-Astra medium。首轮 [Codex REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af2950536-92c3-4cfa-bb8e-782ba061ec1b%3Adelegate-task%3A11598847-3a6c-498e-83de-77234996b36f) 与 [CodeBuddy REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af2950536-92c3-4cfa-bb8e-782ba061ec1b%3Adelegate-task%3Af59ff5b5-6f88-416f-a3a5-c3d466652166)。输入沿用上表工作树及 HEAD，台账输入 SHA-256 为 BFD8D8311DC19CF0E6E506A1323ED5AD57F21B69C60A78781297308A5BCF94DC。
+
+| 来源 | 修复 | test_layer2_shared.py 节点，统一前缀 test_layer2_ |
+|---|---|---|
+| Codex 1 | 已同步局标识独立于收尾资格，换局时拦截旧请求 | queued_after_advance |
+| Codex 2 | 关闭超时后继续拒新，显式重入共用新回收任务 | close_timeout_retry |
+| Codex 3 | 补读前检查已有单位生命、编号与兵种，死亡证据禁止覆盖 | dead_upgrade_no_reread |
+| Codex 4 | 严格校验原始协议载荷及路径，绝对路径完整匹配，相对路径核对全部末尾分量 | load_raw |
+| CodeBuddy | 空白标签发令前拒绝，原始会话改为私有，故障后撤销缓存与收尾并封闭实例 | blank_tag、fault_latched |
+
+E2 至 E7 通过同一 Task 的 operation 内 state.call_tool 单次调用，感知也走该入口。不得直接重连底层会话。相对快照路径的服务端根目录与符号链接归属由 M2 核验。首轮 runner 1、2 在仓根生成的 `UsersChenAppDataLocalTempcab-e1-runner1-7be23d0e` 和 `UsersChenAppDataLocalTempcab-e1-runner2-d8f9ed93` 已核对绝对路径、无重解析点及仅含 pytest 缓存，原沙箱身份移至 `%LOCALAPPDATA%\Temp\cab-e1-preserved-335960e0` 原名保留，未改 ACL。
+
+本轮同路径输出 SHA-256，runner 登记未变。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_entities.py | CC1F99B8489CC9AB53657F302623AD3AA39CFBC28D749EB9B1D9954E43899BD2 |
+| layer2_snapshots.py | 4FF684AF8B7159BE767BA7FB39EE6C5EC4FF1D689DE8EBADF4F8B56E7AF83559 |
+| layer2_state.py | 181A4BE5E2835481EE1C89CE06D3683ACC62F169A775D10AB627E20CC83355EF |
+| test_layer2_shared.py | 1717F4467AAA7E3CACFC8D6D5D70607B96396857E0652D30EBA556432E43A28E |
+
+沿用上述两条命令与日志路径，未签收。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner | 1，1 failed, 33 passed，升级缺证测试在操作外被拦截，已改为持锁并保留一次补读断言 | cab-e1-strict-50733729 | 9A240FC520820DFF9A37F3123F74DF18FA8654CB08104852FCECAB5AB66AE2D4 |
+| runner | 0，34 passed, 1004 deselected in 4.48s | cab-e1-strict-bbfcd63a | 10D128E3E9197A797D11DC807A624ED5261D7D01ABE00C8795474CD2745183B4 |
+| pytest 全量 | 0，1038 passed in 55.10s | cab-e1-full-b60bd43a | 169B4AA80CDF5DAF46E22B1567DE6583E11DA02CC61DFC7777FD70793157E210 |
+
+#### E1 二审整改，待复审
+
+2026-12-15，任务指定 Codex / GPT-6.3-Astra high。[Codex 二审 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af2950536-92c3-4cfa-bb8e-782ba061ec1b%3Adelegate-task%3Aaf9daab4-3d6b-4af1-b820-7f73a424a3b1) 与 [CodeBuddy 二审 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af2950536-92c3-4cfa-bb8e-782ba061ec1b%3Adelegate-task%3A04d11caf-694b-4216-9c50-37d4bbe699c9)。据二审交接，CodeBuddy 首次复跑因临时目录路径错误出现 34 项 setup error，已清理，随后严格筛选三次各 34 项通过、全量 1038 项通过。上述旧票作废，本轮待重新验收。输入 HEAD 沿用 `1956ad7107585755d2c30ff6b4c8f42800e915da`，台账输入 SHA-256 为 `714F25589EFA1D9CE1ED3A977C8BFB8E48D0859EAFF10ADBE13279FDEC97CD85`。
+
+| 来源 | 修复及核验 | test_layer2_shared.py 节点，统一前缀 test_layer2_ |
+|---|---|---|
+| Codex 1 | 同步入场即遮蔽旧索引，失败或取消在解锁前切换分支。A 到 B 状态已返回、概览中断时，排队保存零下行，重新同步 B 后可发起新保存 | failed_sync_queue |
+| Codex 2 | 确认回执和补读概览分别严格校验原始字典、工具来源和模型一致性，拒绝布尔等伪编号。冲突后重新同步，1 号获 U2，未继承 7 号的 U1 | upgrade_raw、upgrade、upgrade_conflict、dead_upgrade_no_reread |
+| Codex 3 | 故障、故障锁定及操作外拒绝均保留工具名和调用方确认位，零下行 | early_fault_confirmation |
+| Codex 4 | 按服务端 Windows 或 POSIX 语法仅对绝对请求折叠路径分量，再比较完整路径。相对路径含 `..`、响应含 `..` 或串档均拒绝 | load_raw |
+| CodeBuddy 建议 | 写入绑定或补读之前检查同一 Task 的操作归属，锁外完整与缺证回执均保留 OUTSIDE_OPERATION 和确认位 | upgrade_outside_operation |
+
+E4 在同一 operation 内调用 `record_confirmed_upgrade(state, source, reply)`，须传递确认阶段的完整 `McpToolCallOutcome[UnitMissionResultDTO]`，不可从已转换 DTO 重造原始证据。核对 M2 的 `server._serialize_dto` 使用 `model_dump(mode="json")`，MOCK 升级返回同号单位。离线用例覆盖完整与省略未设置字段的回执、同号、换号和一次补读。同步失败时即便仍在同局也保守撤销排队资格，保留注册表编号。绝对路径仅做词法核对，不访问客户端文件系统，符号链接与允许根目录仍由 M2 校验。
+
+本轮仅改三个 Layer 2 模块、共享测试和本台账，runner 沿用原工作树。五项输出 SHA-256 如下。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_entities.py | 5D6469C616CCBFD7D9F09A46BACB5D0DC7677A1B8E0D5A59D72E24C21F1A7326 |
+| layer2_snapshots.py | 7378AA80BB8A775DA151248AC5247B2C33605DB700A6D78055B3F52AA0253898 |
+| layer2_state.py | CA0C7CD77D1056AAF8ABB174D00AADC0FB6CF1632A892E4E6F5649712B98FABF |
+| tests/m4/game_adapter/test_layer2_shared.py | 4355A37FFD3FC226B5122B4A31A02352389CC1E1F0F9EA4AE8F1D4BB650B0B5E |
+| tests/run_m4pkg1_tests.py | B6796307C391AD0DA8A4F06750084BB0CE563CB91B4418D55035A8F6E347FFA5 |
+
+沿用 E1 两条命令，日志路径为 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`。每轮独立设置 TEMP、TMP、pytest basetemp 及缓存，均为正斜杠绝对路径。未执行上游历史回归或 T2 双模式实证。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner | 0，静态阶段 9 项通过，71 passed, 1004 deselected in 8.70s | cab-e1-r2-strict-d3f272e3 | 2364FD7E1E07AD52CAC4AD6974E918DFC81C164D0336C74BBAD87E88F4265DE9 |
+| pytest 全量 | 0，1075 passed in 51.25s | cab-e1-r2-full-dc2cd0e9 | 059488597CAD3505689A498E98D3623B75CA145DD674BA36D89CE7CB60419C35 |
+
+#### E1 三审整改，待复审
+
+2026-12-15，[Codex 三审 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A23a96321-8505-424c-82f9-90ff2a744016%3Adelegate-task%3Aee378311-1f51-4508-bd8d-2c08efac4740) 与 [CodeBuddy 三审 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A23a96321-8505-424c-82f9-90ff2a744016%3Adelegate-task%3A0c2d3aed-3725-459a-aa1b-9ab9030b2e21)。据三审交接，CodeBuddy 独立严格筛选 71 项通过，全量首轮遇既有 S1 的 `process_tree_pids` 问题，疑似 PID 复用误报，单测复跑及全量 1075 项复跑通过，原因未证实，留 V1 观察。上述旧票失效，本轮待重新验收。输入 HEAD 为 `1956ad7107585755d2c30ff6b4c8f42800e915da`，台账输入 SHA-256 为 `4F66F9BB770590D12E6AA9F0D03E6B75D9C7F133610B168E3F8D0BAB5B46396D`。
+
+| 来源 | 整改与核验 | test_layer2_shared.py 节点，统一前缀 test_layer2_ |
+|---|---|---|
+| Codex 1 | 同号和换号升级仅在候选副本预检，首次观察必须匹配。原 7 号 WARRIOR 确认升级为 10 号 SWORDSMAN 后，若重读为 ARCHER 则拒绝落图和发布，永久表仍为旧编号，仅允许只读重试。覆盖同回合重扫、旧号重现、失败、取消、换局、读档及跨回合首读 | upgrade_first_observation、upgrade_old_reappears、upgrade_delayed_observation、upgrade_branch、upgrade、upgrade_conflict |
+| Codex 2 | `close_timeout_sec` 约束每个等待者的总等待时间，超时仍拒新，后台保留唯一回收任务并接收异常。落图持锁、超时 0.05 秒时，两个外部等待者均在 0.5 秒内收到故障，第三个取消不影响回收。释放后自动关闭一次，显式重入可续收 | close_blocked_image、close_drain、close_timeout_retry |
+| Codex 3 | 对照 M2 的 `OfflineCiv5Sandbox.get_turn_overview` 及序列化结果，要求原始概览显式给出回合、玩家编号和文明名。拒绝缺失、布尔及负编号和空白文明名，允许真实 0 号玩家 | load_raw、upgrade_branch |
+
+E4 继续传完整确认回执。S2 公开的 `record_unit_upgrade` 会立即修改注册表，Layer 2 因此通过感知子类复用 `_fork` 的候选副本及 `_picture` 的落图前检查点。未修改 S2，未直接写入解析器私有状态，后续 S2 变更须回归这两个内部方法的调用顺序。首次核验缺少目标时保守报故障，普通同步失败保留待核证据，读档结束或成功换局清除。关闭超时仅表示等待到期，持锁操作退出后才能完成后台回收。
+
+仅修改三个 Layer 2 模块、共享测试及本台账。五项输出 SHA-256 如下，runner 沿用已登记版本。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_entities.py | 73A2FB5E78BFD4C858C916C3E89AD34D5AD1DEC5658D92A56B0AC5221933E5E4 |
+| layer2_snapshots.py | 62AC84F25FF6DD41BC6BC3E01E6CCA1808BB4D9EED953F4816A24A9741FA8F20 |
+| layer2_state.py | C4049C1ABF8E9736C222B1B1982F8277E072D40C31206D615D0D204945C846C6 |
+| tests/m4/game_adapter/test_layer2_shared.py | 7E4FEE6D18518FA8082C3EA0F76E6538F660951945EC4B617CC057784CA5AB04 |
+| tests/run_m4pkg1_tests.py | B6796307C391AD0DA8A4F06750084BB0CE563CB91B4418D55035A8F6E347FFA5 |
+
+沿用 E1 的严格筛选和目录全量两条命令，分轮独立设置 TEMP、TMP、pytest basetemp 与缓存，日志位置为 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`。未执行上游历史回归或 T2 双模式实证。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner | 0，静态阶段 9 项通过，95 passed, 1004 deselected in 11.67s | cab-e1-r3-strict-59606218 | 6DB7EC20C66E454381B2018B42DB719B309B36008285A6507152818E38AB7A7D |
+| pytest 全量 | 0，1099 passed in 53.53s | cab-e1-r3-full-85318760 | FC0987FD1F36FDA50C827A507F65CA1314DB675A083B6C7F80EDA2E0715FADB0 |
+
+#### E1 四审整改，待复审
+
+2026-12-15，[Codex 四审 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A78a57c65-297d-4fa7-b94e-422f3f7ede99%3Adelegate-task%3A7cc9f54d-f575-4b8e-ada8-2edac55debe3) 与 [CodeBuddy 四审 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A78a57c65-297d-4fa7-b94e-422f3f7ede99%3Adelegate-task%3A5bb9f7e1-fb1d-47a0-8e5f-a3d29623616e)。据四审交接，CodeBuddy 已逐项核实严格筛选 95 项、静态审计 9 项及目录全量 1099 项通过。旧票作废，整改后待重新验收。输入 HEAD 为 `1956ad7107585755d2c30ff6b4c8f42800e915da`，台账输入 SHA-256 为 `CBDA209761B7823FD82C53F549B2340611CCCA6413736E38CA9D3D3F3C4991F3`。
+
+| 来源 | 整改与核验 | test_layer2_shared.py 节点，统一前缀 test_layer2_ |
+|---|---|---|
+| Codex 四审 | 7 号 WARRIOR 确认升级至 10 号 SWORDSMAN，地块只有新号，但概览仍有存活旧号，或概览中 10 号为异坐标 ARCHER。先核对未裁剪概览与全部可见地块，拒绝两种冲突，返回 UPGRADE_EVIDENCE_CONFLICT 且 confirmation_sent=True、不可重试。重复读取冲突不新增资产，永久表保持原值，缓存和索引不可见，零任务重发 | upgrade_uncropped 的 old_alive、other_type_off_tile |
+| 相邻反例 | 首次继承要求概览与地块各有唯一同格存活目标，核验归属、编号、兵种与原始类型。拒绝单侧缺失、重复、假编号、异坐标、同号及跨回合首次核验冲突。纠正证据后仅用原只读调用恢复 | upgrade_uncropped、upgrade_first_observation、upgrade_delayed_observation |
+| 分页与兼容 | 保留跨页重复记录，跳过雾中单位。完整叠栈与主编号不重复计数，旧版仅提供主编号时从同格概览核对兵种。已核验后允许双方均无目标。核对失败和恢复调用轨迹，无新增请求 | upgrade_page_evidence |
+
+本次在 Layer 2 的 `call_tool` 截取完整同步已有回包，仅为待核或同回合已核升级收集临时证据。同步退出时清除该次概览和地块证据，未成功的绑定仍待只读核对。保留三审的候选表和落图前检查，未修改 S2。仅变更 `layer2_state.py`、共享测试和本台账。五项工作树输出 SHA-256 如下。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_entities.py | 73A2FB5E78BFD4C858C916C3E89AD34D5AD1DEC5658D92A56B0AC5221933E5E4 |
+| layer2_snapshots.py | 62AC84F25FF6DD41BC6BC3E01E6CCA1808BB4D9EED953F4816A24A9741FA8F20 |
+| layer2_state.py | F1C0E0071737683D0A7E0FECEC64CF69BFA5D77DF32A7B66F14A5006218FBDF6 |
+| tests/m4/game_adapter/test_layer2_shared.py | CD3F0506B8E661A7F5BACC1A9110C92B40D032860ABBFA27E914993090C1C3C1 |
+| tests/run_m4pkg1_tests.py | B6796307C391AD0DA8A4F06750084BB0CE563CB91B4418D55035A8F6E347FFA5 |
+
+沿用 E1 严格筛选与目录全量两条命令，分轮独立设置 TEMP、TMP、pytest basetemp 和缓存，日志位置为 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`。未执行上游历史回归或 T2 双模式实证。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner | 0，静态阶段 9 项通过，113 passed, 1004 deselected in 15.06s | cab-e1-r4-strict-06d15dd3 | 45DDD0462EA541F2ABB97F6B052632E1725A90F31AA378FC0481CCD246F22433 |
+| pytest 全量 | 0，1117 passed in 58.28s | cab-e1-r4-full-06ae68fe | 9225FFA500F6AEC50135372529418D11E4F2623A9714F5B5D84C6C26735D2F1B |
+
+#### E1 五审整改，待复审
+
+2026-12-15，[Codex 五审 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A31e30b8f-a926-4db7-9c86-f1ca5a78b6e3%3Adelegate-task%3Aebabd670-d66c-471c-9e8e-2426299a8c01) 与 [CodeBuddy 五审 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A31e30b8f-a926-4db7-9c86-f1ca5a78b6e3%3Adelegate-task%3Ac5404246-1e6e-49c7-9567-931b78e95407)。据五审交接，CodeBuddy 核验严格筛选 113 项、静态审计 9 项及目录全量 1117 项通过。旧票作废，整改后待重新验收。输入 HEAD 为 `1956ad7107585755d2c30ff6b4c8f42800e915da`，台账输入 SHA-256 为 `6690D5511DC5123AF32F60D9EBDC9D656C791577BC19B9FE4CA7003572D69C02`。
+
+| 来源 | 整改与核验 | test_layer2_shared.py 节点，统一前缀 test_layer2_ |
+|---|---|---|
+| Codex 五审 | 同回合 7 号 WARRIOR 换号 10 SWORDSMAN 并同步，继续换号 11 LONGSWORDSMAN。原始概览异格复现存活 7 号或可见地块复现 7 号时，连续两次只读核验均报 UPGRADE_EVIDENCE_CONFLICT，确认位为真，禁止重发。资产保持两张，原注册表未改，缓存与索引不可见。纠正证据后按原请求序列恢复 U1 | upgrade_chain 的 False-7-overview 与 False-7-tile |
+| 长链及独立链 | 同回合按完整实体键分别核验当前目标和全部退役号。换号、同号混合长链逐一重现 7、10、11 号，已成功同步后重扫仍检查。独立链交替升级不互相覆盖，敌方 2:7 不误伤我方升级 | upgrade_chain、upgrade_independent_chains |
+| 分支边界 | 已确认的历史仅在同局同回合有效。切局、读档、跨回合不沿用旧核验记录，最近一次待核升级跨回合首次读取仍验证 | upgrade_chain_boundary、upgrade_delayed_observation、upgrade_uncropped |
+
+本轮仅变更 `layer2_state.py`、共享测试和本台账。保留每段已核验绑定，成功同步才更新历史。失败时保留待核回执供只读恢复，未增加下行请求。五项工作树输出 SHA-256 如下。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_entities.py | 73A2FB5E78BFD4C858C916C3E89AD34D5AD1DEC5658D92A56B0AC5221933E5E4 |
+| layer2_snapshots.py | 62AC84F25FF6DD41BC6BC3E01E6CCA1808BB4D9EED953F4816A24A9741FA8F20 |
+| layer2_state.py | C293D95D57F1C0EBAC36D9890121F450201D2FC15BF89F2B2E697BD583C04799 |
+| tests/m4/game_adapter/test_layer2_shared.py | 9382D7FC96A3F37F8528C66FE79B9E73B84DA8EBEE1889C9B966F8618E274F57 |
+| tests/run_m4pkg1_tests.py | B6796307C391AD0DA8A4F06750084BB0CE563CB91B4418D55035A8F6E347FFA5 |
+
+沿用 E1 严格筛选与目录全量两条命令，分轮独立设置 TEMP、TMP、pytest basetemp 和缓存，日志位置为 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`。未执行上游历史回归或 T2 双模式实证。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner | 0，静态阶段 9 项通过，125 passed, 1004 deselected in 19.02s | cab-e1-r5-strict-fe997623 | 39CCBA6CB20573A3A0E3D7ECCC5D6D291F95BB3E99B4F208857E11CD27868634 |
+| pytest 全量 | 0，1129 passed in 64.86s | cab-e1-r5-full-ccc9ebbd | D38D2E29EE0DE062C4775F0D724D7D65957CB504BF4834A046962ACF91AF9FA5 |
+
+#### E1 六审整改，待复审
+
+2026-12-15，[Codex 六审 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A31e30b8f-a926-4db7-9c86-f1ca5a78b6e3%3Adelegate-task%3A431f87a1-5614-4173-9525-a1ba24e68883) 与 [CodeBuddy 六审 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A31e30b8f-a926-4db7-9c86-f1ca5a78b6e3%3Adelegate-task%3A9fefd0d4-46e9-40b9-90fd-1ac21b87eadc)。据六审交接，CodeBuddy 核验严格筛选 125 项、静态审计 9 项及目录全量 1129 项通过。旧票作废，整改后待重新验收。输入 HEAD 为 `1956ad7107585755d2c30ff6b4c8f42800e915da`，台账输入 SHA-256 为 `B7C8AE3051DC1DED18B49FC1674B442729811C43533CD414DFACD733A74C240B`。
+
+| 来源 | 整改与核验 | test_layer2_shared.py 节点，统一前缀 test_layer2_ |
+|---|---|---|
+| Codex 1 | 每段升级单独保存二次确认位，操作归属、回执、补读、登记与观察冲突均沿用实际值。混合链中退役号归属淘汰该号的操作，目标冲突归属产生当前目标的操作，同号及独立单位分别核对。普通同步读取故障保留原故障码和确认位 | upgrade_confirmation_required、upgrade_reread_fault、upgrade_segment_confirmation、upgrade_conflict、upgrade_raw、upgrade_outside_operation |
+| Codex 2 | 同步完成才发布原始概览和可见友军事实，感知失效时一并撤销。发令前核对所属、编号、同格、兵种、唯一性和存活状态。概览 7 号 ARCHER 与地块 WARRIOR 矛盾时拒绝升级。覆盖缺项、重复、宽松转换、旧版主编号、叠栈与其他可核验单位，发令前零额外下行 | upgrade_source_evidence、upgrade_uncropped、upgrade_page_evidence |
+
+E4 接线以本轮为准。在同一 operation 内先 `prepare_upgrade`，成功结算后调用 `record_confirmed_upgrade(state, source, reply, confirmation_sent=sent)`。reply 为完整成功回包，sent 为必传布尔关键字，首发直接成功传 False，实际发出二次确认传 True。升级证据冲突均不可重复提交。若整份原始证据缺失而无法定位单个单位，优先归属本次待核操作，否则取最后一个需核对的目标。未涉及升级时，缺证只拒绝依赖该证据的升级准备。普通同步失败或取消不发布新证据。
+
+本轮仅变更 `layer2_state.py`、`layer2_entities.py`、共享测试和本台账。五项工作树输出 SHA-256 如下。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_entities.py | 9EF834D6C321665B157620DCD33DAD919537DF6D5404EBDE093E635DCD32E981 |
+| layer2_snapshots.py | 62AC84F25FF6DD41BC6BC3E01E6CCA1808BB4D9EED953F4816A24A9741FA8F20 |
+| layer2_state.py | 03092AE2DC9C6397809193A74B74CF8FC7AF27804CAF9F84084F6BA4E369F52B |
+| tests/m4/game_adapter/test_layer2_shared.py | 65AC674FB507EAD3D7C3F97F4D23135084005BB966AD5BF4AD239F9293900F85 |
+| tests/run_m4pkg1_tests.py | B6796307C391AD0DA8A4F06750084BB0CE563CB91B4418D55035A8F6E347FFA5 |
+
+沿用 E1 严格筛选与目录全量两条命令，分轮独立设置 TEMP、TMP、pytest basetemp 和缓存，日志位置为 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`。未执行上游历史回归或 T2 双模式实证。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner 1 | 1，175 passed，1 failed，missing_owner 恢复时城邦夹具仍指向 0 号玩家，已修正恢复逻辑 | cab-e1-r6-strict-235d6a90 | 4729FDCF6C6A434063FE00CF75C6800AF6C6035FA50512609C1C2A3A6C64BDDC |
+| runner 2 | 0，静态阶段 9 项通过，176 passed, 1004 deselected in 29.64s | cab-e1-r6-strict-d526c1e2 | CECC42B13B957EB2069F249ADAF50781E75765C54A70E16A175B749208077EF2 |
+| pytest 全量 | 0，1180 passed in 84.96s | cab-e1-r6-full-0eb2e203 | 81DF5B3DFE32927F45475FEFE8FAF389F365B6E332ABD25A60C8354D5D047C76 |
+
+#### E1 七审整改，待复审
+
+2026-12-15，[Codex 七审 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A31e30b8f-a926-4db7-9c86-f1ca5a78b6e3%3Adelegate-task%3A3ed8bccc-c519-4859-a143-fc25523e8ad5) 与 [CodeBuddy 七审 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A31e30b8f-a926-4db7-9c86-f1ca5a78b6e3%3Adelegate-task%3A481a4c23-45ca-4b42-ba16-523a30b2680e)。本轮已整改，待两路重新验收。输入 HEAD 为 `1956ad7107585755d2c30ff6b4c8f42800e915da`，台账输入 SHA-256 为 `EF564014684CF517C4BA14D1119A53F11F2BCCFE91C0C52D00F4EEC49D940D87`。
+
+| 来源 | 整改与核验 | test_layer2_shared.py 节点，统一前缀 test_layer2_ |
+|---|---|---|
+| 两路共同意见 | 7→10、20→21 分别同步后，10 同号升级。概览原始载荷缺失或缺 active_player_id 时，有待核段优先归属该段，已完成同步则逆序查找同局同回合最近确认段。确认位正反组合均不再使用 21 号的确认位。冲突保留原表、屏蔽索引，修正后只读恢复 | upgrade_missing_chronology |
+| Codex 局部隔离 | 同页有 7、20 两单位，20 号原始主编号为字符串而叠栈为整数时，7 号可准备升级，20 号拒绝。覆盖概览、坐标、叠栈、同格、旧版主编号。坏单位涉及待核、已核或退役号时保留对应升级段的确认位，无关坏单位不连带拦截健康目标 | upgrade_isolate_source、upgrade_isolate_segment |
+
+整份缺证的归属以本轮为准，独立于目标字典的键顺序。可定位异常只标记涉及的编号，原始值与模型指向不同编号时两者均隔离。宽松转换仅用于拒绝，不能证明升级合法。无法定位或整份结构损坏时仍停用该份证据。E4 沿用六审必传确认位要求。本轮仅变更 `layer2_state.py`、共享测试和本台账。五项工作树输出 SHA-256 如下。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_entities.py | 9EF834D6C321665B157620DCD33DAD919537DF6D5404EBDE093E635DCD32E981 |
+| layer2_snapshots.py | 62AC84F25FF6DD41BC6BC3E01E6CCA1808BB4D9EED953F4816A24A9741FA8F20 |
+| layer2_state.py | 27846199B9AF14802AE60E31CF6264039C8A81DCB9EEBCE78471AC56F714010D |
+| tests/m4/game_adapter/test_layer2_shared.py | FEE0C976194F1E7F9FA0007D3EF3224C357FDA29442B5A0AE01F2728AB2CD451 |
+| tests/run_m4pkg1_tests.py | B6796307C391AD0DA8A4F06750084BB0CE563CB91B4418D55035A8F6E347FFA5 |
+
+沿用 E1 严格筛选与目录全量两条命令，分轮独立设置 TEMP、TMP、pytest basetemp 和缓存，日志位置为 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`。未执行上游历史回归或 T2 双模式实证。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner | 0，静态阶段 9 项通过，206 passed, 1004 deselected in 36.22s | cab-e1-r7-strict-d7a92be4 | 16EE18F481D5EFA113EAB974A1AF43A1EE778CD6EDE9F8BC4286819C003C5C13 |
+| pytest 全量 | 0，1210 passed in 92.26s | cab-e1-r7-full-4eb60058 | E4E25B9FEC5D5A4D575915CB320C4FFBC4D43666F294530F859A7F621F29C19C |
+
+#### E1 八审整改，待复审
+
+2026-12-15，[Codex 八审 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A25f56dfd-93d1-4b5d-b21b-18b129dd21d5%3Adelegate-task%3A0b0f8e31-7373-4845-83f1-995e8f1fe492) 与 [CodeBuddy 八审 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A25f56dfd-93d1-4b5d-b21b-18b129dd21d5%3Adelegate-task%3A77072ef3-44aa-4fef-a8f7-e824f0cfe450)。旧票作废，本轮已整改，待两路重新验收。输入 HEAD 为 `1956ad7107585755d2c30ff6b4c8f42800e915da`，台账输入 SHA-256 为 `2E032B605B06D070018F51569AF0822E9ACFF547876686EF4728873B0D51ED03`。
+
+| 来源 | 整改与核验 | test_layer2_shared.py 节点，统一前缀 test_layer2_ |
+|---|---|---|
+| Codex 1 | 7 号 U1 升级为 10 号但回执缺 unit_after 时，补读沿用同步的逐单位原始概览核验。20 号 hp=True 或原始回包与模型不符只隔离 20 号。唯一健康 10 号仍继承 U1，修正后只读同步保持 20 号 U2 | upgrade_reread_isolation 的 other_bad_hp、other_mismatch、old_dead_other_bad |
+| Codex 2 | 补读与同步共用退役号规则。7 号仍在概览但 hp 为可信整数 0 时允许继承，旧号仍存活、布尔伪死亡或原始与模型冲突时拒绝 | upgrade_reread_isolation 的 old_dead、old_live、old_bool、old_mismatch |
+| 相邻反例 | 覆盖同号、仅有 unit_after、目标类型异常、死亡、重复及模型不符。两种确认位均核对补读参数，冲突保留实际确认位并禁止重试写。每个缺证用例只补读一次，回到完整同步时无任务重放，证据可信才继承 | upgrade_reread_isolation、upgrade_raw、upgrade_reread_fault |
+
+补读使用独立的单次概览证据，不替换已发布感知。回执冲突不登记绑定，后续完整同步不猜测关联。E4 沿用六审必传确认位要求。本轮变更 `layer2_entities.py`、`layer2_state.py`、共享测试和本台账。五项工作树输出 SHA-256 如下。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_entities.py | 166AEA3DEE8A091ADB4218D83703248669DCBE5024D0C0697992A19FC7F8F95C |
+| layer2_snapshots.py | 62AC84F25FF6DD41BC6BC3E01E6CCA1808BB4D9EED953F4816A24A9741FA8F20 |
+| layer2_state.py | 04361C8124FBA30839AA5227E5D0BA6F3AD52A00DE8864F38E51C1AC953C19AC |
+| tests/m4/game_adapter/test_layer2_shared.py | 71A51F8345DE549FB80C194B8A77646786BBD29CE15489442E57EF9680539835 |
+| tests/run_m4pkg1_tests.py | B6796307C391AD0DA8A4F06750084BB0CE563CB91B4418D55035A8F6E347FFA5 |
+
+沿用 E1 严格筛选与目录全量两条命令，分轮独立设置 TEMP、TMP、pytest basetemp 和缓存，日志位置为 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`。未执行上游历史回归或 T2 双模式实证。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner | 0，静态阶段 9 项通过，232 passed, 1004 deselected in 42.35s | cab-e1-r8-strict-b70fc374 | 7249529EFE789A0AA09F886C4D701CC7154E73C5ACA6F2CD0FAB816C67C61531 |
+| pytest 全量 | 0，1236 passed in 96.56s | cab-e1-r8-full-4adaba7d | 8DC41A2358C5BDEAFC825F55F75F813EFA3F0BAA12E0F18FF17EDC0531D40BB1 |
+
+#### E1 九审整改，待复审
+
+2026-12-15，[Codex 九审 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A25f56dfd-93d1-4b5d-b21b-18b129dd21d5%3Adelegate-task%3A063cf8cb-c9da-4cbb-bb32-bfe74e34e254) 与 [CodeBuddy 九审 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A25f56dfd-93d1-4b5d-b21b-18b129dd21d5%3Adelegate-task%3Ab5f7e871-a6d9-4828-803d-bacc9546941f)。据九审交接，CodeBuddy 首次路径参数错误，随后独立复跑严格筛选 232 项、静态审计 9 项与目录全量 1236 项通过。补读故障码归一留 V1 观察。旧票作废，本轮待两路复审。输入 HEAD 为 `1956ad7107585755d2c30ff6b4c8f42800e915da`，台账输入 SHA-256 为 `7757DC20D6B693F71778DE7EFB4782AEB9028AF2180B5CE79C924982349AF338`。
+
+| 来源 | 整改与核验 | test_layer2_shared.py 节点，统一前缀 test_layer2_ |
+|---|---|---|
+| Codex 1 | 原始地图页头 has_more=True、total_pages=2 与模型 False、1 错配时拒绝发布。剔除 tiles 后严格校验原始页头和模型，要求显式分页字段，核对成功才允许判定末页，页码和总数算术仍由 S2 验证。覆盖同源正常单页、多页、缺项与宽松转换 | upgrade_page_header、upgrade_page_evidence、upgrade |
+| Codex 2 | 原始概览 [30,10,20] 与模型 [10,20] 只隔离 30。概览与可见友军叠栈按可信编号分别分组，保留每侧数量。覆盖单侧插删、重排、重复、目标缺失、退役号和无法定位的记录。健康 10 号继承 U1，相关冲突保留真实确认位，原表未改，禁止重发 | upgrade_grouped_wire、upgrade_isolate_segment、upgrade_reread_isolation |
+
+上述两条精确错配均由测试人工构造原始载荷与模型差异，正常 M2 同源解包不会产生这些差异。对缺项和宽松转换则从同一载荷构造模型进行核验。保留旧版主编号、迷雾隔离和只读恢复。仅修改 `layer2_state.py`、共享测试及本台账。五项工作树输出 SHA-256 如下。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_entities.py | 166AEA3DEE8A091ADB4218D83703248669DCBE5024D0C0697992A19FC7F8F95C |
+| layer2_snapshots.py | 62AC84F25FF6DD41BC6BC3E01E6CCA1808BB4D9EED953F4816A24A9741FA8F20 |
+| layer2_state.py | BF844233D8B3E960F171F78C2686A1DEB11C22201C3836C4D821EF5FE5F63EDC |
+| tests/m4/game_adapter/test_layer2_shared.py | FE82730A89C354D235C50473A386E1B5556C5B41BAA5A8AAE74DFB61B2A04B42 |
+| tests/run_m4pkg1_tests.py | B6796307C391AD0DA8A4F06750084BB0CE563CB91B4418D55035A8F6E347FFA5 |
+
+沿用 E1 严格筛选与目录全量两条命令，分轮独立设置 TEMP、TMP、pytest basetemp 和缓存，日志位置为 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`。未执行上游历史回归或 T2 双模式实证。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner | 0，静态阶段 9 项通过，282 passed, 1004 deselected in 51.28s | cab-e1-r9-strict-98d47fce | D62A1AD478711ACC5479C99376119494AD6148FA3A8BECD332CB546626000804 |
+| pytest 全量 | 0，1286 passed in 106.23s | cab-e1-r9-full-c4f01832 | FF0ABD61A14D0C80F3131C5EA9DAEEC76B7BA9E1AA465C09962FB2AE8FF9C42B |
+
+#### E1 十审整改，待复审
+
+2026-12-15，[Codex 十审 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A4ae4974f-7566-4544-8cc5-4399c928acbc%3Adelegate-task%3A02b4c1e7-e54d-44a3-9edc-4ccfb588ead6) 与 [CodeBuddy 十审 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A4ae4974f-7566-4544-8cc5-4399c928acbc%3Adelegate-task%3A3700f292-810e-43aa-8ccb-21efa91654db)。据十审交接，CodeBuddy 独立复跑严格筛选 282 项、静态审计 9 项与目录全量 1286 项通过。旧票作废，整改后待两路重新复审。输入 HEAD 为 `1956ad7107585755d2c30ff6b4c8f42800e915da`，台账输入 SHA-256 为 `BC50BF1CD2FBEC378BDAFF51CE243CEF9B79EDF312D098F4CC4ED90B17E0BF98`。
+
+| 来源 | 整改与核验 | test_layer2_shared.py 节点，统一前缀 test_layer2_ |
+|---|---|---|
+| Codex 十审 | 普通 Windows 请求按文件名尾点和尾空格折叠后比较，中间目录仅处理单个尾点。绝对路径保留盘符和全部目录，相对路径仍核对完整分量。拒绝目录不同、盘符不同、文件名不同和相对路径逃逸，POSIX、扩展和设备路径不启用新折叠规则 | load_raw |
+| M2 兼容 | 使用临时目录中的 default_turn45_ambush.json 副本，真实 stdio MOCK 同一进程依次加载相对和绝对路径末尾加点、相对末尾空格加点及绝对末尾双点加空格。四次均回显规范路径和第 45 回合，逐次捕获原样请求，每次仅一次 load_turn_snapshot | real_mock_windows_paths |
+
+仅调整客户端请求路径的词法核对，原始请求原样下发。服务端仍负责真实路径、允许根目录和文件存在校验。仅修改 `layer2_snapshots.py`、共享测试及本台账。五项工作树输出 SHA-256 如下。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_entities.py | 166AEA3DEE8A091ADB4218D83703248669DCBE5024D0C0697992A19FC7F8F95C |
+| layer2_snapshots.py | 2BB38B38BD0BD8FA315615A9D08C72658E86F7AEFB6D2521BB291B0D5C9AC34D |
+| layer2_state.py | BF844233D8B3E960F171F78C2686A1DEB11C22201C3836C4D821EF5FE5F63EDC |
+| tests/m4/game_adapter/test_layer2_shared.py | B3BF2E09C793E7442ED4B66C99E856B424DDFE13F2594AB988C28CE937144113 |
+| tests/run_m4pkg1_tests.py | B6796307C391AD0DA8A4F06750084BB0CE563CB91B4418D55035A8F6E347FFA5 |
+
+沿用 E1 严格筛选与目录全量两条命令，分轮独立设置 TEMP、TMP、pytest basetemp 和缓存，日志位置为 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`。未执行上游历史回归或 T2 双模式实证。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner | 0，静态阶段 9 项通过，302 passed, 1004 deselected in 53.19s | cab-e1-r10-strict-3e692b4f | 684779CF87E43CD0E478CF34D7E42D3B6BAF149BDEA162FE3079638875924407 |
+| pytest 全量 | 0，1306 passed in 106.00s | cab-e1-r10-full-c16f8e3a | 28E8D72CF1539DC811C5141465A43A90BF9C3F2E56AB268301AEEA8500991F5A |
+
+#### E1 十一审整改，待复审
+
+2026-12-15，[Codex 十一审 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af45cd380-24c8-4209-b03a-3882fcb18454%3Adelegate-task%3A22fabd5e-b55f-45a6-a2ff-e0a4d956969c) 与 [CodeBuddy 十一审 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af45cd380-24c8-4209-b03a-3882fcb18454%3Adelegate-task%3A5b91aba9-b3a7-4e5a-b483-c68d489b3531)。据十一审交接，CodeBuddy 核验严格筛选 302 项、静态审计 9 项与目录全量 1306 项通过。旧票作废，整改后待两路重新复审。输入 HEAD 为 `1956ad7107585755d2c30ff6b4c8f42800e915da`，台账输入 SHA-256 为 `013F7C7D2CDE90F6AC9B9D18F807879CD0AB59E865F3C7EB96345127B1B2B5FD`。
+
+| 来源 | 整改与核验 | test_layer2_shared.py 节点，统一前缀 test_layer2_ |
+|---|---|---|
+| Codex 十一审 | Windows 请求仅含单个根分隔符且无盘符时，要求回显为普通盘符绝对路径，以服务端回显盘符为准，从盘根核对全部分量。拒绝仅后缀相同、异目录、异文件、含 `..`、多重根分隔符及带盘符相对路径。保留 POSIX 大小写和绝对路径规则，不向 UNC、扩展或设备回显借用根 | load_raw |
+| 真实 M2 兼容 | 经同一真实 stdio MOCK 进程，加载临时目录中的 default_turn45_ambush.json 副本。将绝对路径去掉盘符，分别保留反斜杠根及改用正斜杠根。两次均返回第 45 回合及相同的规范绝对路径，逐次核验请求原样下发且仅调用一次，同时保留十审四种尾字符回归 | real_mock_windows_paths |
+
+仅修改 `layer2_snapshots.py`、共享测试和本台账。客户端不访问服务端文件系统，服务端仍负责允许根和实际文件校验。五项工作树输出 SHA-256 如下。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_entities.py | 166AEA3DEE8A091ADB4218D83703248669DCBE5024D0C0697992A19FC7F8F95C |
+| layer2_snapshots.py | 66D0103D81089D11F7ECF5E593304626ACC96A132AC2D4E8DA74C7EE62FBF793 |
+| layer2_state.py | BF844233D8B3E960F171F78C2686A1DEB11C22201C3836C4D821EF5FE5F63EDC |
+| tests/m4/game_adapter/test_layer2_shared.py | 6904027275FCDBF3FA07FC4BBA3F3628A8B1B888F3F723EECDF7DFE8A86FFF1E |
+| tests/run_m4pkg1_tests.py | B6796307C391AD0DA8A4F06750084BB0CE563CB91B4418D55035A8F6E347FFA5 |
+
+沿用 E1 严格筛选与目录全量两条命令，分轮独立设置 TEMP、TMP、pytest basetemp 和缓存，日志位置为 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`。未执行上游历史回归或 T2 双模式实证。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner | 0，静态阶段 9 项通过，317 passed, 1004 deselected in 54.44s | cab-e1-r11-strict-3227b63a | 7C167E098CC310C101532ACBC5EB9B6A300C710F2C771FB4198C23BB29EC6ADF |
+| pytest 全量 | 0，1321 passed in 106.43s | cab-e1-r11-full-ca0b6df3 | E4DA2100CB7423088A744D9AD59275FD6EC5E327A096B3F8AA8C1D7933376266 |
+
+#### E1 十二审整改，待复审
+
+2026-12-15，[Codex 十二审 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af45cd380-24c8-4209-b03a-3882fcb18454%3Adelegate-task%3A831a2ad9-7eaf-4dfa-97b4-31a4ba400fc2) 与 [CodeBuddy 十二审 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af45cd380-24c8-4209-b03a-3882fcb18454%3Adelegate-task%3Ac25eb91d-5c84-42df-95a3-c473fb32ca13)。据十二审交接，CodeBuddy 核验严格筛选 317 项、静态审计 9 项与目录全量 1321 项通过。旧票作废，整改后待两路重新复审。输入 HEAD 为 `1956ad7107585755d2c30ff6b4c8f42800e915da`，台账输入 SHA-256 为 `653C3DE65AC08393DA5CDEAC88EECCD32A3B11A2B1989C691D80D0A98C546F0C`。
+
+| 来源 | 整改与核验 | test_layer2_shared.py 节点，统一前缀 test_layer2_ |
+|---|---|---|
+| Codex 十二审 | 普通路径词法匹配失败后，仅在已验证配置为本地 stdio 时按回显路径逐段查询 Windows 真实 8.3 别名。仓内默认快照的 DEFAUL~1.JSO 相对名和绝对名均匹配，DEFAUL~2.JSO 拒绝。真实 MOCK 加载隔离副本，五种相对、绝对和长短混用路径均回显同一第 45 回合快照，每次一条请求 | real_mock_short_paths |
+| 查询边界 | HTTP、UNC、设备、扩展、保留名及 POSIX 路径不查询。无别名或别名不同拒绝，串档和目录不同仍拒绝。保留已有单根和尾字符验证 | short_name_no_probe、short_name_no_guess、real_mock_windows_paths、load_raw |
+
+本轮仅在可信本机 stdio 普通盘符回显的别名核对中读取 Windows 文件元数据。先检查盘符类型、各级重解析点和文件属性，再通过 FindFirstFileW 精确核对不一致分量的备用名。整条路径 GetShortPathNameW 在本机 Documents 祖先目录遇访问拒绝，逐段查询可独立验证实际可访问的文件名。无法证明别名时拒绝，不按前缀推断，不追加 MCP 请求。仅修改 `layer2_snapshots.py`、共享测试和本台账。五项工作树输出 SHA-256 如下。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_entities.py | 166AEA3DEE8A091ADB4218D83703248669DCBE5024D0C0697992A19FC7F8F95C |
+| layer2_snapshots.py | AA66BD13571FFE205595276EFA7613C1C4E3A30E421776D0291786325B3B86BA |
+| layer2_state.py | BF844233D8B3E960F171F78C2686A1DEB11C22201C3836C4D821EF5FE5F63EDC |
+| tests/m4/game_adapter/test_layer2_shared.py | 89317C0E73C616B71D00FDFA5F5294C27A5B4E91A48AA8464B543219CBEE39D4 |
+| tests/run_m4pkg1_tests.py | B6796307C391AD0DA8A4F06750084BB0CE563CB91B4418D55035A8F6E347FFA5 |
+
+沿用 E1 严格筛选与目录全量两条命令，分轮独立设置 TEMP、TMP、pytest basetemp 和缓存，日志位置为 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`。未执行上游历史回归或 T2 双模式实证。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner | 0，静态阶段 9 项通过，326 passed, 1004 deselected in 58.05s | cab-e1-r12-strict-9cfdc6d0 | 746BA62BECA494DA15E00C7E762529667593881F3F310EAEE36F764FA06E4E1A |
+| pytest 全量 | 0，1330 passed in 108.39s | cab-e1-r12-full-cd50a10e | 212E09EBE5D72F25C99881ADA9F7F8FFD91B4528014BA11FE65C97FCC88542BB |
+
+#### E1 十三审整改，待复审
+
+2026-12-15，[Codex 十三审 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af45cd380-24c8-4209-b03a-3882fcb18454%3Adelegate-task%3A8be3497d-d61f-42f2-b33e-fc8d9ce3de96) 与 [CodeBuddy 十三审 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af45cd380-24c8-4209-b03a-3882fcb18454%3Adelegate-task%3Ab888ef30-a901-4ad2-a481-11ceec84e62d)。据十三审交接，CodeBuddy 核验严格筛选 326 项、静态审计 9 项与目录全量 1330 项通过。旧票作废，本轮整改待两路重新复审。输入 HEAD 为 `1956ad7107585755d2c30ff6b4c8f42800e915da`，台账输入 SHA-256 为 `15976F58B50366182F77F4673D6C84F4FBEF32B55A2C2149A9377BF30BD7C232`。
+
+| 来源 | 整改与核验 | test_layer2_shared.py 节点，统一前缀 test_layer2_ |
+|---|---|---|
+| Codex 十三审 | Windows 普通路径仅对末尾未命名数据流 `::$DATA` 做大小写不敏感的词法核对。真实 stdio MOCK 使用隔离副本验证相对、绝对和单根请求、大小写变化及后缀尾点空格。四种新增写法均回显同一规范路径和第 45 回合，原始参数不改，每次仅下行一次 | real_mock_windows_paths |
+| 相邻反例 | 命名流、单冒号、重复流后缀、文件名与流分隔符之间多余的点或空格、目录分量附流、异目录及异文件均拒绝。保留 POSIX 和扩展路径语义。HTTP、UNC、设备路径附默认流也不探测本地短名 | load_raw、short_name_no_probe |
+
+仅修改 `layer2_snapshots.py`、共享测试和本台账。两份 E1 编译缓存的内嵌源路径均指向本仓本任务新增模块，生成于 2026-12-15 10:39:31，介于十一审测试结束和十二审编辑之间。核对未跟踪、非重解析点和哈希后，仅把这两份文件移存于 `C:/Users/Chen/AppData/Local/Temp/cab-e1-r13-pyc-314d9651`，移存前后 SHA-256 一致，其他缓存未动。
+
+| 缓存 | SHA-256 |
+|---|---|
+| layer2_snapshots.cpython-314.pyc | 4ED24B6532D8EEB93D6A1DA7E330849AC2C8D7CE707AD2A1BC27308CAF9DC878 |
+| layer2_state.cpython-314.pyc | 44CD4B107D377B8175E564D1414499F85D32876958C56E6C873DBE70B5442F04 |
+
+五项工作树输出 SHA-256 如下。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_entities.py | 166AEA3DEE8A091ADB4218D83703248669DCBE5024D0C0697992A19FC7F8F95C |
+| layer2_snapshots.py | 51B6728C43DC7C30F8B82BD7BF89670FEBDDCDCF373BA0FECC7E09E94F28A4CF |
+| layer2_state.py | BF844233D8B3E960F171F78C2686A1DEB11C22201C3836C4D821EF5FE5F63EDC |
+| tests/m4/game_adapter/test_layer2_shared.py | 79593E29D027B980A35CF705074B807D084581C43276ACD05E882AFBC057DD47 |
+| tests/run_m4pkg1_tests.py | B6796307C391AD0DA8A4F06750084BB0CE563CB91B4418D55035A8F6E347FFA5 |
+
+沿用 E1 严格筛选与目录全量两条命令，分轮独立设置 TEMP、TMP、pytest basetemp 和缓存，日志位置为 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`。未执行上游历史回归或 T2 双模式实证。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner | 0，静态阶段 9 项通过，350 passed, 1004 deselected in 58.85s | cab-e1-r13-strict-314d9651 | 9442A4015159BAF10966D51B35CEED57219575096F73D6AB125599FF8FBF63FF |
+| pytest 全量 | 0，1354 passed in 109.39s | cab-e1-r13-full-91ad6292 | 5B19064C4057D4B11AC3B6C81F114FEA56E1E510F38A01150DDB5B973ACD9B35 |
+
+#### E1 十四审整改，待复审
+
+2026-12-15，[Codex 十四审 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af45cd380-24c8-4209-b03a-3882fcb18454%3Adelegate-task%3A0e4c8e52-c978-4f88-953f-b09296f745d0) 与 [CodeBuddy 十四审 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af45cd380-24c8-4209-b03a-3882fcb18454%3Adelegate-task%3A403adac8-b130-4e16-a67e-c233c80b3f3b)。据十四审交接，CodeBuddy 核验严格筛选 350 项、静态审计 9 项与目录全量 1354 项通过。旧票作废，本轮整改待两路重新复审。输入 HEAD 为 `1956ad7107585755d2c30ff6b4c8f42800e915da`，台账输入 SHA-256 为 `1F3C5A1FE59352EF7579321422089E3E5B70EB874D71FD4F1229EB39744C3B73`。
+
+| 来源 | 整改与核验 | test_layer2_shared.py 节点，统一前缀 test_layer2_ |
+|---|---|---|
+| Codex 十四审 | 对 `\\.\` 后接 ASCII 盘符绝对路径的请求，仅与普通盘符回显核对规范全路径。真实 Windows stdio MOCK 加载隔离副本，反斜杠、正斜杠、尾点、默认流和含父目录分量五种请求均回显同一普通路径和第 45 回合，每次原样下行一次，无短名查询 | real_mock_windows_paths |
+| 相邻边界 | 新增 20 个参数化用例。拒绝异盘、异目录、异文件、盘符相对路径、非法盘符、命名流、短名猜测、保留名和其他设备名。UNC、扩展路径及 POSIX 回显不能替代普通盘符回显。设备路径成功和失败均不探测本机短名，保留原有 HTTP 与设备回显反例 | device_drive_no_probe、load_raw、short_name_no_probe |
+
+仅修改 `layer2_snapshots.py`、共享测试和本台账。五项工作树输出 SHA-256 如下。
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_entities.py | 166AEA3DEE8A091ADB4218D83703248669DCBE5024D0C0697992A19FC7F8F95C |
+| layer2_snapshots.py | 607043964C7F56C9459DF593347F15E773DB81BFFC769E88161894428577FD64 |
+| layer2_state.py | BF844233D8B3E960F171F78C2686A1DEB11C22201C3836C4D821EF5FE5F63EDC |
+| tests/m4/game_adapter/test_layer2_shared.py | 11ED5D603D396895086BFBDF83D8EED49F32E6EB8324D635D5D9BE82B71A9BE4 |
+| tests/run_m4pkg1_tests.py | B6796307C391AD0DA8A4F06750084BB0CE563CB91B4418D55035A8F6E347FFA5 |
+
+沿用 E1 严格筛选与目录全量两条命令，分轮独立设置 TEMP、TMP、pytest basetemp 和缓存，日志位置为 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`。未执行上游历史回归或 T2 双模式实证。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| runner | 0，静态阶段 9 项通过，370 passed, 1004 deselected in 60.41s | cab-e1-r14-strict-4cda16f1 | 11F5D2F63603BFDED2BB413C074A8D1B7E40A264F2D03B69D663FDB1F50BDF8C |
+| pytest 全量 | 0，1374 passed in 110.40s | cab-e1-r14-full-7204de96 | 5C61E855560A4A070787A2A0E7EA4DAD4F5285F22663B9CC4E58DB610361D2C0 |
+
+#### E1 第十五轮双路签收
+
+2026-12-15，基线 `1956ad7`，签收前台账 SHA-256 为 `5C6BEDF8CE21587B23CAFFF5A24A0ED9FD0378861015B42E0C98403CB873D124`。两路分别核对上表五项完整指纹及两份原始日志，同版通过。签收后仅回填进度和本记录。
+
+- [Codex GPT-6.2-Astra PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Ad491e24e-4735-4e9b-9a65-2f15ab1c6404%3Adelegate-task%3Aaa2e9222-f646-4181-85bd-a64259a807b5) 独立复跑真实 stdio MOCK 的五种设备前缀路径，均加载第 45 回合，最终会话关闭。
+- [CodeBuddy deepseek-V4.1-Flash PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Ad491e24e-4735-4e9b-9a65-2f15ab1c6404%3Adelegate-task%3A88532610-e3db-40fe-aa04-70d116950e0d) 独立复跑静态审计 9 项、严格筛选 370 项和适配器目录 1374 项，全部通过。
+
+双路均核实首次并发、关闭与故障重建、快照隔离、实体解析与升级继承、零重放、变更范围及前十四轮反例，无 E1 阻断。E2、E3 可按依赖启动。E4 登记升级须传完整回包与实际确认位。S2 内部方法 `_fork`、`_picture` 调用顺序变更时须回归升级发布时序。
+
+T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、进程树 PID 复用及补读故障码归一，另做上游历史回归。本次仅签收 E1。
 
 ### E2 交接窗口
 

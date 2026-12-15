@@ -86,7 +86,9 @@ LAYER_1_MODULES = frozenset({
     "short_codes.py", "digest.py", "hex_geometry.py",
     "map_legend.py", "map_renderer.py", "perception.py",
 })
-LAYER_2_MODULES: frozenset[str] = frozenset()
+LAYER_2_MODULES: frozenset[str] = frozenset({
+    "layer2_state.py", "layer2_snapshots.py", "layer2_entities.py",
+})
 
 # 全包严格禁止导入的模块前缀（内部禁导包、兄弟子包与禁用在案的重依赖）
 FORBIDDEN_IMPORT_PREFIXES: tuple[str, ...] = (
@@ -156,6 +158,7 @@ ORDERED_GAME_ADAPTER_TEST_NAMES: tuple[str, ...] = (
     "test_layer1_renderer_legend.py",
     "test_layer1_perception_unit.py",
     "test_layer1_integration.py",
+    "test_layer2_shared.py",
 )
 
 # 可选上游零回归联动运行器清单（按 `AC-11.2` 要求的 6 套顺序固定）
