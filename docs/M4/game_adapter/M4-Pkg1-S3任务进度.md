@@ -2,7 +2,7 @@
 
 ## 一、审批边界
 
-2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭。
+2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭。
 
 执行会话自主安排包内步骤、验证及必要拆分，不规定包内 L1/L2、私有文件、类或锁实现。每包聚焦一组交付，按依赖就绪调度，共享文件串行交接。
 
@@ -15,7 +15,7 @@
 | Plan | S1、S2 交接 | 本设计与专项验收要求，不编码 | 逐符号与清单对账、双审、用户审批和冻结 | 已完成，双 PASS、用户批准并冻结 |
 | E1 | Plan 冻结 | 共享生命周期、快照、实体边界，不实现业务路由 | 首次并发、关闭、故障重连、读档隔离与升级绑定 | 已完成，第十五轮双 PASS |
 | E2 | E1 | A 同步、战术、当前阻塞与占领，不执行清障 | 对照图文、0/1/16/17 目标、逐类阻塞 | 已完成，三段异构验收 PASS |
-| E3 | E1 | 通用写确认与故障归一，不铺领域路由 | 四种底层结果、两阶段故障及零重放计数 | 待启动 |
+| E3 | E1 | 通用写确认与故障归一，不铺领域路由 | 四种底层结果、两阶段故障及零重放计数 | 已完成，三段异构验收 PASS |
 | E4 | E2、E3 | 26 路写参数与领域回执、升级衔接，不结束回合 | 逐入口成功、错类、歧义、结算不明 | 待启动 |
 | E5 | E2、E3、E4 | 结束与续等、外交补读，不代答 | 四态、并发重入、真实超时与未决隔离 | 待启动 |
 | E6 | E1、E2 | 双角色目录与原生只读调用，不接写核销 | 25 项规格逐名比对、拒绝越权、状态投影 | 待启动 |
@@ -694,7 +694,51 @@ T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、�
 
 ### E3 交接窗口
 
-待认领。承接 E1。交接时附四种底层结果、两阶段故障及零重放计数的实测记录。
+2026-12-15，E3 已完成实现、三段独立 Codex 异构验收（`gpt-6.2-sol medium`）及离场全量门禁。主调度模型 `Antigravity / gemini-4-neon (high / medium)`，规划器 `Antigravity / gemini-4-neon (high)`，E3-1/E3-2 主实现与 E3-3 L2 熔断收口 `Antigravity / gemini-4-neon (medium)`，E3-3 初始集成实现 `Claude_DeepSeek / deepseek-flash[1m]`。输入 HEAD 为 `0d8c101144593bbd7c3be9b66b0f560f1ae2a01e`，初始 `git status --short` 为空。台账输入 SHA-256 为 `6465557FB67852F04A39845B1B5766A97C9C76108DE3B274E7A9324B72FAD411`，专项验收与 Plan 冻结哈希一致（`81F4082E9E2E097B9350688F4A77A26C860B506EA02237444489F6A8E0F12527`），`default_turn45_ambush.json` 为 `5C2908A95A0388E90992A72A0DFFF151789D438A784E5114B8CD33B8EF082EB5`。
+
+#### E3 书面特批登记（`E3-protocol` · 方案 C）
+
+- **批准时间与起因**：2026-12-15 20:59，用户书面批准方案 C。E3-2 第 7/8 轮独立 Codex 验收发现 S1 封版文件 `protocol.py` 在截断并脱敏真实框架前拒长载荷时，产出的 `McpToolCallOutcome` 与手工构造的单占位符伪造回包在 8 个公开字段上逐字节同构，数学上无法不改 `protocol.py` 同时实现“放行真实解包 + 拦截手工伪造”。
+- **特批范围（最小增量）**：仅修改 `src/civ5_agent_console/orchestrator/game_adapter/protocol.py`；保持 `McpToolCallOutcome` 严格原 8 个公开 dataclass 字段（`fields()`、`asdict()`、`__match_args__`、`inspect.signature()` 长度均为 8），仅启用 `weakref_slot=True`；新增锁保护弱引用凭证注册表 `_FRAMEWORK_PROOF_REGISTRY`（防 ABA 竞态与 GC 清理）、精确 JSON 类型标签指纹 `_build_exact_raw_payload_fingerprint`（显式迭代栈 + 活动容器集合防循环引用 + 拒绝 `list -> tuple`/`int -> float`/`int -> bool`/子类/`-0.0`/`NaN`/`Inf` 原地篡改）与只读校验函数 `is_verified_framework_precheck_outcome`（全程零 `isinstance`）。本特批随 E3 签结关闭，未触碰其他封版文件或冻结验收原文。
+
+#### E3 分段签结记录（适配 258K 异构验收窗口）
+
+| 分段 | 交付范围 | 最终异构验收（Codex `gpt-6.2-sol medium`） | 关键核验结论 |
+|---|---|---|---|
+| E3-1 | `layer2_write_faults.py`、`test_layer2_write_faults.py`、`run_m4pkg1_tests.py` 登记 | [第 14 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A2775cbef-7d4f-4685-92ea-5068847a3c90%3Adelegate-task%3Am4-pkg1-s3-e3-1-review-14) | 38 passed，静态 9/9 通过，独立对抗探针 30/30 通过。覆盖纯 JSON 迭代栈校验、外带 `confirm_token` 拦截、全模块零 `isinstance`、八域确认与严格 `OK` 核验、标准评估器工厂、文本/结构化同源线性脱敏与 `_WriteAdapterFaultError` 绕过旧跨行正则二次误伤。 |
+| E3-2 | `layer2_write_confirm.py`、`test_layer2_write_confirm.py`、特批 `protocol.py`、`run_m4pkg1_tests.py` 登记 | [第 11 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A6650ce2e-fd54-44b9-8c8d-54823916fedc%3Adelegate-task%3Am4-pkg1-s3-e3-2-review-11) | 487 passed（`layer0 or layer2_write`），静态 9/9 通过。覆盖方案 C 八字段公开契约与精确 JSON 指纹防原地篡改、唯一一次带令牌二发、四种底层结果、两阶段故障位二分、未决写隔离与只读对账、默认参数 `state.invalidate()`、异常链断链、全返回路径脱敏及 E4/E5 扩展契约。 |
+| E3-3 | `test_layer2_e3_integration.py`、`run_m4pkg1_tests.py` 登记 | [第 3 轮补派 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Ad866443d-745a-4508-a90b-652c5932a755%3Adelegate-task%3Am4-pkg1-s3-e3-3-review-03b) | 5 passed，静态 9/9 通过，负筛选退出码 1（预期）。覆盖真实可写 stdio MOCK 直接写与缓存失效、北京买地自动核销令牌（2 次下行、金币 `265 -> 200`、完整结果与 `caplog` 零令牌泄漏）、真实 `--read-only` 零副作用拦截、真 stdio 透明包装器核对 JSON-RPC `2.0`/`tools/call`/请求 ID/令牌哈希后强杀内层子进程（非零退出码实证、`confirmation_sent=True`、`FAULTED` 断连零下行）、健康在线进程触发 `POST_PROCESS` 未决隔离（只读对账正常、实际写入口 `kernel.execute` 严格抛出 `UNRESOLVED_WRITE_ISOLATED` 零新增下行）及 `finally` 进程树退出兜底。 |
+
+#### E3 工作树输出 SHA-256（源码相对 `src/civ5_agent_console/orchestrator/game_adapter`，本台账不自哈希）
+
+| 文件 | SHA-256 |
+|---|---|
+| protocol.py（特批 `E3-protocol`） | C6EFD02B7A2DB55BAE8AC917632140AB27A9F6EC5889841BA896C90415555009 |
+| layer2_write_faults.py | D0BF4ABE0AF258B5610D3C9ACCDE7E756D5B25429856416D9D505C0EA3952651 |
+| layer2_write_confirm.py | AEAFF8E8580F90902175C31DC015DAD7E21E60118E64F1431AB548F8DBB8B945 |
+| tests/m4/game_adapter/test_layer2_write_faults.py | D325FD56B05296CDA60AA35280FC269DEDAA5C189E0D4714DA8BFA94C6B2D958 |
+| tests/m4/game_adapter/test_layer2_write_confirm.py | 5D8171F842CFE70D0834AA4E54100E0062853D5DBD19B2C6C09C9E3CE91F4BB3 |
+| tests/m4/game_adapter/test_layer2_e3_integration.py | B43392F050D39D35C6FF68262E7A62197E0D2865A5AB83E667E4641F0E0DB657 |
+| tests/run_m4pkg1_tests.py | EE253DE3931297100A5E9CB7DC87C911EDE5933E07B5AAE42FAC1F159F634EE8 |
+
+#### E3 离场全量门禁实测证据
+
+日志位于 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`，每轮独立设置 `TEMP`、`TMP`、pytest `basetemp` 与 `cache_dir`（正斜杠路径）及 `PYTHONDONTWRITEBYTECODE=1`，未在仓内残留新缓存。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --strict-all -k layer2` | 0，静态阶段 9/9 通过，710 passed, 1004 deselected in 80.15s | cab-e3-final-strict-20261215214004 | FEB9F706B727469F5644639C138CC558D442A06678D38A37EAB0B3F795E31BA7 |
+| `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --filter __s3_nonexistent_case__` | 1（预期，pytest 5 归一化为 1），静态阶段 9/9 通过，1714 deselected in 1.66s | cab-e3-final-neg-20261215214004 | B69F9E26CFE472329E7784A1B1E2D004F3A8B462492E981E677EA98DE39398D3 |
+| `.\.venv\Scripts\python.exe -m pytest -v -W error tests/m4/game_adapter` | 0，1714 passed in 120.77s | cab-e3-final-full-20261215214004 | 7E0F3C9509A8271BB3874B8B2D432A3793CB050BCDAF926108A5E5D3785C0E65 |
+
+#### E3 下游交接说明与未决事项
+
+- **封版边界与零副作用口径**：除书面特批的 `protocol.py` 外，未修改任何 S1/S2/E1/E2 源码与测试、未触碰 `game_adapter/__init__.py`（归 E7）及 `data/`。`ZERO_SIDE_EFFECT_BUSINESS_ERROR_CODES` 严格收录 8 个可证明零副作用前置拒绝码（`INVALID_PARAMS`、`UNKNOWN_TOOL`、`UNIT_NOT_FOUND`、`CITY_NOT_FOUND`、`NO_MOVES_LEFT`、`INSUFFICIENT_GOLD`、`CANNOT_UPGRADE`、`INVALID_TARGET`），显式排除 `LUA_EXECUTION_ERROR` 与 `LUA_RPC_ERROR`。E3 写成功与非传输未决时仅调默认 `state.invalidate()`（不传 `turn_advanced`/`new_branch`），未决写由内核自身门卫阻断后续写下行而不锁死只读对账。
+- **下游复用入口**：
+  - E4（26 路写参数与领域回执）：在同一 `WriteConfirmationKernel(state)` 上按工具构造 `WriteDispatchRequest` 与 `layer2_write_faults.py` 导出的标准评估器工厂，UPGRADE 场景通过 `post_confirm_hook(reply, confirmation_sent)` 在同一 `AdapterState.operation()` 内直接向 E1 `record_confirmed_upgrade` 传递完整原始回包与确认位；
+  - E5（结束回合与续等）：与 E4 共享同一 `WriteConfirmationKernel` 实例，调用 `end_turn` 时启用 `allow_post_confirm_controlled_result=True` 以承接确认后 `BLOCKED` 受控未提交结果；
+  - E7（公开工厂与适配器装配）：每套 `GameAdapterBundle` 仅装配并共享一个 `WriteConfirmationKernel(state)`，保证跨写路由与收尾通道的未决写隔离一致。
+- **未决事项**：本包未运行 `--with-regression` 上游全量历史回归与 streamable-http 双模式实证，仍留 T2/V1 统一收口；V1/S4-B 历史审计需核验本窗口登记的 `E3-protocol` 书面特批。下一包可按依赖推进 E4（依赖 E2、E3，已就绪）或 E6（依赖 E1、E2，已就绪）。
 
 ### E4 交接窗口
 
