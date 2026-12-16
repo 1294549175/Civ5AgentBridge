@@ -2,7 +2,7 @@
 
 ## 一、审批边界
 
-2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭。
+2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，2026-12-16 E4 已完成四段双路联合异构验收，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭。
 
 执行会话自主安排包内步骤、验证及必要拆分，不规定包内 L1/L2、私有文件、类或锁实现。每包聚焦一组交付，按依赖就绪调度，共享文件串行交接。
 
@@ -16,7 +16,7 @@
 | E1 | Plan 冻结 | 共享生命周期、快照、实体边界，不实现业务路由 | 首次并发、关闭、故障重连、读档隔离与升级绑定 | 已完成，第十五轮双 PASS |
 | E2 | E1 | A 同步、战术、当前阻塞与占领，不执行清障 | 对照图文、0/1/16/17 目标、逐类阻塞 | 已完成，三段异构验收 PASS |
 | E3 | E1 | 通用写确认与故障归一，不铺领域路由 | 四种底层结果、两阶段故障及零重放计数 | 已完成，三段异构验收 PASS |
-| E4 | E2、E3 | 26 路写参数与领域回执、升级衔接，不结束回合 | 逐入口成功、错类、歧义、结算不明 | 待启动 |
+| E4 | E2、E3 | 26 路写参数与领域回执、升级衔接，不结束回合 | 逐入口成功、错类、歧义、结算不明 | 已完成，四段双路联合异构验收 PASS |
 | E5 | E2、E3、E4 | 结束与续等、外交补读，不代答 | 四态、并发重入、真实超时与未决隔离 | 待启动 |
 | E6 | E1、E2 | 双角色目录与原生只读调用，不接写核销 | 25 项规格逐名比对、拒绝越权、状态投影 | 待启动 |
 | E7 | E4、E5、E6 | 局部图、询价、公开工厂与惰性导出，不接编排工具 | 十方法反射、图像引用、恶意询价及共享实例 | 待启动 |
@@ -742,7 +742,47 @@ T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、�
 
 ### E4 交接窗口
 
-待认领。承接 E2、E3。交接时附逐入口成功、错类、歧义、结算不明的实测记录。
+2026-12-16，E4 已完成实现、四段双路联合异构验收（`Codex / gpt-6.3-astra medium` + `CodebuddyCli / deepseek-v4.1-flash`；原指定 `Claude_DeepSeek / deepseek-flash[1m]` 因本机 Claude Agent CLI 启动受限，按可用 DeepSeek 实例承接）及离场全量门禁。主调度模型 `Antigravity / gemini-4-neon (medium)`，规划器 `Antigravity / gemini-4-neon (high)`，全部四段 L2 实现与修复均由 `Codex / gpt-6.2-sol (high)` 执行（禁用 L1，严格按 258K 窗口拆分为 4 段，零静默压缩）。输入 HEAD 为 `811aaaf6228c9d206dee108b96f81a70fd38bcd5`，初始 `git status --short` 为空。台账输入 SHA-256 为 `89C763321E6C2958506FE2BEC0BE9475EB36948077472D2782AA308EF28A4F3B`，未触碰任何 S1/S2/E1/E2/E3 封版文件、`game_adapter/__init__.py`、`ports.py`、`schemas/*`、`mcp_server/*`、冻结验收原文与 `data/`。
+
+#### E4 分段签结记录（适配 258K 窗口，四段双路联合异构验收）
+
+| 分段 | 交付范围 | 最终双路联合异构验收 | 关键核验结论 |
+|---|---|---|---|
+| E4-1 | `layer2_write_params_core.py`、`test_layer2_write_params_core.py`、`run_m4pkg1_tests.py` 登记 | [Codex 第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af8dd8695-d57c-41d3-919b-00faa41bd86c%3Adelegate-task%3Am4-pkg1-s3-e4-1-review-codex-02) + [Codebuddy 第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af8dd8695-d57c-41d3-919b-00faa41bd86c%3Adelegate-task%3Am4-pkg1-s3-e4-1-review-cb-02) | 137 passed，静态 9/9 通过。落地写参数校验底座与前半域 12 路路由（单位/城市/科技政策）；首轮闭环三类建筑负 ID 拦截与 `purchase_city_asset` 显式 `None` 占位跨分支互斥；前拒 `PLOT` 走 `FAITH` 购地；参数构建阶段零 MCP 下行。 |
+| E4-2 | `layer2_write_params_domains.py`、`test_layer2_write_params_domains.py`、`run_m4pkg1_tests.py` 登记 | [Codex 第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Ab7373a05-e7da-4797-baf7-331a82c4bfc0%3Adelegate-task%3Am4-pkg1-s3-e4-2-review-codex-02) + [Codebuddy 第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Ab7373a05-e7da-4797-baf7-331a82c4bfc0%3Adelegate-task%3Am4-pkg1-s3-e4-2-review-cb-02) | 249 passed（core+domains），静态 9/9 通过。落地后半域 14 路路由、嵌套 `deal_spec`/`counter_deal_spec`/`extra_params`/`allocations` 递归校验、多义槽强拒 `target_ref` 与 26 路 `WRITE_COMMAND_ROUTES`（导入期自检 26 路覆盖 13 类、排除 `end_turn`/快照/运维）；首轮闭环 `_read_deal_aliases` 显式 `None` 占位与资源 ID `0` 保留。 |
+| E4-3 | `layer2_write_exec.py`、`test_layer2_write_exec.py`、`run_m4pkg1_tests.py` 登记 | [Codex 第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A278cf3f3-e9a1-471c-b126-b2e66301e140%3Adelegate-task%3Am4-pkg1-s3-e4-3-review-codex-02) + [Codebuddy 第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A278cf3f3-e9a1-471c-b126-b2e66301e140%3Adelegate-task%3Am4-pkg1-s3-e4-3-review-cb-02) | 381 passed（params+exec），静态 9/9 通过。落地 26 路领域评估器、`delta_observation` / `derived_pending_prompts` 实证提取、`new_turn_seq=None`、`CommandExecutionOperations.execute_command` 编排（先 `assert_not_isolated` 再本地预检）及 `UPGRADE` 经 E3 `post_confirm_hook` 联动 E1 `prepare_upgrade`/`record_confirmed_upgrade`；首轮闭环占城省 `city_id`、建造 `build_type` 回显核对、26 路可空观测区分及非实体字符串标识 `.strip().upper()` 规范化比对。 |
+| E4-4 | `test_layer2_e4_integration.py`、`run_m4pkg1_tests.py` 登记 | [Codex 第 1 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af43e3281-bc98-4aa5-add6-eed44d47d04d%3Adelegate-task%3Am4-pkg1-s3-e4-4-review-codex-01) + [Codebuddy 第 1 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Af43e3281-bc98-4aa5-add6-eed44d47d04d%3Adelegate-task%3Am4-pkg1-s3-e4-4-review-cb-01) | 4 passed（真 stdio MOCK 集成），静态 9/9 通过，负筛选退出码 1（预期），`-W error` 零告警。实证 `U1`/`C1` 真可写直接写、北京购地自动核销 `confirm_token`（2 次下行、金币 `265 -> 200`、零令牌泄漏）、`U1` 真 `UPGRADE` 闭环（重同步语义更新为 `0:101:SCOUT->ARCHER` 且仍唯一解析至 `101`）、真 `--read-only` 零副作用拦截 + 本地前拒零下行，以及 `finally` 进程树退出兜底。 |
+
+#### E4 工作树输出 SHA-256（源码相对 `src/civ5_agent_console/orchestrator/game_adapter`，本台账不自哈希）
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_write_params_core.py | BA7BDDDA711E805B3380DD3E85C547FEA00CC033242519170F9C5AE265AF919B |
+| layer2_write_params_domains.py | AD2486C09DE17C3EA3DF70ACC79A28A49EFB39F5044318E25C5000B9FA63B708 |
+| layer2_write_exec.py | 973EC4E38BC2B84BDCAC75DE5507B516335A9DB9ED733ED09F23D21C990E9FC9 |
+| tests/m4/game_adapter/test_layer2_write_params_core.py | E86E4F23FC9813C8C75C08AF726D0862BC4FE83F5A8ECF55117E0FDAD33F4FBC |
+| tests/m4/game_adapter/test_layer2_write_params_domains.py | CA6F0C5B8F7C81EFF877AC0C6329C0CB506CD6D749A9BA914EE1515352562F54 |
+| tests/m4/game_adapter/test_layer2_write_exec.py | 5EF336B4B3E216BFF640DAECCE9F0DD545C3FBC95E9D670227033ADD29E40A3E |
+| tests/m4/game_adapter/test_layer2_e4_integration.py | 84A1DAD212C831CB7FC5598C4A1EBFBEA94E29691F99EACDDD6E3AC28EDC7D99 |
+| tests/run_m4pkg1_tests.py | BBEB5E667D7D3F96C23E9A6E541A9FCB88E28A1C5E07200C729A066FB123DD85 |
+
+#### E4 离场全量门禁实测证据
+
+日志位于 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`，每轮独立设置 `TEMP`、`TMP`、pytest `basetemp` 与 `cache_dir`（正斜杠路径）及 `PYTHONDONTWRITEBYTECODE=1`，未在仓内残留新缓存。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --strict-all -k layer2` | 0，静态阶段 9/9 通过，1095 passed, 1004 deselected in 103.93s | cab-e4-final-strict-20261216100847 | 51CAA4170705D56F114C84E162AF527FD35031CF086DCB801999B0C315E91F36 |
+| `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --filter __s3_nonexistent_case__` | 1（预期，pytest 5 归一化为 1），静态阶段 9/9 通过，2099 deselected in 1.85s | cab-e4-final-neg-20261216100847 | 9514E4ABE0B8BC0F82266116108CF54BBF7112A760869112FA3810FD8ECF8F41 |
+| `.\.venv\Scripts\python.exe -m pytest -v -W error tests/m4/game_adapter` | 0，2099 passed in 145.96s | cab-e4-final-full-20261216100847 | C9D28AC946BEFFC852FA5BCA28623F19888798E03BB9FC5C29B147B8A086E483 |
+
+#### E4 下游交接说明与未决事项
+
+- **不触碰封版文件**：未修改任何 S1/S2/E1/E2/E3 源码与测试、未触碰 `game_adapter/__init__.py`（归 E7）及 `data/`。
+- **下游复用入口**：
+  - E5（结束回合与续等）：与 E4 共享同一 `AdapterState` 与 `WriteConfirmationKernel` 实例，复用 E4/E3 未决写隔离状态与 E2 阻塞扫描能力，`end_turn` 独占 E5 收尾通道（已从 E4 26 路写路由表显式排除）；
+  - E7（公开工厂与适配器装配）：组合 `CommandExecutionOperations(state, kernel)` 暴露 `DeterministicGamePort.execute_command`。
+- **未决事项**：本包未运行 `--with-regression` 上游全量历史回归与 streamable-http 双模式实证，仍留 T2/V1 统一收口；`deal_spec.from_them[].city_id` 当前严格要求命中当前视野已登记 `ENEMY_CITY`（防迷雾/未知实体误写），如后续实机需要支持未探索 `tradeable_cities` 整数 ID 交易，需显式重规划确认。下一包可按依赖推进 E5（依赖 E2、E3、E4，已就绪）或 E6（依赖 E1、E2，已就绪）。
 
 ### E5 交接窗口
 
