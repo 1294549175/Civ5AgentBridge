@@ -2,7 +2,7 @@
 
 ## 一、审批边界
 
-2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，2026-12-16 E4 已完成四段双路联合异构验收、E5 已完成四段独立异构验收、E6 已完成五段独立异构验收，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭。
+2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，2026-12-16 E4 已完成四段双路联合异构验收、E5 已完成四段独立异构验收、E6 已完成五段独立异构验收、E7 已完成七段独立异构验收，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭；2026-12-16 针对 E7 阶段 M2 MOCK 文件 `_mock_v2_diplo.py` 询价分支硬编码返回 `applied=True` 及回写外交暂存态与冻结 AC-09 冲突获用户书面特批 `E7-mock-diplo`（最小修复 `propose_or_execute_deal` 询价零副作用并返回 `applied=False` 及补齐 `test_m2v2_wpd_diplomacy.py` 回归断言，详见 §六 E7 交接窗口），本特批仅限上述范围并随 E7 签结关闭。
 
 执行会话自主安排包内步骤、验证及必要拆分，不规定包内 L1/L2、私有文件、类或锁实现。每包聚焦一组交付，按依赖就绪调度，共享文件串行交接。
 
@@ -19,7 +19,7 @@
 | E4 | E2、E3 | 26 路写参数与领域回执、升级衔接，不结束回合 | 逐入口成功、错类、歧义、结算不明 | 已完成，四段双路联合异构验收 PASS |
 | E5 | E2、E3、E4 | 结束与续等、外交补读，不代答 | 四态、并发重入、真实超时与未决隔离 | 已完成，四段异构验收 PASS |
 | E6 | E1、E2 | 双角色目录与原生只读调用，不接写核销 | 25 项规格逐名比对、拒绝越权、状态投影 | 已完成，五段独立异构验收 PASS |
-| E7 | E4、E5、E6 | 局部图、询价、公开工厂与惰性导出，不接编排工具 | 十方法反射、图像引用、恶意询价及共享实例 | 待启动 |
+| E7 | E4、E5、E6 | 局部图、询价、公开工厂与惰性导出，不接编排工具 | 十方法反射、图像引用、恶意询价及共享实例 | 已完成，七段独立异构验收 PASS |
 | T1 | E1 至 E7 | 补齐离线契约、故障和反例矩阵，不以桩替代实机协议 | 逐条关联测试节点和调用轨迹，缺口退回责任包 | 待启动 |
 | T2 | T1 | 真实双模式 MOCK、runner 完整登记与清理，不接 LIVE | 两进程证据、严格模式和正负筛选 | 待启动 |
 | V1 | T1、T2 通过 | 唯一 S3 全量验收、双审、结论及交接，不代签 S4/S5 | 专项全量与历史审计，双 PASS 后回写 | 待启动 |
@@ -878,7 +878,58 @@ T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、�
 
 ### E7 交接窗口
 
-待认领。承接 E4、E5、E6。交接时附十方法反射、图像引用、恶意询价及共享实例的实测记录。
+2026-12-16，E7 已完成实现、七段独立异构验收（L1/L2 分段由 `Codex / gpt-6.3-astra medium` 验收，L3 分段由跨厂商 `Antigravity / gemini-4-neon high` 验收）及离场全量门禁。主调度模型 `Antigravity / gemini-4-neon (medium)`，规划器 `Codex / gpt-6.3-astra (high)`（[E7 阶段只读架构规划](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Ae9e732d3-90f8-4d91-9aab-57f52adfb586%3Adelegate-task%3Am4-pkg1-s3-e7-plan-01)），严格按 258K 窗口拆分为 7 段（E7-0 至 E7-6），零静默压缩。经用户书面特批 `E7-mock-diplo` 最小修复 M2 MOCK 询价语义，并获批允许 E7-3/E7-6 升级 L3（`Codex / gpt-6.3-astra high`），E7-5 使用 L1（`Claude_DeepSeek / deepseek-v4.1-flash-1214`），其余分段使用 L2（`Codex / gpt-6.2-sol high`）。输入 HEAD 为 `8d59baab1d93ffe8db1bc162de9c394ac9ea2dbf`，初始 `git status --short` 为空。台账输入 SHA-256 为 `493D2216B2EB1ADA3F1E6BB80234BED35B2E42515A17090CE0608C253BB10B24`，专项验收与 Plan 冻结哈希一致（`81F4082E9E2E097B9350688F4A77A26C860B506EA02237444489F6A8E0F12527`），除用户书面特批 `E7-mock-diplo` 范围内两文件及 E7 专属 `game_adapter/__init__.py`、`tests/run_m4pkg1_tests.py` 登记外，未触碰任何 S1/S2/E1/E2/E3/E4/E5/E6 封版文件、`ports.py`、`schemas/*`、冻结验收原文与 `data/`。
+
+#### E7 分段签结记录（适配 258K 窗口，七段独立异构验收）
+
+| 分段 | 交付范围与执行等级 | 最终异构验收 | 关键核验结论 |
+|---|---|---|---|
+| E7-0 | `mcp_server/_mock_v2_diplo.py`、`tests/m2/test_m2v2_wpd_diplomacy.py`（特批 `E7-mock-diplo`，L2） | [第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A187e185f-8112-41d7-94fd-4b563ce4eccb%3Adelegate-task%3Am4-pkg1-s3-e7-0-review-02)（Codex `gpt-6.3-astra medium`） | 5 passed，退出码 0。首轮闭环 `ensure_diplomacy_state` 在询价分支中原地替换映射与回写未初始化状态的问题；引入 `_read_diplomacy_state_for_eval` 在深拷贝上规范化键，`evaluate_only=True` 严格返回 `applied=False` 且零副作用（含两种 `close_after`、字符串键及未初始化场景）。 |
+| E7-1 | `layer2_local_map.py`、`test_layer2_e7_map.py`、`run_m4pkg1_tests.py` 登记（L2） | [第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A1752a9af-72ce-4528-b4d6-fb4e19402aac%3Adelegate-task%3Am4-pkg1-s3-e7-1-review-02)（Codex `gpt-6.3-astra medium`） | 50 passed，静态 9/9 通过。实现 `InspectLocalMapExtension`，严格校验锚点与完整坐标互斥、越界、8 种图层、有序路径、`focus_refs` 转短码、默认缓存重绘零下行、`refresh_tiles=True` 分页刷新与回执零原图字节。 |
+| E7-2 | `layer2_deal_eval_params.py`、`test_layer2_e7_deal_params.py`、`run_m4pkg1_tests.py` 登记（L2） | [第 3 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Abb8f53a2-3028-4b05-a20c-3ca2903a2da4%3Adelegate-task%3Am4-pkg1-s3-e7-2-review-03)（Codex `gpt-6.3-astra medium`） | 34 passed，静态 9/9 通过。首轮闭环 `deal_spec` 与交易条目嵌套 JSON Schema 封闭（三层 `additionalProperties: False`）及原生容器强校验与异常脱敏；递归剥离任意层级 `confirm_token` 与伪造 `evaluate_only`，末尾强制 `evaluate_only=True`，输入不可变，零下行。 |
+| E7-3 | `layer2_deal_eval.py`、`test_layer2_e7_deal_invoke.py`、`run_m4pkg1_tests.py` 登记（L3） | [第 1 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A504aa3e6-8e2e-45c2-bd2c-55efcbfadccd%3Adelegate-task%3Am4-pkg1-s3-e7-3-review-01)（Antigravity `gemini-4-neon high`） | 103 passed，静态 9/9 通过。实现 `EvaluateDiplomaticDealExtension`，锁内至多单次下行 `propose_or_execute_deal`、零核销零重发零降级签约、四态分流、`raw_payload` 与 `ProposeDealResultDTO` 双重精确类型校验（`evaluate_only is True`、`applied is False`、`timed_out is False`）、脱敏故障与 `CancelledError` 透传。 |
+| E7-4 | `layer2_adapter.py`、`test_layer2_e7_factory.py`、`run_m4pkg1_tests.py` 登记（L2） | [第 1 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A7e2d3810-e526-4f96-9ad9-d431b2b0e174%3Adelegate-task%3Am4-pkg1-s3-e7-4-review-01)（Codex `gpt-6.3-astra medium`） | 24 passed，静态 9/9 通过。实现 `create_game_adapter`、`GameAdapterBundle`、`DeterministicGameAdapter`、`AgentReadOnlyToolsAdapter`；逐符号核对三端口十方法（3 同步 + 7 异步）及两异步快照扩展、依赖前校验、共享 `AdapterState`/`WriteConfirmationKernel`/感知/解析器/资产存储、B 端 27 工具副本隔离、构造零拉起与幂等 `aclose()`。 |
+| E7-5 | `game_adapter/__init__.py`、`test_layer2_e7_exports.py`、`run_m4pkg1_tests.py` 登记（L1） | [第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A5e70a278-dfbd-4c93-880e-c11a4895f5a8%3Adelegate-task%3Am4-pkg1-s3-e7-5-review-02)（Codex `gpt-6.3-astra medium`） | 6 passed（含封版 `test_public_export_contract`），静态 9/9 通过。在 `__getattr__` 与 `TYPE_CHECKING` 增 4 个 Layer 2 惰性导出并缓存，按用户确认保留原 `__all__`(11)/`LAYER_1_PUBLIC_EXPORTS`(32)/`__dir__()`(43) 零冲突；干净子进程证纯包导入与 `dir()` 零加载 `layer2_*`/`PIL`/禁导包。 |
+| E7-6 | `test_layer2_e7_integration.py`、`run_m4pkg1_tests.py` 登记（L3） | [第 1 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A6e882be3-156a-49b1-a525-491a24285666%3Adelegate-task%3Am4-pkg1-s3-e7-6-review-01)（Antigravity `gemini-4-neon high`） | 4 passed（真 stdio MOCK 集成），静态 9/9 通过。经包级公开工厂实证十方法反射、共享实例、单进程惰性拉起与 `aclose()` 进程树清理；真 `--read-only` MOCK 双角色短码/坐标局部图、多页刷新、PNG 落盘、反例零下行与只读守卫先拦截；真可写 MOCK 透明管道抓包实证双角色恶意注入下恰一次无令牌 `propose_or_execute_deal`、`evaluate_only=True`/`applied=False` 且游戏态零变更。 |
+
+#### E7 工作树输出 SHA-256（`game_adapter` 源码相对 `src/civ5_agent_console/orchestrator/game_adapter`，本台账不自哈希）
+
+| 文件 | SHA-256 |
+|---|---|
+| `src/civ5_agent_console/mcp_server/_mock_v2_diplo.py` | 3078000DA6952F552A67B0C72C26243841EB0E868CDE444F798366461F81CA2B |
+| `tests/m2/test_m2v2_wpd_diplomacy.py` | E89C7CEBCC7201593E81FCF951A68596209F5CB7977964EBA1DD53430626DB2C |
+| layer2_local_map.py | 91EF92D8A2842627A1E213A841DEF56F3C6B437E0F4D14C0AB3D511AE5F7E973 |
+| layer2_deal_eval_params.py | 0F3AA986CB06D1F33D37C18DE947039ABA2BCA82252DED548891ED8CA84EAE93 |
+| layer2_deal_eval.py | C7939CE746624C304B5564B2F30CF2673588E6282D393726FBC2979563576C7A |
+| layer2_adapter.py | 9A52B0E1AE7616EED09ECD78E3E8D3BB455612083189E3CFD108A87DD544EB9F |
+| `__init__.py` | D1299CD708D6409F4EB99774E49315ED51E70A6AE9082C9B86736A351EE6E011 |
+| tests/m4/game_adapter/test_layer2_e7_map.py | C47DC696466606F4A36D7D3019E7899C69892CFF6304EE2F32D7DA6F3A617704 |
+| tests/m4/game_adapter/test_layer2_e7_deal_params.py | 08D4DDC1A6E41DE962D0BC1495385A1CB69B6915EC22D90016521AB26069222A |
+| tests/m4/game_adapter/test_layer2_e7_deal_invoke.py | AD4E1F26F67C8D6D644F1134AD910C9264028C889783F54B2ECDFBB6F93F2FE7 |
+| tests/m4/game_adapter/test_layer2_e7_factory.py | D59E4DE9D944DF085775AB86266136BD20E3B3CF84F4F98CC13EBC4B7862CC31 |
+| tests/m4/game_adapter/test_layer2_e7_exports.py | E95571439B7C26DDDAE6EA19E6A7107E46864E84E20159B327E9D32E15C81E43 |
+| tests/m4/game_adapter/test_layer2_e7_integration.py | A16ECEF4049B937FC874C25743E22F16ADCF53DF30EA71F0A9327D5177ED473F |
+| tests/run_m4pkg1_tests.py | 21767718E9FF0BE1D18881FCCEC42D5E18EA66347F6AB7ECB7CD22DD02BC7E1D |
+
+#### E7 离场全量门禁实测证据
+
+日志位于 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`，每轮独立设置 `TEMP`、`TMP`、`TMPDIR`、pytest `basetemp`（正斜杠路径）、`-p no:cacheprovider` 及 `PYTHONDONTWRITEBYTECODE=1`，未在仓内残留新缓存。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| `.\.venv\Scripts\python.exe -m pytest -v -W error tests/m2/test_m2v2_wpd_diplomacy.py` | 0，5 passed in 1.86s | cab-e7-final-A | B74BA0F67480CDD741C3BF5466A35BE17EEE4E73545C629ABAB479888EE62B2A |
+| `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --strict-all -k layer2` | 0，静态阶段 9/9 通过，1968 passed, 1004 deselected in 169.10s | cab-e7-final-B | DC40441B231F47685E9F2654F39911734DB8D4F7CEAC18643509B522A2D3FB51 |
+| `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --filter __s3_nonexistent_case__` | 1（预期，pytest 5 归一化为 1），静态阶段 9/9 通过，2972 deselected in 2.83s | cab-e7-final-C | B29C942CF5A1D82A7F6D01480CA28A79D14A60A6A66E76600A3EC2884942B48C |
+| `.\.venv\Scripts\python.exe -m pytest -v -W error tests/m4/game_adapter` | 0，2972 passed in 208.79s | cab-e7-final-D | CD8C2F903323A6A3A30BE6E14894AFA2DCC2B2CBFF6D851818FFCB73D38772B4 |
+
+#### E7 下游交接说明与未决事项
+
+- **不触碰封版文件与特批闭环**：`E7-mock-diplo` 特批仅限 `_mock_v2_diplo.py` 与 `test_m2v2_wpd_diplomacy.py`，随 E7 签结关闭；未修改任何 S1/S2/E1/E2/E3/E4/E5/E6 封版文件、`ports.py`、`schemas/*`、冻结验收原文与 `data/`。
+- **下游复用入口（T1 / T2 / V1 就绪）**：
+  - `civ5_agent_console.orchestrator.game_adapter` 现已通过 `__getattr__` 完整惰性导出 `create_game_adapter`、`GameAdapterBundle`、`DeterministicGameAdapter`、`AgentReadOnlyToolsAdapter`（保留既有 11/32/43 `__all__`/`LAYER_1_PUBLIC_EXPORTS`/`__dir__()` 契约零冲突），E1 至 E7 全部实现已齐备。
+- **未决事项**：
+  1. **LIVE/Lua 侧询价 `applied` 语义同步核对（留后续 LIVE 集成/实机阶段）**：本次 `E7-mock-diplo` 仅按最小范围修复了 M2 MOCK 的 `propose_or_execute_deal(..., evaluate_only=True)` 返回 `applied=False` 与零副作用；实机 Lua 侧询价结算此前同样设置 `applied=true`，接 LIVE 实机联调前须同步对齐该契约。
+  2. 本包未运行 `--with-regression` 上游全量历史回归与 `streamable-http` 双模式实证，仍留 T1/T2/V1 统一收口。下一包 **T1**（依赖 E1 至 E7）前置已全部就绪。
 
 ### T1 交接窗口
 
