@@ -2,7 +2,7 @@
 
 ## 一、审批边界
 
-2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，2026-12-16 E4 已完成四段双路联合异构验收、E5 已完成四段独立异构验收，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭。
+2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，2026-12-16 E4 已完成四段双路联合异构验收、E5 已完成四段独立异构验收、E6 已完成五段独立异构验收，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭。
 
 执行会话自主安排包内步骤、验证及必要拆分，不规定包内 L1/L2、私有文件、类或锁实现。每包聚焦一组交付，按依赖就绪调度，共享文件串行交接。
 
@@ -18,7 +18,7 @@
 | E3 | E1 | 通用写确认与故障归一，不铺领域路由 | 四种底层结果、两阶段故障及零重放计数 | 已完成，三段异构验收 PASS |
 | E4 | E2、E3 | 26 路写参数与领域回执、升级衔接，不结束回合 | 逐入口成功、错类、歧义、结算不明 | 已完成，四段双路联合异构验收 PASS |
 | E5 | E2、E3、E4 | 结束与续等、外交补读，不代答 | 四态、并发重入、真实超时与未决隔离 | 已完成，四段异构验收 PASS |
-| E6 | E1、E2 | 双角色目录与原生只读调用，不接写核销 | 25 项规格逐名比对、拒绝越权、状态投影 | 待启动 |
+| E6 | E1、E2 | 双角色目录与原生只读调用，不接写核销 | 25 项规格逐名比对、拒绝越权、状态投影 | 已完成，五段独立异构验收 PASS |
 | E7 | E4、E5、E6 | 局部图、询价、公开工厂与惰性导出，不接编排工具 | 十方法反射、图像引用、恶意询价及共享实例 | 待启动 |
 | T1 | E1 至 E7 | 补齐离线契约、故障和反例矩阵，不以桩替代实机协议 | 逐条关联测试节点和调用轨迹，缺口退回责任包 | 待启动 |
 | T2 | T1 | 真实双模式 MOCK、runner 完整登记与清理，不接 LIVE | 两进程证据、严格模式和正负筛选 | 待启动 |
@@ -829,7 +829,52 @@ T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、�
 
 ### E6 交接窗口
 
-待认领。承接 E1、E2。交接时附25 项规格逐名比对、拒绝越权、状态投影的实测记录。
+2026-12-16，E6 已完成实现、五段独立异构验收（`Codex / gpt-6.3-astra medium`）及离场全量门禁。主调度模型 `Antigravity / gemini-4-neon (medium)`，规划器 `Codex / gpt-6.3-astra (high)`（[E6 阶段分段架构规划](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Ac3787d81-d35e-44bc-a800-6368e1b84377%3Adelegate-task%3Am4-pkg1-s3-e6-plan-01)），全部五段 L2 实现与修复均由 `Codex / gpt-6.2-sol (high)` 执行（禁用 L1，严格按 258K 窗口拆分为 5 段，零静默压缩）。输入 HEAD 为 `d01168e6139aff07c66bdf16e8026851e3bb1981`，初始 `git status --short` 为空。台账输入 SHA-256 为 `BD29DC63B20A50756C6EAC71124920A18ADFAF1C23FD46EFE3D419DC93FC8856`，专项验收与 Plan 冻结哈希一致（`81F4082E9E2E097B9350688F4A77A26C860B506EA02237444489F6A8E0F12527`），未触碰任何 S1/S2/E1/E2/E3/E4/E5 封版文件、`game_adapter/__init__.py`、`ports.py`、`schemas/*`、`mcp_server/*`、冻结验收原文与 `data/`。
+
+#### E6 分段签结记录（适配 258K 窗口，五段独立异构验收）
+
+| 分段 | 交付范围 | 最终异构验收（Codex `gpt-6.3-astra medium`） | 关键核验结论 |
+|---|---|---|---|
+| E6-1 | `layer2_read_catalog.py`、`test_layer2_read_catalog.py`、`run_m4pkg1_tests.py` 登记 | [第 1 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A3919faed-5bf4-407c-8b26-b924ebbce266%3Adelegate-task%3Am4-pkg1-s3-e6-1-review-01) | 32 passed，静态 9/9 通过。按 §5.1 精确顺序定义 25 项原生只读工具，单一不可变规则源同步驱动封闭 JSON Schema 与参数校验，覆盖 7 个实体槽（单位 4、城市 3）、独立深副本隔离、零子进程启动与生产代码零导入 `mcp_server`。 |
+| E6-2 | `layer2_read_params.py`、`test_layer2_read_params.py`、`run_m4pkg1_tests.py` 登记 | [第 1 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A01eb78fc-14ab-457e-b38e-4b8f7a5fb511%3Adelegate-task%3Am4-pkg1-s3-e6-2-review-01) | 161 passed（单测 129 + E6-1 32），静态 9/9 通过。落地 25 项逐字段校验、`wait_for_next_turn` 显式补齐 `timeout_sec=1.0` 与 `interrupt_on_diplo_prompt=True`、地图四坐标全有/全无与跨卷绕放行、晋升条件必填、路径目标 1..16 保序保重复保 `label`、嵌套 `confirm_token` 拦截及 7 实体槽短码/语义串/整数等价解析，全程零 MCP 下行。 |
+| E6-3a | `layer2_read_results.py`、`layer2_read_payloads.py`、`test_layer2_read_payloads.py`、`run_m4pkg1_tests.py` 登记 | [第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Adff555d3-3488-47df-a1b0-a57fbae5167b%3Adelegate-task%3Am4-pkg1-s3-e6-3a-review-02) | 211 passed（单测 50 + 前序 161），静态 9/9 通过。落地四态 `Outcome` 归一（`CONFIRM_REQUIRED` 零核销且脱敏故障）、请求关联核对、`get_bridge_status` 白名单裁剪（原始序号防默认 0 掩盖）、`wait_for_next_turn` 独立白名单投影与显式回合跨回合检测；首轮闭环 `build_fault_result` 原样重抛 `asyncio.CancelledError` 与嵌套敏感键值收集纳入全局脱敏集合防普通键重复泄漏。 |
+| E6-3b | `layer2_read_tools.py`、`test_layer2_read_tools.py`、`run_m4pkg1_tests.py` 登记 | [第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Ab98a1ae8-b9e2-43d6-980d-44532fd70ba9%3Adelegate-task%3Am4-pkg1-s3-e6-3b-review-02) | 265 passed（单测 54 + 前序 211），静态 9/9 通过。落地与 `AgentReadOnlyToolsPort` 同签名的 `ReadOnlyToolOperations` 及供 E7 构造期成对注册的受限 `ReadToolExtension` 契约、双角色鉴权与越权零下行、跨回合 `state.invalidate()` 保留 A `WAITING` 续等且零二次 `end_turn`；首轮闭环按共享 `AdapterState` 的弱键字典跨实例共享过期回合身份标记。 |
+| E6-4 | `test_layer2_e6_integration.py`、`run_m4pkg1_tests.py` 登记 | [第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A78b4a96f-992d-4e2d-bae3-54422434d4ca%3Adelegate-task%3Am4-pkg1-s3-e6-4-review-02) | 2 passed（真 `--read-only` stdio MOCK 集成），联合筛选 267 passed，负筛选退出码 1（预期），静态 9/9 通过。首轮闭环独立 `ClientSession.list_tools()` 完整 Schema 对账（区分原生声明与 B 侧允许覆盖）、动态提取全部非只读原生工具叠加未注册编排/扩展工具的双角色逐名零下行拒绝、双角色 50 次真实调用逐项关键领域字段与类型断言、状态零写入及 `aclose()` 后快速故障与进程树彻底退出。 |
+
+#### E6 工作树输出 SHA-256（源码相对 `src/civ5_agent_console/orchestrator/game_adapter`，本台账不自哈希）
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_read_catalog.py | F14961C96074E71353746A525FA92F888220E52860984CC8B8D1DD546EF00307 |
+| layer2_read_params.py | 32F6D48C7ADB5BAB926BCA27FF361D08D03CB130170A7552AB4230ACABBFEEC1 |
+| layer2_read_results.py | EEE656C585E596A7998048FEF15B4C1769F59D4FD67B1A05C31E987790E0C08B |
+| layer2_read_payloads.py | 5265EE16AA01AA2A1053DA13C6EBDAC7A1313490CD801236DDB1BA4CCBBEE0FB |
+| layer2_read_tools.py | 566315E682A4188C2FE56A424340FB7040D26BF6874C41341F1E526628F7D91D |
+| tests/m4/game_adapter/test_layer2_read_catalog.py | 49BA6F93F9B70197665DB602784217AAEEF7AB928E97BB975D094677DAD892B5 |
+| tests/m4/game_adapter/test_layer2_read_params.py | DFCCCD3C5E653318F3F6502AF28385D59EAFBDDD591FD01AFD45C974364B0B40 |
+| tests/m4/game_adapter/test_layer2_read_payloads.py | D4EF0BD6400AEB01A29AA7A2BBD46404467D0ECBC7000017C8BB62788FDA0238 |
+| tests/m4/game_adapter/test_layer2_read_tools.py | 4DFB5E7C2EE77BBB58E19C99DDC017C5EF1F862447F6A097C510CA270FE0CD03 |
+| tests/m4/game_adapter/test_layer2_e6_integration.py | 6D8B5E1A2BBE9CAF591B12ADD5D2A5300940D3805130C0FFE4E6A202C9390D4E |
+| tests/run_m4pkg1_tests.py | 65E787CB88FA0372605B6338CEC956982FD79F7AE0F3D80DDB6321AE97A743AD |
+
+#### E6 离场全量门禁实测证据
+
+日志位于 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`，每轮独立设置 `TEMP`、`TMP`、`TMPDIR`、pytest `basetemp`（正斜杠路径）、`-p no:cacheprovider` 及 `PYTHONDONTWRITEBYTECODE=1`，未在仓内残留新缓存。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --strict-all -k layer2` | 0，静态阶段 9/9 通过，1748 passed, 1004 deselected in 134.66s | cab-e6-final-strict-20261216-152719191185 | 280A70731C987D0165EAF1FECD248191C38038F6793A4211164F4282C9FEFF68 |
+| `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --filter __s3_nonexistent_case__` | 1（预期，pytest 5 归一化为 1），静态阶段 9/9 通过，2752 deselected in 2.38s | cab-e6-final-neg-20261216-152719191185 | C730372B457B6AC07A12C01A3462CF2B944B7DFDF7ADE0C2B7ECDCD34D2660B5 |
+| `.\.venv\Scripts\python.exe -m pytest -v -W error tests/m4/game_adapter` | 0，2752 passed in 176.17s | cab-e6-final-full-20261216-152719191185 | 401F55957B8C30D685D7814A003598E695BA4832A901263A00B9CA51EA0AA910 |
+
+#### E6 下游交接说明与未决事项
+
+- **不触碰封版文件**：未修改任何 S1/S2/E1/E2/E3/E4/E5 源码与测试、未触碰 `game_adapter/__init__.py`（归 E7）、`ports.py`、`schemas/*`、`mcp_server/*`、冻结验收原文及 `data/`。
+- **下游复用入口（E7 无侵入挂接）**：
+  - E7 无需修改任何 E6 封版文件，只需实现 `inspect_local_map` 与 `evaluate_diplomatic_deal` 两个 `ReadToolExtension`，构造 `ReadOnlyToolOperations(state, extensions=(inspect_ext, deal_ext))` 并由公开 `AgentReadOnlyToolsAdapter` 委托对外暴露 27 项只读工具；扩展处理器在操作锁内直接收到原始 `arguments` 副本（不被原生规则提前截断 `confirm_token`，便于 `evaluate_diplomatic_deal` 递归剥离伪造控制值与令牌），返回 `ReadToolOutput`（含可选 `new_image_ref` 与 `local_short_codes`）后由 E6 统一脱敏与构造 `ReadOnlyToolResultDTO`。
+- **未决事项与跨包边界说明**：
+  1. **跨包 Schema 标识边界（留 V1 / 契约复核）**：封版 `ToolCallDTO`（`schemas/llm.py`）仅对 `call_id`/`tool_name` 去首尾空白，而封版 `ReadOnlyToolResultDTO`（`schemas/orchestrator.py`）额外禁止内部空白。E6 不得伪造标识或使用 `model_construct` 绕过校验，因此在 `invoke_tool` 入口将含内部空白的 `call_id`/`tool_name` 明确作为前置参数违约抛 `ValueError`，正常无内部空白标识路径（含所有合法与非法工具名）均严格返回 `ReadOnlyToolResultDTO`；如上游需放开或统一收紧两份 DTO 约束，留后续契约审批处理。
+  2. 本包未运行 `--with-regression` 上游全量历史回归与 `streamable-http` 双模式实证，仍留 T2/V1 统一收口。下一包 **E7**（依赖 E4、E5、E6）前置已全部就绪。
 
 ### E7 交接窗口
 
