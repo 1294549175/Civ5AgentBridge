@@ -2,7 +2,7 @@
 
 ## 一、审批边界
 
-2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，2026-12-16 E4 已完成四段双路联合异构验收，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭。
+2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，2026-12-16 E4 已完成四段双路联合异构验收、E5 已完成四段独立异构验收，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭。
 
 执行会话自主安排包内步骤、验证及必要拆分，不规定包内 L1/L2、私有文件、类或锁实现。每包聚焦一组交付，按依赖就绪调度，共享文件串行交接。
 
@@ -17,7 +17,7 @@
 | E2 | E1 | A 同步、战术、当前阻塞与占领，不执行清障 | 对照图文、0/1/16/17 目标、逐类阻塞 | 已完成，三段异构验收 PASS |
 | E3 | E1 | 通用写确认与故障归一，不铺领域路由 | 四种底层结果、两阶段故障及零重放计数 | 已完成，三段异构验收 PASS |
 | E4 | E2、E3 | 26 路写参数与领域回执、升级衔接，不结束回合 | 逐入口成功、错类、歧义、结算不明 | 已完成，四段双路联合异构验收 PASS |
-| E5 | E2、E3、E4 | 结束与续等、外交补读，不代答 | 四态、并发重入、真实超时与未决隔离 | 待启动 |
+| E5 | E2、E3、E4 | 结束与续等、外交补读，不代答 | 四态、并发重入、真实超时与未决隔离 | 已完成，四段异构验收 PASS |
 | E6 | E1、E2 | 双角色目录与原生只读调用，不接写核销 | 25 项规格逐名比对、拒绝越权、状态投影 | 待启动 |
 | E7 | E4、E5、E6 | 局部图、询价、公开工厂与惰性导出，不接编排工具 | 十方法反射、图像引用、恶意询价及共享实例 | 待启动 |
 | T1 | E1 至 E7 | 补齐离线契约、故障和反例矩阵，不以桩替代实机协议 | 逐条关联测试节点和调用轨迹，缺口退回责任包 | 待启动 |
@@ -786,7 +786,46 @@ T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、�
 
 ### E5 交接窗口
 
-待认领。承接 E2、E3、E4。交接时附四态、并发重入、真实超时与未决隔离的实测记录。
+2026-12-16，E5 已完成实现、四段独立异构验收（`Codex / gpt-6.3-astra medium`）及离场全量门禁。主调度模型 `Antigravity / gemini-4-neon (medium)`，规划器 `Codex / gpt-6.3-astra (high)`，全部四段 L2 实现与修复均由 `Codex / gpt-6.2-sol (high)` 执行（禁用 L1，严格按 258K 窗口拆分为 4 段，零静默压缩）。输入 HEAD 为 `b4549d2c1cbfb5a229cb8d63ab456d4bae275d9e`，初始 `git status --short` 为空。台账输入 SHA-256 为 `5F8D9592D74C7E4F28A1CCCFACFB71BE2C354B4E990540495F9FABDA6566C0D2`，专项验收与 Plan 冻结哈希一致（`81F4082E9E2E097B9350688F4A77A26C860B506EA02237444489F6A8E0F12527`），未触碰任何 S1/S2/E1/E2/E3/E4 封版文件、`game_adapter/__init__.py`、`ports.py`、`schemas/*`、`mcp_server/*`、冻结验收原文与 `data/`。
+
+#### E5 分段签结记录（适配 258K 窗口，四段独立异构验收）
+
+| 分段 | 交付范围 | 最终异构验收（Codex `gpt-6.3-astra medium`） | 关键核验结论 |
+|---|---|---|---|
+| E5-1 | `layer2_tail_payloads.py`、`test_layer2_tail_payloads.py`、`run_m4pkg1_tests.py` 登记 | [第 5 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A86c8f3a3-a5a6-42df-88f7-2d488e81950f%3Adelegate-task%3Am4-pkg1-s3-e5-1-review-05) | 209 passed，静态 9/9 通过。落地参数校验、结束回合三分评估器、等待四态分类与外交上下文映射（规范 JSON 的稳定 SHA-256 `prompt_id`、重复 `action` 原序保留、跨载荷脱敏）；多轮闭环内嵌/补读 `turn`/`active_player`/`in_leader_view` 冲突、扩展键污染 `raw_detail`、脱敏破坏结构键触发 `DIPLO_PROMPT_REDACTION_CONFLICT`、未中断伴随 `has_pending_prompt` 错型或为真、回合倒退及缺省可选字段合法字典规范化。 |
+| E5-2 | `layer2_tail_reads.py`、`test_layer2_tail_reads.py`、`run_m4pkg1_tests.py` 登记 | [第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Aed8c090b-9060-4a01-a480-70b0ccbb215d%3Adelegate-task%3Am4-pkg1-s3-e5-2-review-02) | 328 passed（payloads+reads，单测 119 passed），静态 9/9 通过。落地锁内只读基线读取、复用 E2 纯函数的锁内阻塞重扫与合并、预留传输余量的单次等待查询及外交必补读一次；首轮闭环矛盾 `EndTurnResultDTO` 拒收与损坏嵌套对象统一归一化为脱敏 `GameAdapterFaultError` 并保留真实 `confirmation_sent`。 |
+| E5-3 | `layer2_tail_sync.py`、`test_layer2_tail_sync.py`、`run_m4pkg1_tests.py` 登记 | [第 2 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A3ce66c86-0eae-4097-8685-d468d41f8152%3Adelegate-task%3Am4-pkg1-s3-e5-3-review-02) | 380 passed（payloads+reads+sync，单测 52 passed），静态 9/9 通过。落地 `TailSyncOperations` 四态状态机、按完整 `TurnIdentity` 并发去重、排队防误结束新回合、`READY` 深副本复用、外交/心跳/取消后沿原基线续等、跨 E4/E5 共享未决写隔离与真超时不降级；首轮闭环 `BLOCKED` 清障后序号漂移触发 `TAIL_BASELINE_MISMATCH` 零重发及确认后 `BLOCKED` 重扫/基线/隔离故障保留 `confirmation_sent=True`。 |
+| E5-4 | `test_layer2_e5_integration.py`、`run_m4pkg1_tests.py` 登记 | [第 1 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A8db00c20-8c43-4595-9fc1-178544adb928%3Adelegate-task%3Am4-pkg1-s3-e5-4-review-01) | 6 passed（真 stdio MOCK 集成），正筛选 386 passed，负筛选退出码 1（预期），静态 9/9 通过。实证真可写 READY（2 次 `end_turn` + 1 次等待、零令牌泄漏、旧索引失效重同步）、BLOCKED（零等待零重发）、DIPLO + 上游 E4 `LEAVE` 应答后沿原基线续等（`prompt_id` 稳定、E5 零代答、`end_turn` 总计 2 次）、真 `--read-only` 拒绝、二发透明包装器强杀子进程（`confirmation_sent=True`、`FAULTED` 与共享内核未决隔离）、真 MOCK 同序号未推进载荷佐证（完整心跳耗尽按 AC-07 由 E5-3 离线可控时钟覆盖）及 `finally` 进程树退出兜底。 |
+
+#### E5 工作树输出 SHA-256（源码相对 `src/civ5_agent_console/orchestrator/game_adapter`，本台账不自哈希）
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_tail_payloads.py | D7EAA6B53E4CE12DE38FC4AC5ED4EC35773C635C25BECD83D2F28DCA3D0FE6E8 |
+| layer2_tail_reads.py | 5C521D11615383F29F9C4DBD04EAB2947A84B8197AB47CAB76F829C7F12B3D04 |
+| layer2_tail_sync.py | B57FC929E0BC9799A33B241D82D1630D6B23DA40DE8D44A76053EA4439DC8C34 |
+| tests/m4/game_adapter/test_layer2_tail_payloads.py | 8F87B1CF859C6ABA71CA0482294B701C3F7A8CA5048952C05D9DA9BDAB2D5E5C |
+| tests/m4/game_adapter/test_layer2_tail_reads.py | 288F527C618E94662BC18B60F70F35B3B719AE8DC05484E4BA4B8F9CD7FCF630 |
+| tests/m4/game_adapter/test_layer2_tail_sync.py | 9E41FB07DA82D2724DFB24CCB38417BD4C66CDBE8CD8F01F2E9713AF5E8EDC68 |
+| tests/m4/game_adapter/test_layer2_e5_integration.py | E51FFB6AC382569C4617D332EDEA99A1BE904AA4BC9272FEFEF05CAD03270AB3 |
+| tests/run_m4pkg1_tests.py | 2260ADD12A55C4ED3384FFEF886ECAFF3810B5D79CF4F2AE21FFA3BB2EF17214 |
+
+#### E5 离场全量门禁实测证据
+
+日志位于 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`，每轮独立设置 `TEMP`、`TMP`、`TMPDIR`、pytest `basetemp`（正斜杠路径）、`-p no:cacheprovider` 及 `PYTHONDONTWRITEBYTECODE=1`，未在仓内残留新缓存。
+
+| 命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --strict-all -k layer2` | 0，静态阶段 9/9 通过，1481 passed, 1004 deselected in 126.51s | cab-e5-final-strict-20261216-123143419751 | B38B466D0B25895A4314C2C04BEA0C67154021C8792F606A566079D74506A715 |
+| `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --filter __s3_nonexistent_case__` | 1（预期，pytest 5 归一化为 1），静态阶段 9/9 通过，2485 deselected in 2.26s | cab-e5-final-neg-20261216-123355128487 | 28EB483A51BF8BC26158851A3A29BEF3D47B2B6C732D9DECFFAD6498516704AF |
+| `.\.venv\Scripts\python.exe -m pytest -v -W error tests/m4/game_adapter` | 0，2485 passed in 174.90s | cab-e5-final-full-20261216-123402541571 | E25F1EAD6932CC081A207A3BDCF7238DF6CEF0F6B1A8D15CFEC6ECFBA6A9AE25 |
+
+#### E5 下游交接说明与未决事项
+
+- **不触碰封版文件**：未修改任何 S1/S2/E1/E2/E3/E4 源码与测试、未触碰 `game_adapter/__init__.py`（归 E7）、`ports.py`、`schemas/*`、`mcp_server/*`、冻结验收原文及 `data/`。
+- **下游复用入口**：
+  - E7（公开工厂与适配器装配）：每套 `GameAdapterBundle` 在共享同一 `AdapterState` 与 `WriteConfirmationKernel` 实例上装配唯一一个 `TailSyncOperations(state, kernel)`，对外暴露 `DeterministicGamePort.end_turn_and_wait_sync`。
+- **未决事项**：本包未运行 `--with-regression` 上游全量历史回归与 streamable-http 双模式实证，仍留 T2/V1 统一收口；完整 `WAIT_HEARTBEAT_TIMEOUT` 耗尽路径按冻结专项 AC-07 由 E5-3 离线可控时钟举证，真 MOCK 已独立佐证同序号合法未推进载荷。下一包可按依赖推进 E6（依赖 E1、E2，已就绪），E6 完成后即可推进 E7（依赖 E4、E5、E6）。
 
 ### E6 交接窗口
 
