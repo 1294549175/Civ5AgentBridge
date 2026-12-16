@@ -11,6 +11,10 @@
 
     S1 冻结的 11 项 Layer 0 符号继续直接导出，`__all__` 保持原样以兼容星号导入。
     S2 的 32 项 Layer 1 符号支持显式导入与属性访问，首次使用时才加载对应子模块。
+    S3（E7）的 4 项 Layer 2 公开符号（`create_game_adapter`、`GameAdapterBundle`、
+    `DeterministicGameAdapter`、`AgentReadOnlyToolsAdapter`）同样支持显式导入与属性访问
+    惰性加载，首次访问时才加载 `layer2_adapter` 子模块；既有 `__all__`、
+    `LAYER_1_PUBLIC_EXPORTS` 与 `__dir__()` 的精确返回值保持不变。
     枚举公开名称不会触发渲染依赖，只有 `map_renderer.py` 可以直接导入 `PIL`。
 
 依赖边界与关联红线（M4-R01 / M4-R02 / M4-R08 / S1-AC-01 / S1-AC-08）：
@@ -105,6 +109,12 @@ if TYPE_CHECKING:
         LocalMapResult as LocalMapResult,
         PerceptionServiceConfig as PerceptionServiceConfig,
         PerceptionService as PerceptionService,
+    )
+    from .layer2_adapter import (
+        GameAdapterBundle as GameAdapterBundle,
+        DeterministicGameAdapter as DeterministicGameAdapter,
+        AgentReadOnlyToolsAdapter as AgentReadOnlyToolsAdapter,
+        create_game_adapter as create_game_adapter,
     )
 
 LAYER_1_PUBLIC_EXPORTS: tuple[str, ...] = (
@@ -217,6 +227,14 @@ def __getattr__(name: str) -> object:
             from .perception import PerceptionServiceConfig as value
         case "PerceptionService":
             from .perception import PerceptionService as value
+        case "create_game_adapter":
+            from .layer2_adapter import create_game_adapter as value
+        case "GameAdapterBundle":
+            from .layer2_adapter import GameAdapterBundle as value
+        case "DeterministicGameAdapter":
+            from .layer2_adapter import DeterministicGameAdapter as value
+        case "AgentReadOnlyToolsAdapter":
+            from .layer2_adapter import AgentReadOnlyToolsAdapter as value
         case _:
             raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     globals()[name] = value

@@ -91,6 +91,7 @@ LAYER_2_MODULES: frozenset[str] = frozenset({
     "layer2_write_faults.py", "layer2_write_confirm.py",
     "layer2_write_params_core.py",
     "layer2_write_params_domains.py",
+    "layer2_deal_eval_params.py",
     "layer2_write_exec.py",
     "layer2_tail_payloads.py",
     "layer2_tail_reads.py",
@@ -100,6 +101,9 @@ LAYER_2_MODULES: frozenset[str] = frozenset({
     "layer2_read_results.py",
     "layer2_read_payloads.py",
     "layer2_read_tools.py",
+    "layer2_local_map.py",
+    "layer2_deal_eval.py",
+    "layer2_adapter.py",
 })
 
 # 全包严格禁止导入的模块前缀（内部禁导包、兄弟子包与禁用在案的重依赖）
@@ -190,6 +194,12 @@ ORDERED_GAME_ADAPTER_TEST_NAMES: tuple[str, ...] = (
     "test_layer2_read_payloads.py",
     "test_layer2_read_tools.py",
     "test_layer2_e6_integration.py",
+    "test_layer2_e7_map.py",
+    "test_layer2_e7_deal_params.py",
+    "test_layer2_e7_deal_invoke.py",
+    "test_layer2_e7_factory.py",
+    "test_layer2_e7_exports.py",
+    "test_layer2_e7_integration.py",
 )
 
 # 可选上游零回归联动运行器清单（按 `AC-11.2` 要求的 6 套顺序固定）
