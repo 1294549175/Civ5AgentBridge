@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+import logging
+import weakref
+from collections.abc import AsyncIterator, Callable
+from contextlib import ExitStack, asynccontextmanager
+from contextvars import Context, ContextVar
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from pydantic import TypeAdapter
 
-from civ5_agent_console.orchestrator.ports import MediaAssetStorePort, OrchestratorConfigError
+from civ5_agent_console.orchestrator.ports import (
+    REDACTED_PLACEHOLDER, MediaAssetStorePort, OrchestratorConfigError, redact_orchestrator_secrets,
+)
 from civ5_agent_console.schemas.game_state import TurnOverviewDTO, UnitSummaryDTO
 from civ5_agent_console.schemas.orchestrator import ShortCodeEntryDTO, TurnSyncContextDTO
 from civ5_agent_console.schemas.world_map import ExploredMapDTO, ExploredTileUnitBriefDTO
@@ -409,6 +414,111 @@ def _observe_close(task: asyncio.Task[None]) -> None:
         task.exception()
 
 
+_SDK_LOGGER_NAMES = (
+    "mcp.client.streamable_http", "mcp.client.stdio", "mcp.shared.jsonrpc_dispatcher",
+    "mcp.shared.dispatcher", "client", "httpx2", "httpcore2.connection", "httpcore2.http11",
+    "httpcore2.http2", "httpcore2.proxy", "httpcore2.socks",
+)
+_SDK_LOG_HIDDEN = f"SDK 日志内容已隐藏 {REDACTED_PLACEHOLDER}"
+_SDK_LOG_REBUILT = object()
+_SDK_LOG_OWNER: ContextVar[_SessionSdkLogFilter | None] = ContextVar("_SDK_LOG_OWNER", default=None)
+
+
+def _attach_sdk_log_filter(log_filter: logging.Filter) -> ExitStack:
+    """按身份挂载过滤器，某个日志器挂载失败时回滚已安装的全部项。"""
+    with ExitStack() as stack:
+        for name in _SDK_LOGGER_NAMES:
+            logger = logging.getLogger(name)
+            stack.callback(logger.removeFilter, log_filter)
+            logger.addFilter(log_filter)
+        return stack.pop_all()
+
+
+def _hide_sdk_log(_record: logging.LogRecord, _message: str, _endpoint: str | None) -> str:
+    """单独使用共享状态时以固定文本覆盖协议日志，防止未经筛选的载荷出站。"""
+    return _SDK_LOG_HIDDEN
+
+
+def _filter_sdk_log_record(
+    record: logging.LogRecord,
+    rebuild: Callable[[logging.LogRecord, str, str | None], str],
+    redact: Callable[[str], str],
+    endpoint: str | None,
+) -> bool:
+    """重建安全消息并清理异常与栈字段，允许多个实例逐一覆盖各自的凭据。"""
+    had_exception = False
+    had_stack = False
+    try:
+        message = record.getMessage()
+        if getattr(record, "_civ5_sdk_log_rebuilt", None) is not _SDK_LOG_REBUILT:
+            message = rebuild(record, message, endpoint)
+        if record.exc_info:
+            had_exception = bool(logging.Formatter().formatException(record.exc_info))
+        had_exception = had_exception or bool(record.exc_text)
+        had_stack = bool(record.stack_info)
+        record.msg = redact(message)
+        record.exc_text = REDACTED_PLACEHOLDER if had_exception else None
+        record.stack_info = REDACTED_PLACEHOLDER if had_stack else None
+    except BaseException:
+        record.msg = _SDK_LOG_HIDDEN
+        record.exc_text = None
+        record.stack_info = None
+    record.args = ()
+    record.exc_info = None
+    record._civ5_sdk_log_rebuilt = _SDK_LOG_REBUILT
+    return True
+
+
+class _SessionSdkLogFilter(logging.Filter):
+    """持有单个会话的静态脱敏策略与挂载凭证，避免日志器留住适配器。"""
+
+    def __init__(self, config: GameAdapterTransportConfig) -> None:
+        """保存配置凭据并使用保守策略，直到写确认内核装配。"""
+        super().__init__()
+        self._secrets = config.collect_secret_values()
+        self.endpoint = config.streamable_http.url if config.streamable_http else None
+        self.rebuild = _hide_sdk_log
+        self._attachments: ExitStack | None = None
+        self._waiting_owner: weakref.ReferenceType[asyncio.Task[None]] | None = None
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """对真实 SDK 记录执行当前安全策略，保持原有日志级别。"""
+        if not self.covers_current_context():
+            return True
+        return _filter_sdk_log_record(record, self.rebuild, self._redact, self.endpoint)
+
+    def covers_current_context(self) -> bool:
+        """识别本会话 Owner 及子任务，并为无归属的 SDK 日志保留保护。"""
+        active = _SDK_LOG_OWNER.get()
+        return active is None or active is self
+
+    def _redact(self, message: str) -> str:
+        """继续清理该会话静态凭据，覆盖其他实例已经重建过的记录。"""
+        return redact_orchestrator_secrets(message, self._secrets)
+
+    def install(self) -> None:
+        """在会话惰性启动前挂载一次，整个会话期间复用同一过滤器。"""
+        if self._attachments is None:
+            self._attachments = _attach_sdk_log_filter(self)
+
+    def release_after_owner(self, owner: asyncio.Task[None] | None) -> None:
+        """等待实际 Owner 结束后卸载，关闭等待者超时或取消时保留保护。"""
+        if self._attachments is None:
+            return
+        if owner is None or owner.done():
+            self._attachments.close()
+            self._attachments = None
+            self._waiting_owner = None
+        elif self._waiting_owner is None or self._waiting_owner() is not owner:
+            self._waiting_owner = weakref.ref(owner)
+            owner.add_done_callback(self.release_after_owner, context=Context())
+
+    def finalize(self, session_ref: weakref.ReferenceType[McpSessionManager]) -> None:
+        """适配器被回收时补做卸载，仍存活的会话 Owner 继续受保护。"""
+        session = session_ref()
+        self.release_after_owner(getattr(session, "_owner_task", None))
+
+
 class AdapterState:
     """同一事件循环共用一个实例。远程复合操作只在最外层获取 operation。"""
 
@@ -430,6 +540,8 @@ class AdapterState:
                 raise OrchestratorConfigError("感知配置类型不合法")
             perception_config = replace(perception_config)
         self._session = McpSessionManager(checked)
+        self._sdk_logs = _SessionSdkLogFilter(checked)
+        weakref.finalize(self, self._sdk_logs.finalize, weakref.ref(self._session))
         self._close_timeout = checked.close_timeout_sec
         self._faulted = False
         self.perception = _UpgradePerception(self, asset_store, config=perception_config)
@@ -459,17 +571,24 @@ class AdapterState:
                 confirmation_sent=confirmation_sent, retryable=False,
             )
 
+    def _register_sdk_log_rebuilder(self, rebuild: Callable[[logging.LogRecord, str, str | None], str]) -> None:
+        """接收写确认内核的无状态策略，保持共享状态到写通道的依赖方向。"""
+        self._sdk_logs.rebuild = rebuild
+
     async def call_tool(self, name: str, arguments: dict[str, Any], **options: Any) -> McpToolCallOutcome:
         """只转发单次请求，不暴露底层重连能力。关闭期间允许已入场的复合操作收尾。"""
         sent = options.get("confirmation_sent", False)
         self.require_operation(name, confirmation_sent=sent)
         if self._faulted or self._session.state is McpSessionStateEnum.FAULTED:
             self._check_open(tool_name=name, confirmation_sent=sent)
+        self._sdk_logs.install()
+        context_token = _SDK_LOG_OWNER.set(self._sdk_logs)
         try:
             reply = await self._session.call_tool(name, arguments, **options)
             self.perception.collect(name, reply)
             return reply
         finally:
+            _SDK_LOG_OWNER.reset(context_token)
             self._available()
 
     def _check_open(self, *, tool_name: str | None = None, confirmation_sent: bool = False) -> None:
@@ -558,10 +677,15 @@ class AdapterState:
         return self.resolver.format_index_markdown() if self._available() and self._visible else ""
 
     async def _drain(self) -> None:
-        """允许持锁请求结束，随后由原会话管理器回收 Owner。"""
+        """允许持锁请求结束，并将日志保护延续至原会话 Owner 完整退栈。"""
         async with self._lock:
             self.invalidate(new_branch=True)
-            await self._session.aclose()
+            try:
+                await self._session.aclose()
+            finally:
+                owner = getattr(self._session, "_owner_task", None)
+                if owner is not None or self._session.state is McpSessionStateEnum.CLOSED:
+                    self._sdk_logs.release_after_owner(owner)
 
     async def aclose(self) -> None:
         """每个调用方有界等待同一回收任务，超时和取消都不打断持锁操作。"""

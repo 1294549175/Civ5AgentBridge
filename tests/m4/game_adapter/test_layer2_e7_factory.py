@@ -7,7 +7,7 @@ import inspect
 import math
 import pytest
 
-from civ5_agent_console.orchestrator.game_adapter import layer2_state
+from civ5_agent_console.orchestrator.game_adapter import layer2_adapter, layer2_state
 from civ5_agent_console.orchestrator.game_adapter.config import (
     GameAdapterTransportConfig,
     StdioTransportConfig,
@@ -222,28 +222,75 @@ def test_layer2_e7_factory_rejects_mutated_transport_timeout_before_state(monkey
     assert created == []
 
 
-@pytest.mark.parametrize("bad_url", ("", "   ", "file:///tmp/invalid", "https://user:pass@example.test/mcp"))
+@pytest.mark.parametrize(
+    "bad_url",
+    (
+        pytest.param("", id="empty-url"),
+        pytest.param("   ", id="blank-url"),
+        pytest.param("file:///tmp/invalid", id="file-scheme"),
+        pytest.param("ftp://example.test/mcp", id="ftp-scheme"),
+        pytest.param("http://", id="missing-hostname"),
+        pytest.param("http://example.test:99999/mcp", id="port-out-of-range"),
+    ),
+)
 def test_layer2_e7_factory_rejects_invalid_url_before_state(monkeypatch, bad_url):
-    """拒绝空、未知协议及不安全用户信息 URL，且不创建 MCP 会话。"""
-    http = object.__new__(StreamableHttpTransportConfig)
+    """拒绝完整合法配置上仅被篡改出的非法 URL，且失败原因必须定位到 URL 校验。"""
+    http = StreamableHttpTransportConfig(
+        url="https://example.test/mcp",
+        headers={"Accept": "application/json"},
+    )
+    config = GameAdapterTransportConfig(
+        transport="streamable-http",
+        streamable_http=http,
+    )
     object.__setattr__(http, "url", bad_url)
-    config = object.__new__(GameAdapterTransportConfig)
-    object.__setattr__(config, "transport", "streamable-http")
-    object.__setattr__(config, "stdio", None)
-    object.__setattr__(config, "streamable_http", http)
-    for name, value in (
-        ("connect_timeout_sec", 10.0),
-        ("default_call_timeout_sec", 60.0),
-        ("close_timeout_sec", 10.0),
-        ("max_pending_requests", 8),
-        ("extra_secret_values", ()),
-    ):
-        object.__setattr__(config, name, value)
     created = []
-    monkeypatch.setattr(layer2_state, "McpSessionManager", lambda *_: created.append(True))
-    with pytest.raises(OrchestratorConfigError):
+
+    def state_must_not_be_created(*args, **kwargs):
+        """留下 AdapterState 构造哨兵，确保非法 URL 在装配状态之前被拒绝。"""
+        created.append(True)
+        raise AssertionError("非法 URL 不应创建 AdapterState")
+
+    monkeypatch.setattr(layer2_adapter, "AdapterState", state_must_not_be_created)
+    with pytest.raises(OrchestratorConfigError) as exc_info:
         create_game_adapter(config=config, asset_store=_OfflineAssetStore())
+    exc = exc_info.value
     assert created == []
+    assert exc.code == "ORCHESTRATOR_CONFIG_INVALID"
+    assert exc.details.get("field") == "url"
+    assert "StreamableHttpTransportConfig.url" in exc.message
+    # 异常链中不得混入缺 headers 导致的 AttributeError 或任何 headers 相关诊断。
+    chain = []
+    current = exc
+    while current is not None:
+        chain.append(current)
+        current = current.__cause__ or current.__context__
+    assert not any(isinstance(item, AttributeError) for item in chain)
+    assert not any("headers" in str(item) for item in chain)
+    assert exc.__cause__ is None or isinstance(exc.__cause__, ValueError)
+
+
+@pytest.mark.parametrize(
+    "good_url",
+    (
+        pytest.param("https://example.test/mcp", id="https-basic"),
+        pytest.param("https://user:pass@example.test/mcp", id="https-userinfo"),
+        pytest.param("http://127.0.0.1:65530/mcp", id="http-loopback-port"),
+    ),
+)
+def test_layer2_e7_factory_accepts_valid_url_with_complete_config(good_url):
+    """同构造方式下合法 URL 正例对照：完整合法配置经相同篡改方式仍可通过工厂校验。"""
+    http = StreamableHttpTransportConfig(
+        url="https://example.test/mcp",
+        headers={"Accept": "application/json"},
+    )
+    config = GameAdapterTransportConfig(
+        transport="streamable-http",
+        streamable_http=http,
+    )
+    object.__setattr__(http, "url", good_url)
+    bundle = create_game_adapter(config=config, asset_store=_OfflineAssetStore())
+    assert isinstance(bundle, GameAdapterBundle)
 
 
 def test_layer2_e7_factory_construction_local_queries_and_close_are_lazy_and_idempotent():

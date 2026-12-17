@@ -11,15 +11,20 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 import json
 import logging
 import math
+import re
 import types
 from typing import Any, Generic, Literal, NoReturn, TypeAlias, Union, get_args, get_origin
+from urllib.parse import urlsplit
+import weakref
 
 from pydantic import BaseModel, ValidationError
 
@@ -31,7 +36,14 @@ from civ5_agent_console.orchestrator.ports import (
 from civ5_agent_console.schemas.common import ConfirmRequiredDTO, ReadOnlyBlockedDTO, ToolErrorDTO
 from civ5_agent_console.schemas.orchestrator import CommandExecReceiptDTO
 
-from .layer2_state import AdapterState
+from .layer2_read_catalog import NATIVE_READ_TOOL_NAMES
+from .layer2_state import (
+    _SDK_LOG_HIDDEN,
+    AdapterState,
+    _SessionSdkLogFilter,
+    _attach_sdk_log_filter,
+    _filter_sdk_log_record,
+)
 from .layer2_write_faults import (
     ZERO_SIDE_EFFECT_BUSINESS_ERROR_CODES,
     UnresolvedWriteRecord,
@@ -49,6 +61,7 @@ from .layer2_write_faults import (
     validate_confirm_required_outcome,
     validate_strict_write_ok_outcome,
 )
+from .layer2_write_params_domains import WRITE_COMMAND_ROUTES
 from .protocol import (
     McpOutcomeKind,
     McpToolCallOutcome,
@@ -58,6 +71,23 @@ from .protocol import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+_SDK_TOOL_NAMES = frozenset((*NATIVE_READ_TOOL_NAMES, *WRITE_COMMAND_ROUTES, "end_turn"))
+_SDK_RPC_METHODS = frozenset({
+    "initialize", "ping", "tools/list", "tools/call", "notifications/initialized", "notifications/cancelled",
+})
+_SDK_ARGUMENT_FIELDS = ("deal_spec", "confirm_token", "authorization", "api_key", "password")
+_SDK_RPC_HEADER = re.compile(
+    r"jsonrpc='2\.0'(?: id=(?P<id>\d{1,9}|'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"))?"
+    r"(?: method='(?P<method>[a-z_/]+)')? "
+)
+_SDK_HTTP_REQUEST = re.compile(
+    r'HTTP Request: (GET|POST|DELETE) (\S+) "(HTTP/[123](?:\.[01])?) ([1-5][0-9]{2})(?: [^\r\n]*)?"'
+)
+_SDK_FIXED_MESSAGES = frozenset({
+    "Received 202 Accepted", "GET SSE connection established", "Resumption GET SSE connection established",
+    "Server does not allow session termination", "SSE stream disconnected, reconnecting...",
+    "Reconnected to SSE stream", "SSE stream ended", "GET stream error", "Error in post_writer",
+})
 _READ_ONLY_MODE_CODE: str = "READ_ONLY_MODE"
 _READ_ONLY_DEFAULT_REASON: str = "只读模式禁止该写操作"
 _FRAMEWORK_PRECHECK_CODES: frozenset[str] = frozenset({"UNKNOWN_TOOL", "INVALID_PARAMS"})
@@ -1146,6 +1176,106 @@ def _log_sanitized(level: int, message: str, *, secrets: Iterable[str]) -> None:
     _LOGGER.log(level, "%s", redact_write_text(message, secret_values=secrets))
 
 
+def _sdk_protocol_fields(payload: str) -> list[str]:
+    """按 SDK 的 JSON-RPC 表示提取固定字段与已登记标识，舍弃所有消息载荷。"""
+    header = _SDK_RPC_HEADER.match(payload)
+    if header is None:
+        return []
+    fields = ["jsonrpc=2.0"]
+    request_id, method = header.group("id", "method")
+    if request_id and request_id.isascii() and request_id.isdecimal():
+        fields.append(f"id={request_id}")
+    if method in _SDK_RPC_METHODS:
+        fields.append(f"method={method}")
+
+    body = payload[header.end():]
+    if not body.startswith(("params={", "result={")):
+        return fields
+    # 字典的 repr 仅用于核对字段与枚举，诊断输出不拼接任何原始载荷。
+    key, raw_object = body.split("=", 1)
+    data = ast.literal_eval(raw_object)
+    if type(data) is not dict:
+        return fields
+    if key == "params" and method == "tools/call":
+        tool, arguments = data.get("name"), data.get("arguments")
+    elif key == "result" and type(data.get("structuredContent")) is dict:
+        arguments = data["structuredContent"]
+        tool = arguments.get("tool_name")
+    else:
+        return fields
+    if type(tool) is str and tool in _SDK_TOOL_NAMES:
+        fields.append(f"tool={tool}")
+    if type(arguments) is dict:
+        fields.extend(field for field in _SDK_ARGUMENT_FIELDS if field in arguments)
+    return fields
+
+
+def _sdk_endpoint_summary(observed_url: str, configured_url: str | None) -> str:
+    """保留已配置端点的诊断信息，遮蔽凭据与查询值，并拒绝上游提供的新地址。"""
+    if configured_url is None:
+        return REDACTED_PLACEHOLDER
+    parts = urlsplit(configured_url)
+    observed = urlsplit(observed_url)
+    authority = parts.netloc.rsplit("@", 1)[-1]
+    if (observed.netloc.rsplit("@", 1)[-1], observed.path) != (authority, parts.path):
+        return REDACTED_PLACEHOLDER
+    # 地址只能来自配置。用户名、密码、查询参数和片段均省略。
+    userinfo = f"{REDACTED_PLACEHOLDER}@" if "@" in parts.netloc else ""
+    tail = f"?{REDACTED_PLACEHOLDER}" if parts.query or parts.fragment else ""
+    return f"{parts.scheme}://{userinfo}{authority}{parts.path}{tail}"
+
+
+def _rebuild_sdk_log(record: logging.LogRecord, message: str, endpoint: str | None) -> str:
+    """根据 SDK 来源与固定语法重建日志，避免无键名的令牌和异常输入出站。"""
+    if record.name == "httpx2":
+        request = _SDK_HTTP_REQUEST.fullmatch(message)
+        if request:
+            method, url, version, code = request.groups()
+            return f'HTTP Request: {method} {_sdk_endpoint_summary(url, endpoint)} "{version} {code}"'
+    if record.name == "mcp.client.streamable_http":
+        prefix, _, payload = message.partition(": ")
+        if prefix == "Connecting to StreamableHTTP endpoint":
+            return f"{prefix}: {_sdk_endpoint_summary(payload, endpoint)}"
+        if prefix in {"Sending client message", "SSE message"}:
+            fields = _sdk_protocol_fields(payload) if len(payload) <= 65536 else []
+            return f"{prefix}: {' '.join((*fields, REDACTED_PLACEHOLDER))}"
+        if prefix == "Received session ID":
+            return f"{prefix}: {REDACTED_PLACEHOLDER}"
+        if message in {"Error parsing SSE message", "Error parsing JSON response"}:
+            return f"{message}: {REDACTED_PLACEHOLDER}"
+        if message in _SDK_FIXED_MESSAGES or re.fullmatch(r"GET stream disconnected, reconnecting in [0-9]{1,8}ms\.\.\.", message):
+            return message
+    return _SDK_LOG_HIDDEN
+
+
+class _OperationLogSecrets(list[str]):
+    """由单次操作栈帧持有敏感值，允许临时过滤器仅借用弱引用。"""
+
+
+@contextmanager
+def _redact_sdk_write_logs(
+    secrets_ref: weakref.ReferenceType[_OperationLogSecrets],
+    session_filter: _SessionSdkLogFilter,
+) -> Iterator[None]:
+    """在单笔写入结算期间过滤 SDK 日志，供入站挑战和出站确认共用当前敏感值列表。"""
+    class _WriteLogFilter(logging.Filter):
+        """在日志分发给处理器前脱敏消息和堆栈，避免动态令牌流入诊断输出。"""
+
+        def filter(self, record: logging.LogRecord) -> bool:
+            """保留日志级别和诊断字段，格式化失败时用安全文本替换原始记录。"""
+            if not session_filter.covers_current_context():
+                return True
+            return _filter_sdk_log_record(record, _rebuild_sdk_log, self._redact, session_filter.endpoint)
+
+        def _redact(self, message: str) -> str:
+            """精确遮盖本操作收集的敏感值，覆盖可能与安全诊断字段重合的值。"""
+            secrets = secrets_ref()
+            return redact_write_text(message, secret_values=secrets if secrets is not None else ())
+
+    with _attach_sdk_log_filter(_WriteLogFilter()):
+        yield
+
+
 class WriteConfirmationKernel:
     """通用两步写确认执行内核：托管确认令牌、未决写隔离与并发防串令牌。
 
@@ -1158,6 +1288,7 @@ class WriteConfirmationKernel:
         if not _safe_is_type_subclass(type(state), AdapterState):
             raise TypeError("WriteConfirmationKernel 必须绑定 AdapterState 实例")
         self._state: AdapterState = state
+        state._register_sdk_log_rebuilder(_rebuild_sdk_log)
         self._unresolved: list[UnresolvedWriteRecord] = []
 
     @property
@@ -1217,7 +1348,7 @@ class WriteConfirmationKernel:
         原因：支持上层复合写操作在同一操作锁内复用本内核，并强制执行操作归属、未决隔离与本地前拒守卫。
         """
         tool_name, extra_secrets = _validate_request_shape(request)
-        captured_secrets: list[str] = list(collect_state_secrets(self._state, extra_secrets=extra_secrets))
+        captured_secrets = _OperationLogSecrets(collect_state_secrets(self._state, extra_secrets=extra_secrets))
         self._state.require_operation(tool_name, confirmation_sent=False)
         self.assert_not_isolated(tool_name=tool_name, secret_values=captured_secrets)
 
@@ -1235,47 +1366,48 @@ class WriteConfirmationKernel:
         canonical_args: dict[str, Any] = _clone_pure_json(request.arguments)
         _log_sanitized(logging.DEBUG, f"写确认内核发起首次调用：tool={tool_name}", secrets=captured_secrets)
 
-        first_call_exc: Exception | None = None
-        reply: Any = None
-        try:
-            reply = await self._state.call_tool(
-                tool_name, _clone_pure_json(canonical_args),
-                expected_model=request.expected_model, timeout_sec=request.timeout_sec, confirmation_sent=False,
-            )
-        except asyncio.CancelledError as cancel_exc:
-            self._record_cancelled(command_id, tool_name, False, "FIRST_CALL", captured_secrets)
-            _raise_redacted_cancelled(cancel_exc, tuple(captured_secrets))
-        except Exception as exc:
-            first_call_exc = exc
-        if first_call_exc is not None:
+        with _redact_sdk_write_logs(weakref.ref(captured_secrets), self._state._sdk_logs):
+            first_call_exc: Exception | None = None
+            reply: Any = None
+            try:
+                reply = await self._state.call_tool(
+                    tool_name, _clone_pure_json(canonical_args),
+                    expected_model=request.expected_model, timeout_sec=request.timeout_sec, confirmation_sent=False,
+                )
+            except asyncio.CancelledError as cancel_exc:
+                self._record_cancelled(command_id, tool_name, False, "FIRST_CALL", captured_secrets)
+                _raise_redacted_cancelled(cancel_exc, tuple(captured_secrets))
+            except Exception as exc:
+                first_call_exc = exc
+            if first_call_exc is not None:
+                self._raise_unresolved_fault(
+                    first_call_exc, command_id, tool_name, False, "FIRST_CALL",
+                    "WRITE_FIRST_CALL_FAILED", f"写工具 {tool_name} 首次调用失败",
+                    {"phase": "FIRST_CALL"}, captured_secrets,
+                )
+
+            if type(reply) is not McpToolCallOutcome or reply.tool_name != tool_name:
+                _append_unique_secrets(captured_secrets, _extract_reply_secret_tokens(reply))
+                self._raise_unresolved_fault(
+                    RuntimeError("首次调用回包容器或工具名不合法"), command_id, tool_name, False, "FIRST_CALL",
+                    "WRITE_FIRST_OUTCOME_INVALID", f"写工具 {tool_name} 首次调用返回非法回包容器",
+                    {"phase": "FIRST_CALL"}, captured_secrets,
+                )
+
+            if reply.kind is McpOutcomeKind.READ_ONLY_BLOCKED:
+                return self._handle_first_read_only(tool_name, command_id, reply, captured_secrets)
+            if reply.kind is McpOutcomeKind.BUSINESS_REJECTED:
+                return self._handle_first_business_rejected(tool_name, command_id, reply, captured_secrets)
+            if reply.kind is McpOutcomeKind.OK:
+                return await self._settle_ok(request, tool_name, reply, False, 1, captured_secrets)
+            if reply.kind is McpOutcomeKind.CONFIRM_REQUIRED:
+                return await self._execute_confirm_phase(request, tool_name, canonical_args, reply, captured_secrets)
+
             self._raise_unresolved_fault(
-                first_call_exc, command_id, tool_name, False, "FIRST_CALL",
-                "WRITE_FIRST_CALL_FAILED", f"写工具 {tool_name} 首次调用失败",
+                RuntimeError("首次调用返回未知受控态"), command_id, tool_name, False, "FIRST_CALL",
+                "WRITE_FIRST_OUTCOME_UNKNOWN", f"写工具 {tool_name} 首次调用返回未知受控态",
                 {"phase": "FIRST_CALL"}, captured_secrets,
             )
-
-        if type(reply) is not McpToolCallOutcome or reply.tool_name != tool_name:
-            _append_unique_secrets(captured_secrets, _extract_reply_secret_tokens(reply))
-            self._raise_unresolved_fault(
-                RuntimeError("首次调用回包容器或工具名不合法"), command_id, tool_name, False, "FIRST_CALL",
-                "WRITE_FIRST_OUTCOME_INVALID", f"写工具 {tool_name} 首次调用返回非法回包容器",
-                {"phase": "FIRST_CALL"}, captured_secrets,
-            )
-
-        if reply.kind is McpOutcomeKind.READ_ONLY_BLOCKED:
-            return self._handle_first_read_only(tool_name, command_id, reply, captured_secrets)
-        if reply.kind is McpOutcomeKind.BUSINESS_REJECTED:
-            return self._handle_first_business_rejected(tool_name, command_id, reply, captured_secrets)
-        if reply.kind is McpOutcomeKind.OK:
-            return await self._settle_ok(request, tool_name, reply, False, 1, captured_secrets)
-        if reply.kind is McpOutcomeKind.CONFIRM_REQUIRED:
-            return await self._execute_confirm_phase(request, tool_name, canonical_args, reply, captured_secrets)
-
-        self._raise_unresolved_fault(
-            RuntimeError("首次调用返回未知受控态"), command_id, tool_name, False, "FIRST_CALL",
-            "WRITE_FIRST_OUTCOME_UNKNOWN", f"写工具 {tool_name} 首次调用返回未知受控态",
-            {"phase": "FIRST_CALL"}, captured_secrets,
-        )
 
     def _build_rejected_result(
         self, *, tool_name: str, command_id: str | None, confirmation_sent: bool, call_count: int,

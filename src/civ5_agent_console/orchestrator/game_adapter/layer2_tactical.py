@@ -20,6 +20,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from civ5_agent_console.orchestrator.ports import GameAdapterFaultError
 from civ5_agent_console.schemas.game_state import UnitTacticalContextDTO
 from civ5_agent_console.schemas.orchestrator import (
     ShortCodeEntityKindEnum as Kind,
@@ -30,6 +31,7 @@ from civ5_agent_console.schemas.world_map import PreviewUnitPathResultDTO
 
 from .layer2_entities import resolve_target
 from .layer2_state import AdapterState
+from .layer2_write_faults import collect_state_secrets, redact_write_data, redact_write_text
 from .perception import TurnPerceptionCache
 from .protocol import McpOutcomeKind, McpToolCallOutcome, build_adapter_fault_error
 from .short_codes import EntityKey
@@ -110,16 +112,38 @@ def _ensure_unit_alive_in_cache(
         raise ValueError("当前回合概览中不存在该存活己方单位")
 
 
-def _tactical_fault(code: str, message: str, *, tool_name: str, details: dict[str, Any] | None = None) -> Any:
-    """统一构造战术只读查询协议故障异常，固定标记 `confirmation_sent=False` 且不可重试。"""
+def _tactical_fault(
+    code: str,
+    message: str,
+    *,
+    tool_name: str,
+    secret_values: tuple[str, ...],
+    details: dict[str, Any] | None = None,
+) -> GameAdapterFaultError:
+    """构造不可重试的只读协议故障，统一擦除详情键值和消息中的运行期凭据。"""
+    # 动态诊断先完成全部脱敏，固定协议标识使用空凭据集以避免子串碰撞。
     return build_adapter_fault_error(
         code=code,
-        message=message,
+        message=redact_write_text(message, secret_values=secret_values),
         tool_name=tool_name,
         confirmation_sent=False,
         retryable=False,
-        details=details,
+        details=redact_write_data(details, secret_values=secret_values),
+        secret_values=(),
     )
+
+
+def _strict_validation_details(exc: Exception) -> dict[str, Any]:
+    """保留严格校验的字段位置与错误类型，避免 Pydantic 截断的原始输入进入诊断。"""
+    if isinstance(exc, ValidationError):
+        return {
+            "reason": "ValidationError",
+            "errors": [
+                {"loc": list(error["loc"]), "type": error["type"]}
+                for error in exc.errors(include_input=False, include_context=False, include_url=False)
+            ],
+        }
+    return {"reason": "模型严格校验异常"}
 
 
 def _ensure_pure_json_payload(value: Any, *, max_depth: int = _MAX_PURE_JSON_DEPTH) -> None:
@@ -193,7 +217,8 @@ def _ensure_pure_json_payload(value: Any, *, max_depth: int = _MAX_PURE_JSON_DEP
             stack.append((True, obj_id, depth, meta))
             next_depth = depth + 1
             for key, item in reversed(items):
-                stack.append((False, item, next_depth, f"{meta}.{key}"))
+                # 用括号隔开原始键，便于故障出口识别键内的凭据标签。
+                stack.append((False, item, next_depth, f"{meta}[{key}]"))
             continue
 
         # 禁止读取不受信任值的 current_type.__name__ / repr / str，
@@ -204,6 +229,8 @@ def _ensure_pure_json_payload(value: Any, *, max_depth: int = _MAX_PURE_JSON_DEP
 def _validate_unit_context_outcome(
     reply: McpToolCallOutcome[Any],
     expected_unit_id: int,
+    *,
+    secret_values: tuple[str, ...],
 ) -> UnitTacticalContextDTO:
     """严格核验 `get_unit_context_and_candidates` 回包协议、单位一致性与战争迷雾红线。
 
@@ -229,6 +256,7 @@ def _validate_unit_context_outcome(
             "TACTICAL_CONTEXT_INVALID",
             "单位战术上下文回包状态、工具名或原始载荷顶层结构不合法",
             tool_name=_GET_UNIT_CONTEXT_TOOL,
+            secret_values=secret_values,
             details={"outcome_kind": reply.kind if type(reply) is McpToolCallOutcome else None},
         )
 
@@ -242,6 +270,7 @@ def _validate_unit_context_outcome(
             "TACTICAL_CONTEXT_NON_JSON_PAYLOAD",
             "单位战术上下文原始载荷包含非纯 JSON 结构",
             tool_name=_GET_UNIT_CONTEXT_TOOL,
+            secret_values=secret_values,
             details={"reason": str(exc)},
         ) from None
 
@@ -250,6 +279,7 @@ def _validate_unit_context_outcome(
             "TACTICAL_CONTEXT_INVALID",
             "单位战术上下文回包状态、工具名或原始载荷顶层结构不合法",
             tool_name=_GET_UNIT_CONTEXT_TOOL,
+            secret_values=secret_values,
             details={"outcome_kind": reply.kind if type(reply) is McpToolCallOutcome else None},
         )
 
@@ -260,7 +290,8 @@ def _validate_unit_context_outcome(
             "TACTICAL_CONTEXT_STRICT_FAILED",
             "单位战术上下文原始载荷未通过严格类型核验",
             tool_name=_GET_UNIT_CONTEXT_TOOL,
-            details={"reason": str(exc)},
+            secret_values=secret_values,
+            details=_strict_validation_details(exc),
         ) from None
 
     try:
@@ -272,6 +303,7 @@ def _validate_unit_context_outcome(
             "TACTICAL_CONTEXT_MISMATCH",
             "单位战术上下文原始载荷与模型不一致",
             tool_name=_GET_UNIT_CONTEXT_TOOL,
+            secret_values=secret_values,
         )
 
     if checked.unit.unit_id != expected_unit_id:
@@ -279,6 +311,7 @@ def _validate_unit_context_outcome(
             "TACTICAL_UNIT_ID_MISMATCH",
             "单位战术上下文返回了串号单位",
             tool_name=_GET_UNIT_CONTEXT_TOOL,
+            secret_values=secret_values,
             details={"expected_unit_id": expected_unit_id, "actual_unit_id": checked.unit.unit_id},
         )
 
@@ -287,6 +320,7 @@ def _validate_unit_context_outcome(
             "TACTICAL_UNIT_DEAD",
             "单位战术上下文返回了已阵亡单位",
             tool_name=_GET_UNIT_CONTEXT_TOOL,
+            secret_values=secret_values,
             details={"unit_id": expected_unit_id, "hp": checked.unit.hp},
         )
 
@@ -302,6 +336,7 @@ def _validate_unit_context_outcome(
                     "TACTICAL_FOG_UNIT_LEAK",
                     "非实时可见地块非法泄漏实时单位信息",
                     tool_name=_GET_UNIT_CONTEXT_TOOL,
+                    secret_values=secret_values,
                     details={
                         "x": tile.x,
                         "y": tile.y,
@@ -330,6 +365,8 @@ def _validate_path_preview_outcome(
     reply: McpToolCallOutcome[Any],
     expected_unit_id: int,
     expected_coords: tuple[tuple[int, int], ...],
+    *,
+    secret_values: tuple[str, ...],
 ) -> PreviewUnitPathResultDTO:
     """严格核验 `preview_unit_path` 批量回包的顺序、重复项、坐标与协议完整性。
 
@@ -353,6 +390,7 @@ def _validate_path_preview_outcome(
             "PATH_PREVIEW_INVALID",
             "路径预演回包状态、工具名或原始载荷顶层结构不合法",
             tool_name=_PREVIEW_UNIT_PATH_TOOL,
+            secret_values=secret_values,
             details={"outcome_kind": reply.kind if type(reply) is McpToolCallOutcome else None},
         )
 
@@ -366,6 +404,7 @@ def _validate_path_preview_outcome(
             "PATH_PREVIEW_NON_JSON_PAYLOAD",
             "路径预演原始载荷包含非纯 JSON 结构",
             tool_name=_PREVIEW_UNIT_PATH_TOOL,
+            secret_values=secret_values,
             details={"reason": str(exc)},
         ) from None
 
@@ -377,6 +416,7 @@ def _validate_path_preview_outcome(
             "PATH_PREVIEW_INVALID",
             "路径预演回包状态、工具名或原始载荷顶层结构不合法",
             tool_name=_PREVIEW_UNIT_PATH_TOOL,
+            secret_values=secret_values,
             details={"outcome_kind": reply.kind if type(reply) is McpToolCallOutcome else None},
         )
 
@@ -387,7 +427,8 @@ def _validate_path_preview_outcome(
             "PATH_PREVIEW_STRICT_FAILED",
             "路径预演原始载荷未通过严格类型核验",
             tool_name=_PREVIEW_UNIT_PATH_TOOL,
-            details={"reason": str(exc)},
+            secret_values=secret_values,
+            details=_strict_validation_details(exc),
         ) from None
 
     try:
@@ -399,6 +440,7 @@ def _validate_path_preview_outcome(
             "PATH_PREVIEW_MISMATCH",
             "路径预演原始载荷与模型不一致",
             tool_name=_PREVIEW_UNIT_PATH_TOOL,
+            secret_values=secret_values,
         )
 
     if checked.unit_id != expected_unit_id:
@@ -406,6 +448,7 @@ def _validate_path_preview_outcome(
             "PATH_PREVIEW_UNIT_MISMATCH",
             "路径预演返回了串号单位",
             tool_name=_PREVIEW_UNIT_PATH_TOOL,
+            secret_values=secret_values,
             details={"expected_unit_id": expected_unit_id, "actual_unit_id": checked.unit_id},
         )
 
@@ -415,6 +458,7 @@ def _validate_path_preview_outcome(
             "PATH_PREVIEW_COUNT_MISMATCH",
             "路径预演结果数量与请求目标数量不一致",
             tool_name=_PREVIEW_UNIT_PATH_TOOL,
+            secret_values=secret_values,
             details={"expected": len(expected_coords), "actual": len(checked.results)},
         )
 
@@ -426,6 +470,7 @@ def _validate_path_preview_outcome(
                 "PATH_PREVIEW_ITEM_INCOMPLETE",
                 "路径预演单项原始载荷缺少必填键",
                 tool_name=_PREVIEW_UNIT_PATH_TOOL,
+                secret_values=secret_values,
                 details={"index": index},
             )
         if (item.target_x, item.target_y) != expected_coord:
@@ -433,6 +478,7 @@ def _validate_path_preview_outcome(
                 "PATH_PREVIEW_COORD_MISMATCH",
                 "路径预演结果坐标顺序或数值与请求不匹配",
                 tool_name=_PREVIEW_UNIT_PATH_TOOL,
+                secret_values=secret_values,
                 details={
                     "index": index,
                     "expected": list(expected_coord),
@@ -494,12 +540,14 @@ class TacticalQueryOperations:
             )
             _ensure_unit_alive_in_cache(cache, owner_id, unit_id)
 
+            # 同一次只读操作共用会话凭据清单，供两次回包核验的故障诊断脱敏。
+            secret_values = collect_state_secrets(self._state)
             context_reply = await self._state.call_tool(
                 _GET_UNIT_CONTEXT_TOOL,
                 {"unit_id": unit_id},
                 expected_model=UnitTacticalContextDTO,
             )
-            context = _validate_unit_context_outcome(context_reply, unit_id)
+            context = _validate_unit_context_outcome(context_reply, unit_id, secret_values=secret_values)
             visible_enemy_count = _count_visible_enemies(context)
             unit_context_payload = context.model_dump(mode="json")
 
@@ -513,7 +561,7 @@ class TacticalQueryOperations:
                     },
                     expected_model=PreviewUnitPathResultDTO,
                 )
-                preview = _validate_path_preview_outcome(preview_reply, unit_id, coords)
+                preview = _validate_path_preview_outcome(preview_reply, unit_id, coords, secret_values=secret_values)
                 path_previews = [item.model_dump(mode="json") for item in preview.results]
 
             return UnitTacticalSnapshotDTO(

@@ -33,6 +33,7 @@ from civ5_agent_console.schemas.orchestrator import (
 )
 
 from .layer2_state import AdapterState
+from .layer2_write_faults import collect_state_secrets, redact_write_data, redact_write_text
 from .protocol import McpOutcomeKind, McpToolCallOutcome, build_adapter_fault_error
 
 _ModelT = TypeVar("_ModelT", bound=BaseModel)
@@ -127,21 +128,37 @@ def _safe_exception_reason(exc: BaseException) -> str:
     return reason if type(reason) is str else _INVALID_DETAIL_PLACEHOLDER
 
 
+def _strict_validation_details(exc: Exception) -> dict[str, Any]:
+    """保留严格校验的字段位置与错误类型，避免 Pydantic 截断的原始输入进入诊断。"""
+    if isinstance(exc, ValidationError):
+        return {
+            "reason": "ValidationError",
+            "errors": [
+                {"loc": list(error["loc"]), "type": error["type"]}
+                for error in exc.errors(include_input=False, include_context=False, include_url=False)
+            ],
+        }
+    return {"reason": "模型严格校验异常"}
+
+
 def _blocker_fault(
     code: str,
     message: str,
     *,
+    secret_values: tuple[str, ...] = (),
     tool_name: str | None = None,
     details: dict[str, Any] | None = None,
 ) -> GameAdapterFaultError:
-    """统一构造阻塞扫描领域协议故障异常，固定标记 `confirmation_sent=False` 且不可重试。"""
+    """构造不可重试的只读阻塞故障，统一擦除动态详情键值和消息中的运行期凭据。"""
+    # 动态诊断先完成全部脱敏，固定协议标识使用空凭据集以避免子串碰撞。
     return build_adapter_fault_error(
         code=code,
-        message=message,
+        message=redact_write_text(message, secret_values=secret_values),
         tool_name=tool_name,
         confirmation_sent=False,
         retryable=False,
-        details=details,
+        details=redact_write_data(details, secret_values=secret_values),
+        secret_values=(),
     )
 
 
@@ -206,7 +223,8 @@ def _ensure_pure_json_payload(value: Any, *, max_depth: int = _MAX_PURE_JSON_DEP
             stack.append((True, obj_id, depth, path))
             next_depth = depth + 1
             for key, item in reversed(items):
-                stack.append((False, item, next_depth, f"{path}.{key}"))
+                # 用括号隔开原始键，便于故障出口识别键内的凭据标签。
+                stack.append((False, item, next_depth, f"{path}[{key}]"))
             continue
 
         raise ValueError(f"原始载荷 {path} 包含非纯 JSON 类型值")
@@ -218,6 +236,7 @@ def _validate_strict_outcome(
     expected_tool: str,
     expected_model: type[_ModelT],
     fault_prefix: str,
+    secret_values: tuple[str, ...] = (),
 ) -> tuple[_ModelT, dict[str, Any]]:
     """对单次只读 MCP 工具回包执行高强度协议核验并返回严格重建的模型与原始字典。
 
@@ -240,6 +259,7 @@ def _validate_strict_outcome(
             f"{fault_prefix}_INVALID",
             "阻塞扫描回包状态、工具名、模型类型或原始载荷结构不合法",
             tool_name=expected_tool,
+            secret_values=secret_values,
             details={"outcome_kind": _safe_outcome_kind(reply)},
         )
 
@@ -251,6 +271,7 @@ def _validate_strict_outcome(
             f"{fault_prefix}_NON_JSON_PAYLOAD",
             "阻塞扫描原始载荷包含非纯 JSON 结构",
             tool_name=expected_tool,
+            secret_values=secret_values,
             details={"reason": _safe_exception_reason(exc)},
         ) from None
 
@@ -261,7 +282,8 @@ def _validate_strict_outcome(
             f"{fault_prefix}_STRICT_FAILED",
             "阻塞扫描原始载荷未通过严格类型核验",
             tool_name=expected_tool,
-            details={"reason": _safe_exception_reason(exc)},
+            secret_values=secret_values,
+            details=_strict_validation_details(exc),
         ) from None
 
     try:
@@ -273,6 +295,7 @@ def _validate_strict_outcome(
             f"{fault_prefix}_MISMATCH",
             "阻塞扫描原始载荷与解析模型不一致",
             tool_name=expected_tool,
+            secret_values=secret_values,
         )
 
     return checked, raw_payload
@@ -282,6 +305,7 @@ def _validate_raw_end_turn_status(
     raw_end_turn_status: Any,
     *,
     tool_name: str,
+    secret_values: tuple[str, ...] = (),
 ) -> None:
     """核验非空 `end_turn_status` 原始字典显式包含必填键且类型严格合法。"""
     if type(raw_end_turn_status) is not dict:
@@ -289,12 +313,14 @@ def _validate_raw_end_turn_status(
             "END_TURN_STATUS_INVALID",
             "end_turn_status 原始载荷必须为 JSON 对象",
             tool_name=tool_name,
+            secret_values=secret_values,
         )
     if not (_END_TURN_REQUIRED_KEYS <= raw_end_turn_status.keys()):
         raise _blocker_fault(
             "END_TURN_STATUS_INCOMPLETE",
             "end_turn_status 原始载荷缺少必填字段",
             tool_name=tool_name,
+            secret_values=secret_values,
         )
     if (
         type(raw_end_turn_status["is_turn_active"]) is not bool
@@ -305,6 +331,7 @@ def _validate_raw_end_turn_status(
             "END_TURN_STATUS_TYPE_INVALID",
             "end_turn_status 必填字段类型不合法",
             tool_name=tool_name,
+            secret_values=secret_values,
         )
 
 
@@ -333,18 +360,30 @@ def _needs_end_turn_fallback(status: EndTurnStatusDTO | None) -> bool:
     return False
 
 
-def _validate_non_negative_strict_int(value: Any, *, field_name: str, tool_name: str | None) -> int:
+def _validate_non_negative_strict_int(
+    value: Any,
+    *,
+    field_name: str,
+    tool_name: str | None,
+    secret_values: tuple[str, ...] = (),
+) -> int:
     """严格校验实体 ID 必须为非负原生 `int`（拒绝 `bool`、负数及子类），否则抛协议故障。"""
     if type(value) is not int or value < 0:
         raise _blocker_fault(
             "BLOCKER_INVALID_ENTITY_ID",
             f"阻塞关联实体字段 {field_name} 必须为非负整数",
             tool_name=tool_name,
+            secret_values=secret_values,
         )
     return value
 
 
-def _validate_end_turn_entity_ids(status: EndTurnStatusDTO, *, tool_name: str) -> None:
+def _validate_end_turn_entity_ids(
+    status: EndTurnStatusDTO,
+    *,
+    tool_name: str,
+    secret_values: tuple[str, ...] = (),
+) -> None:
     """核验 `EndTurnStatusDTO` 关联单位/城市编号无双实体冲突、无布尔与无负数。"""
     unit_id = status.blocking_unit_id
     city_id = status.blocking_city_id
@@ -353,11 +392,16 @@ def _validate_end_turn_entity_ids(status: EndTurnStatusDTO, *, tool_name: str) -
             "BLOCKER_ENTITY_CONFLICT",
             "回合阻塞同时包含 blocking_unit_id 与 blocking_city_id，实体引用冲突",
             tool_name=tool_name,
+            secret_values=secret_values,
         )
     if unit_id is not None:
-        _validate_non_negative_strict_int(unit_id, field_name="blocking_unit_id", tool_name=tool_name)
+        _validate_non_negative_strict_int(
+            unit_id, field_name="blocking_unit_id", tool_name=tool_name, secret_values=secret_values,
+        )
     if city_id is not None:
-        _validate_non_negative_strict_int(city_id, field_name="blocking_city_id", tool_name=tool_name)
+        _validate_non_negative_strict_int(
+            city_id, field_name="blocking_city_id", tool_name=tool_name, secret_values=secret_values,
+        )
 
 
 def resolve_blocker_entity_ref(
@@ -382,20 +426,26 @@ def resolve_blocker_entity_ref(
     """
     if not isinstance(state, AdapterState):
         raise TypeError("state 必须为 AdapterState 实例")
+    secret_values = collect_state_secrets(state)
     if unit_id is not None and city_id is not None:
         raise _blocker_fault(
             "BLOCKER_ENTITY_CONFLICT",
             "阻塞实体解析不能同时提供 unit_id 与 city_id",
+            secret_values=secret_values,
         )
     if unit_id is None and city_id is None:
         return None
 
     if unit_id is not None:
-        raw_id = _validate_non_negative_strict_int(unit_id, field_name="unit_id", tool_name=None)
+        raw_id = _validate_non_negative_strict_int(
+            unit_id, field_name="unit_id", tool_name=None, secret_values=secret_values,
+        )
         expected_kind = "UNIT"
         required_kind = Kind.OUR_UNIT
     else:
-        raw_id = _validate_non_negative_strict_int(city_id, field_name="city_id", tool_name=None)
+        raw_id = _validate_non_negative_strict_int(
+            city_id, field_name="city_id", tool_name=None, secret_values=secret_values,
+        )
         expected_kind = "CITY"
         required_kind = Kind.OUR_CITY
 
@@ -446,6 +496,7 @@ def build_end_turn_blocker(
         raise _blocker_fault(
             "BLOCKER_TYPE_NAME_INVALID",
             "阻塞类型名必须为非空且不含空白字符的字符串",
+            secret_values=collect_state_secrets(state),
         )
     if blocking_name == NO_BLOCKING_NAME:
         return None
@@ -568,7 +619,9 @@ class BlockerScanOperations:
             raise TypeError("state 必须为 AdapterState 实例")
         self._state = state
 
-    async def _fetch_pending_capture_once(self) -> PendingCityCaptureDTO:
+    async def _fetch_pending_capture_once(
+        self, *, secret_values: tuple[str, ...] = (),
+    ) -> PendingCityCaptureDTO:
         """执行单次 `get_pending_city_capture` 查询并完成显式字段与严格类型核验。"""
         reply = await self._state.call_tool(
             _GET_PENDING_CAPTURE_TOOL,
@@ -580,18 +633,21 @@ class BlockerScanOperations:
             expected_tool=_GET_PENDING_CAPTURE_TOOL,
             expected_model=PendingCityCaptureDTO,
             fault_prefix="PENDING_CAPTURE",
+            secret_values=secret_values,
         )
         if "has_pending_capture" not in raw_payload or type(raw_payload["has_pending_capture"]) is not bool:
             raise _blocker_fault(
                 "PENDING_CAPTURE_INCOMPLETE",
                 "待决占领原始载荷缺少严格布尔字段 has_pending_capture",
                 tool_name=_GET_PENDING_CAPTURE_TOOL,
+                secret_values=secret_values,
             )
         if capture.city_id is not None:
             _validate_non_negative_strict_int(
                 capture.city_id,
                 field_name="city_id",
                 tool_name=_GET_PENDING_CAPTURE_TOOL,
+                secret_values=secret_values,
             )
         return capture
 
@@ -608,6 +664,8 @@ class BlockerScanOperations:
             5. 分别构造 0~1 条回合阻塞与 0~1 条待决占领记录，合并去重后返回。
         """
         async with self._state.operation():
+            # 扫描与补查共用会话凭据清单，避免任一协议故障分支漏掉脱敏。
+            secret_values = collect_state_secrets(self._state)
             bridge_reply = await self._state.call_tool(
                 _GET_BRIDGE_STATUS_TOOL,
                 {"include_end_turn_status": True},
@@ -618,6 +676,7 @@ class BlockerScanOperations:
                 expected_tool=_GET_BRIDGE_STATUS_TOOL,
                 expected_model=BridgeStatusDTO,
                 fault_prefix="BRIDGE_STATUS",
+                secret_values=secret_values,
             )
 
             end_turn_status = bridge_status.end_turn_status
@@ -626,6 +685,7 @@ class BlockerScanOperations:
                 _validate_raw_end_turn_status(
                     raw_bridge.get("end_turn_status"),
                     tool_name=_GET_BRIDGE_STATUS_TOOL,
+                    secret_values=secret_values,
                 )
 
             if _needs_end_turn_fallback(end_turn_status):
@@ -639,6 +699,7 @@ class BlockerScanOperations:
                     expected_tool=_GET_TURN_OVERVIEW_TOOL,
                     expected_model=TurnOverviewDTO,
                     fault_prefix="TURN_OVERVIEW",
+                    secret_values=secret_values,
                 )
                 end_turn_status = overview.end_turn_status
                 end_turn_source_tool = _GET_TURN_OVERVIEW_TOOL
@@ -647,16 +708,19 @@ class BlockerScanOperations:
                         "END_TURN_STATUS_MISSING",
                         "补查回合概览后仍缺少 end_turn_status",
                         tool_name=_GET_TURN_OVERVIEW_TOOL,
+                        secret_values=secret_values,
                     )
                 _validate_raw_end_turn_status(
                     raw_overview.get("end_turn_status"),
                     tool_name=_GET_TURN_OVERVIEW_TOOL,
+                    secret_values=secret_values,
                 )
                 if _needs_end_turn_fallback(end_turn_status):
                     raise _blocker_fault(
                         "END_TURN_STATUS_UNRESOLVED",
                         "补查回合概览后 end_turn_status 仍处于非活动回合、未决或自相矛盾状态",
                         tool_name=_GET_TURN_OVERVIEW_TOOL,
+                        secret_values=secret_values,
                         details={
                             "is_turn_active": _safe_detail_scalar(end_turn_status.is_turn_active),
                             "can_end_turn_now": _safe_detail_scalar(end_turn_status.can_end_turn_now),
@@ -669,17 +733,21 @@ class BlockerScanOperations:
                     "END_TURN_STATUS_MISSING",
                     "回合结束阻塞状态缺失",
                     tool_name=end_turn_source_tool,
+                    secret_values=secret_values,
                 )
-            _validate_end_turn_entity_ids(end_turn_status, tool_name=end_turn_source_tool)
+            _validate_end_turn_entity_ids(
+                end_turn_status, tool_name=end_turn_source_tool, secret_values=secret_values,
+            )
 
-            capture = await self._fetch_pending_capture_once()
+            capture = await self._fetch_pending_capture_once(secret_values=secret_values)
             if capture.stale is True:
-                capture = await self._fetch_pending_capture_once()
+                capture = await self._fetch_pending_capture_once(secret_values=secret_values)
                 if capture.stale is True:
                     raise _blocker_fault(
                         "PENDING_CAPTURE_STALE",
                         "待决攻城占领查询经一次重查后仍处于 stale=True 状态",
                         tool_name=_GET_PENDING_CAPTURE_TOOL,
+                        secret_values=secret_values,
                         details={"has_pending_capture": _safe_detail_scalar(capture.has_pending_capture)},
                     )
 
