@@ -2,7 +2,7 @@
 
 ## 一、审批边界
 
-2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，2026-12-16 E4 已完成四段双路联合异构验收、E5 已完成四段独立异构验收、E6 已完成五段独立异构验收、E7 已完成七段独立异构验收，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭；2026-12-16 针对 E7 阶段 M2 MOCK 文件 `_mock_v2_diplo.py` 询价分支硬编码返回 `applied=True` 及回写外交暂存态与冻结 AC-09 冲突获用户书面特批 `E7-mock-diplo`（最小修复 `propose_or_execute_deal` 询价零副作用并返回 `applied=False` 及补齐 `test_m2v2_wpd_diplomacy.py` 回归断言，详见 §六 E7 交接窗口），本特批仅限上述范围并随 E7 签结关闭。
+2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，2026-12-16 E4 已完成四段双路联合异构验收、E5 已完成四段独立异构验收、E6 已完成五段独立异构验收、E7 已完成七段独立异构验收，2026-12-17 T1 已完成九个子段验收（T1-1 至 T1-5 双路联合异构验收 PASS，T1-6a/6b 与 T1-7a/7b 经用户确认由 Codex 独立验收 PASS）与离场全量门禁，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭；2026-12-16 针对 E7 阶段 M2 MOCK 文件 `_mock_v2_diplo.py` 询价分支硬编码返回 `applied=True` 及回写外交暂存态与冻结 AC-09 冲突获用户书面特批 `E7-mock-diplo`（最小修复 `propose_or_execute_deal` 询价零副作用并返回 `applied=False` 及补齐 `test_m2v2_wpd_diplomacy.py` 回归断言，详见 §六 E7 交接窗口），本特批仅限上述范围并随 E7 签结关闭。
 
 执行会话自主安排包内步骤、验证及必要拆分，不规定包内 L1/L2、私有文件、类或锁实现。每包聚焦一组交付，按依赖就绪调度，共享文件串行交接。
 
@@ -20,7 +20,7 @@
 | E5 | E2、E3、E4 | 结束与续等、外交补读，不代答 | 四态、并发重入、真实超时与未决隔离 | 已完成，四段异构验收 PASS |
 | E6 | E1、E2 | 双角色目录与原生只读调用，不接写核销 | 25 项规格逐名比对、拒绝越权、状态投影 | 已完成，五段独立异构验收 PASS |
 | E7 | E4、E5、E6 | 局部图、询价、公开工厂与惰性导出，不接编排工具 | 十方法反射、图像引用、恶意询价及共享实例 | 已完成，七段独立异构验收 PASS |
-| T1 | E1 至 E7 | 补齐离线契约、故障和反例矩阵，不以桩替代实机协议 | 逐条关联测试节点和调用轨迹，缺口退回责任包 | 待启动 |
+| T1 | E1 至 E7 | 补齐离线契约、故障和反例矩阵，不以桩替代实机协议 | 逐条关联测试节点和调用轨迹，缺口退回责任包 | 已完成，九子段验收 PASS（含 E1/E2/E3 脱敏闭环） |
 | T2 | T1 | 真实双模式 MOCK、runner 完整登记与清理，不接 LIVE | 两进程证据、严格模式和正负筛选 | 待启动 |
 | V1 | T1、T2 通过 | 唯一 S3 全量验收、双审、结论及交接，不代签 S4/S5 | 专项全量与历史审计，双 PASS 后回写 | 待启动 |
 
@@ -933,7 +933,65 @@ T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、�
 
 ### T1 交接窗口
 
-待认领。承接 E1 至 E7。交接时附逐条关联测试节点和调用轨迹，缺口退回责任包的实测记录。
+2026-12-16 至 2026-12-17，T1 已完成离线契约、故障与反例矩阵补齐、两处真实脱敏缺口退回责任包（E2 故障细节脱敏 + E1/E3 纯 Layer 2 会话级与操作级 SDK 日志脱敏闭环）、九个子段独立验收及离场全量门禁。主调度模型 `Antigravity / gemini-4-neon (high)`，只读盘点 L1（[Part A](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A6f4cc6af-a17d-4584-872b-cf706b22a135%3Adelegate-task%3Am4-pkg1-s3-t1-discover-a-01)、[Part B](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A6f4cc6af-a17d-4584-872b-cf706b22a135%3Adelegate-task%3Am4-pkg1-s3-t1-discover-b-01)），架构规划与两轮动态重规划均由 `Codex / gpt-6.3-astra (high)` 完成（[总规划](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A12d44200-c27e-44a0-b1e0-7dfd0536134a%3Adelegate-task%3Am4-pkg1-s3-t1-plan-01)、[E3 日志泄漏 R1 裁定](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A7dc202dc-f755-4857-963a-2cc5788427b9%3Adelegate-task%3Am4-pkg1-s3-t1-replan-e3-leak-01)、[E1+E3 会话级脱敏 R2 裁定](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A9dbac1b9-4746-4f14-b4bb-0aab5a22e35b%3Adelegate-task%3Am4-pkg1-s3-t1-replan-e3-leak-02)）。执行器方面，T1-2/T1-4/T1-5 由 L1（`Claude_DeepSeek / deepseek-v4.1-flash-1214`）执行，T1-1/T1-3 及 L1 渠道故障后经用户确认替代执行的 T1-6a/T1-6b/T1-7a/T1-7b 由 L2（`Codex / gpt-6.2-sol high`）按单测试文件粒度执行（严控 258K 上下文窗口，零静默压缩）。验收器方面，T1-1 至 T1-5 经 `Codex / gpt-6.3-astra medium` 与 `Claude_DeepSeek / deepseek-v4.1-flash-1214` 双路联合独立验收全 PASS；L1 渠道故障后经用户书面确认，T1-6a/T1-6b/T1-7a/T1-7b 由 `Codex / gpt-6.3-astra medium` 独立验收 PASS 签结。输入 HEAD 为 `a91910ad659cef66868efa23bcd36428763efdc4`，初始 `git status --short` 为空；台账输入 SHA-256 为 `C747FFE9CE1CEEDCB1AC98C2F3AA6E28E5A2B8A34FE243D3E2E05ABD08581730`，冻结专项验收 SHA-256 与 Plan 冻结原文一致（`81F4082E9E2E097B9350688F4A77A26C860B506EA02237444489F6A8E0F12527`）。全程零触碰任何 S1/S2 封版文件、`ports.py`、`schemas/*`、`mcp_server/*`、`mod/*`、冻结验收原文与 `data/`。
+
+#### T1 分段签结记录（适配 258K 窗口，12 份新增离线矩阵 + E1/E2/E3 纯 Layer 2 脱敏闭环）
+
+| 分段 | 交付范围与执行等级 | 最终验收签结 | 关键核验结论 |
+|---|---|---|---|
+| T1-1 | `layer2_tactical.py`、`layer2_blockers.py`（退回 E2 脱敏修复）、`test_layer2_t1_e2_redaction.py`、`run_m4pkg1_tests.py` 登记（L2） | [Codex R2 洁净复核 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A63b69e66-9255-4184-a115-6153b1e0bc73%3Adelegate-task%3Am4-pkg1-s3-t1-1-review-codex-03) + [DeepSeek R2 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Ab64d6a0b-6717-467a-b656-aeee95670bbb%3Adelegate-task%3Am4-pkg1-s3-t1-1-review-ds-02) | 红测 65 节点检出 49 项明文泄漏；修复后 G1 + E5 关联 5 文件 460 passed，AST `(12, 0, [])`。R1 闭环：固定协议标识（`preview_unit_path` / `BRIDGE_STATUS_INVALID`）抗凭据子串碰撞，及 `layer2_blockers.py` 跨 E5 复用辅助函数 `secret_values=()` 向后兼容。 |
+| T1-2 | `test_layer2_e7_factory.py`（修复坏 URL 空转用例）、`test_layer2_t1_boundaries_factory.py`、`run_m4pkg1_tests.py` 登记（L1） | [Codex R2 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A6fbdae17-fe7e-4bcd-9d77-66f254044941%3Adelegate-task%3Am4-pkg1-s3-t1-2-review-codex-02) + [DeepSeek R2 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A6fbdae17-fe7e-4bcd-9d77-66f254044941%3Adelegate-task%3Am4-pkg1-s3-t1-2-review-ds-02) | G2 三文件 109 passed，AST `(12, 0, [])`。完整构造配置单字段篡改 URL 真正命中 `field=url` 校验；补齐真实三层模块表/测试顺序表精确对齐、静态输出红线、工厂签名反射、全量反例矩阵及 userinfo URL 离线 `MockTransport` 实证生产 DEBUG 日志脱敏（后续 T1-7a 顺带改走公开保存入口并经复核 PASS）。 |
+| T1-3 | `test_layer2_t1_bundle_lifecycle.py`、`test_layer2_t1_bundle_snapshots.py`、`run_m4pkg1_tests.py` 登记（L2） | [Codex R2 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A61c1d75a-d16e-4b57-97d7-1a121cf176a0%3Adelegate-task%3Am4-pkg1-s3-t1-3-review-codex-02) + [DeepSeek R2 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A61c1d75a-d16e-4b57-97d7-1a121cf176a0%3Adelegate-task%3Am4-pkg1-s3-t1-3-review-ds-02) | G3 + shared 离线 462 passed，AST `(12, 0, [])`。保留真实 `McpSessionManager` + 内存双向流，验证公开三端口零启动、R1 闭环冷启动 `initialize` 握手期并发单 Owner/单代次、A/B 并发匹配、事件屏障交错、跨 Task 重复关闭与 7 远程方法快速故障、跨局/同回合/异常快照隔离。 |
+| T1-4 | `test_layer2_t1_bundle_entities.py`、`test_layer2_t1_bundle_visual.py`、`run_m4pkg1_tests.py` 登记（L1） | [Codex R2 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Aa96ecb3a-3068-431d-b73a-0549e8394fa6%3Adelegate-task%3Am4-pkg1-s3-t1-4-review-codex-02) + [DeepSeek R2 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Aa96ecb3a-3068-431d-b73a-0549e8394fa6%3Adelegate-task%3Am4-pkg1-s3-t1-4-review-ds-02) | G4 四文件 161 passed，AST `(12, 0, [])`。覆盖五类六城邦前缀、跨回合与升级编号前后表、下行原值与 `parse_entity_raw_id` 对照、真实 `MediaAssetStore` 旧整数 `.meta.json` 零改写抛 `MediaAssetNotFoundError`、全景/局部 PIL 解码、8 层叠加与河边像素差分；R1 闭环 `bool`/失效缓存写零下行、迷雾格城邦徽标对照及刷新失败前置页注入变更原子性。 |
+| T1-5 | `test_layer2_t1_public_queries.py`、`test_layer2_t1_public_tail.py`、`run_m4pkg1_tests.py` 登记（L1） | [Codex R1 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Afcf16e6b-ac89-4278-aaaa-f1508690e824%3Adelegate-task%3Am4-pkg1-s3-t1-5-review-codex-01) + [DeepSeek R1 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Afcf16e6b-ac89-4278-aaaa-f1508690e824%3Adelegate-task%3Am4-pkg1-s3-t1-5-review-ds-01) | G5 六文件 588 passed，AST `(12, 0, [])`，首轮双 PASS。覆盖公开战术 0/1/16/17 与 ETA 原值保留、Lua 24 阻塞逐项单样本零写、收尾四态、`NextTurnSyncResultDTO` 无 `timed_out` 与结算超时解包对照、尾读非 OK 三态、公开 `execute_command(respond_to_diplo_prompt)` 外交应答续等及真实 HTTP 生产日志脱敏。 |
+| T1-6a | `test_layer2_t1_public_write_routes.py`、`run_m4pkg1_tests.py` 登记（L2） | [Codex R1 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Aea9034ac-11c4-4f7f-afbd-41433392e488%3Adelegate-task%3Am4-pkg1-s3-t1-6a-review-codex-01) | 四文件 425 passed（新增 101 项），AST `(12, 0, [])`。离线构造 `create_civ5_mcp_server` 独立核对 55 注册工具（26 写 + 25 读 + 4 控制）、13 类 26 写入口双轨参数等价、无实体入口原因标注、逐入口错类与本地前拒原 `command_id`/三假/零下行，及 AST 无 `HighRiskGrantDTO`/漂移检查断言。 |
+| T1-6b | `layer2_state.py`、`layer2_write_confirm.py`（退回 E1/E3 纯 Layer 2 修正版路线 A 日志脱敏闭环）、`test_layer2_t1_public_write_confirmation.py`、`run_m4pkg1_tests.py` 登记（L2） | [Codex R1 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A68e62074-8131-4490-b87b-5c3597233bd9%3Adelegate-task%3Am4-pkg1-s3-t1-6b-review-codex-01) + [终版 +3 行 GC 预清理复核 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A280d59d7-999a-424d-9a4d-914f69da469c%3Adelegate-task%3Am4-pkg1-s3-t1-6b-review-codex-02) | 44 新增 + 关联回归合计 1271 passed，AST `(12, 0, [])` 零环路。实测检出 MCP SDK `streamable_http:191/635` DEBUG 日志与取消后迟到 SSE 竞态泄漏确认令牌，经规划器两轮裁定采用纯 Layer 2 依赖倒置方案（E1 会话级白名单重构绑定至 Owner 真正终止 + E3 操作级弱引用动态令牌精确脱敏，零持久化、零封版修改），完整闭环八域确认、首发/二发故障二分、共享未决隔离、迟到 SSE/延迟出站、无键名随机令牌与双实例交错关闭。 |
+| T1-7a | `test_layer2_t1_public_read_catalog.py`、`test_layer2_t1_boundaries_factory.py`（userinfo 改走公开保存入口）、`run_m4pkg1_tests.py` 登记（L2） | [Codex R2 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Ae1d36199-36ee-4bd6-ad32-b9904121a24f%3Adelegate-task%3Am4-pkg1-s3-t1-7a-review-codex-02) | 四文件顺序联跑 287 passed，AST `(12, 0, [])`。独立对照真实注册表核验双角色 27 项规格与副本隔离、非法角色拒绝、动态 30 非只读原生工具 + 12 编排禁入名双角色 84 节点零启动零下行；R1 闭环补齐 27 项用途/限制关键词表（1,458/1,458 变异全部拦截）。 |
+| T1-7b | `test_layer2_t1_public_read_invoke.py`、`run_m4pkg1_tests.py` 登记（L2） | [Codex R1 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Ac6bc7c85-c538-4e7a-86ab-aaedbf5dc98a%3Adelegate-task%3Am4-pkg1-s3-t1-7b-review-codex-01) | G7 九文件严格顺序 725 passed，AST `(12, 0, [])`。覆盖双角色 27 项公开调用、A/B 续等基线隔离、错局/错回合/嵌套自定义 Mapping 拒绝、局部图双锚点/越界/刷新分页、询价恶意注入/异常索令零核销/防签约、五类基础设施故障及 B 原生/局部图/询价三链路真实 HTTP 日志脱敏。 |
+
+#### T1 工作树输出 SHA-256（`game_adapter` 源码相对 `src/civ5_agent_console/orchestrator/game_adapter`，本台账不自哈希）
+
+| 文件 | SHA-256 |
+|---|---|
+| layer2_state.py | F369D24F45644DC673332270C179916505BFFB82ABC427BA2C55876540816183 |
+| layer2_tactical.py | D9BDEBB737FB8523933D1E73DB52892C014AC2BBCD28DB6DB38046D7F6787104 |
+| layer2_blockers.py | 586548BEDD8777203C12A037A7905E7358F87541783C5BF02D6768FBE5EEF55C |
+| layer2_write_confirm.py | D404560CDBEB0F74DCF209B42F441450E29246724E7AE81ED65A46E5D7D3017D |
+| tests/m4/game_adapter/test_layer2_e7_factory.py | 6BDA16EA6690FD1F8ECA59D76A2E95F86F781068A1A3B7EFC73A31F80A318818 |
+| tests/m4/game_adapter/test_layer2_t1_e2_redaction.py | CAA0AA8C61CE0A3A5EFD67BCC0EAB710F2A1A7430141AC2591E459ECF3D72223 |
+| tests/m4/game_adapter/test_layer2_t1_boundaries_factory.py | 4F7280C95AA978C30EC089053BF4DCAA1169117645F2FB73A58D53B011229219 |
+| tests/m4/game_adapter/test_layer2_t1_bundle_lifecycle.py | E749073E5800418CDEA576642E0DA5E38AA62665125B16628D88CD0A1422E0E9 |
+| tests/m4/game_adapter/test_layer2_t1_bundle_snapshots.py | 5CC3795743BDCB7A82104B88E150BD7FCE0A96E24E20EE533D576F3A675BA374 |
+| tests/m4/game_adapter/test_layer2_t1_bundle_entities.py | 1AA227769F7766C60A403B0B776BA8FA1E3C951132F77260AC582C88D3E7DDC7 |
+| tests/m4/game_adapter/test_layer2_t1_bundle_visual.py | EFBBA57461CAF56425ABC99C740A137AB6027093E40B77E9AA756183D8C72A2D |
+| tests/m4/game_adapter/test_layer2_t1_public_queries.py | 56CE4016D60B6EF03B0677210D65C97F6CE0E41588B3274D2A094B5E6A9D6E4F |
+| tests/m4/game_adapter/test_layer2_t1_public_tail.py | 212980BA3438B4C3A3FB815D92254D3AD062C7E7D85B88EC579EC0BCE426F608 |
+| tests/m4/game_adapter/test_layer2_t1_public_write_routes.py | ED183F748AAB64796986779E50B3D1178C3DDBA5897A913B4F4AF4635C02D22C |
+| tests/m4/game_adapter/test_layer2_t1_public_write_confirmation.py | 33A7240C62E71BE9562F51DD697066821C0C4702E648248B69849EAB999C8105 |
+| tests/m4/game_adapter/test_layer2_t1_public_read_catalog.py | 71CC363B729342928229F5FFADCD3E7E8F2E1F72B90329FE5BEE6A45B2D2AE37 |
+| tests/m4/game_adapter/test_layer2_t1_public_read_invoke.py | AC1169E1B3532734CE3EC770B76A3EFFE819B0E92AE18DF9FBA78B62F99262DD |
+| tests/run_m4pkg1_tests.py | 533CD71FFAB7C791B4D0970BC3858F54B6DE63A97543A68DC532E5EC6FCC290C |
+
+#### T1 离场全量门禁实测证据（含首轮失败记录与整改复跑）
+
+日志位于 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`，每轮独立设置 `TEMP`、`TMP`、`TMPDIR`、pytest `basetemp`（正斜杠路径）、`-p no:cacheprovider` 及 `PYTHONDONTWRITEBYTECODE=1`，未在仓内残留新缓存。
+
+| 命令与轮次 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| R1 `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --strict-all -k layer2` | 0，静态阶段 9/9 通过，2697 passed, 1004 deselected in 246.65s | cab-t1-final-strict-20261217-133324 | 0B60DC34EAA1AF218A5214EE03791E341426051502ABB4F249A0D642FBF3FFEB |
+| R1 `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --filter __s3_nonexistent_case__` | 1（预期），静态阶段 9/9 通过，3701 deselected in 4.15s | cab-t1-final-neg-20261217-133324 | D0EE694103F6788271B618F8BAA0185B516FC84C1B0D68BAFB452CF32725B353 |
+| R1 `.\.venv\Scripts\python.exe -m pytest -v -W error tests/m4/game_adapter` | 1，2 failed, 3699 passed in 308.98s（`gc_and_record_fields` 遇前序未关闭夹具 GC 清理导致基线偏差，已补 `gc.collect()` 预清理；`test_layer2_e2_mock_blockers_and_cleanup` 遇既有 S1 Windows `process_tree_pids` PID 复用误报，同轮 `--strict-all -k layer2` 已过） | cab-t1-final-full-20261217-133324 | 0FD58E682C0F9A09FC424006A660B961721C71986002F1084F63E97ED478D269 |
+| R2 `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --strict-all -k layer2` | 0，静态阶段 9/9 通过，2697 passed, 1004 deselected in 255.83s | cab-t1-final2-strict-20261217-134408 | 66766FB84A7C427D68FC610D77C96F66A8995D8A23AFE76A153C1A78C81D1252 |
+| R2 `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --filter __s3_nonexistent_case__` | 1（预期，pytest 5 归一化为 1），静态阶段 9/9 通过，3701 deselected in 4.32s | cab-t1-final2-neg-20261217-134408 | 29CB9CDE9FE834E77D01E10CC30231EDF42708828CE670F8A1DF3175C0D6125C |
+| R2 `.\.venv\Scripts\python.exe -m pytest -v -W error tests/m4/game_adapter` | 0，3701 passed in 309.46s（0 skipped/failed/error，零告警） | cab-t1-final2-full-20261217-134408 | 147725D6C2702E515640DA9D8756191EE809C8617B4B854E3362E3ED05A0301B |
+
+#### T1 下游交接说明与未决事项
+
+- **不触碰封版文件**：全程零修改任何 S1/S2 封版源码与测试、`ports.py`、`schemas/*`、`mcp_server/*`、`mod/*`、冻结验收原文（SHA-256 保持 `81F4082E...`）及 `data/`；所有 4 处生产脱敏修复均位于 `da30e4e` 后 Layer 2 责任包内（E1 `layer2_state.py`、E2 `layer2_tactical.py`/`layer2_blockers.py`、E3 `layer2_write_confirm.py`）。
+- **下游 T2 待实证清单（T1 不以桩替代实机协议）**：
+  1. 真实双模式（`stdio` + `streamable-http`）MOCK 进程集成证据、`--strict-all` 全量（含 Layer 0/1/2 真进程）、正负筛选、独立进程树 PID 清理与 `data/` 前后清零实证归 **T2**；
+  2. 上游六套历史回归（`--with-regression`）与全仓联动审计留 **V1 / S4-B**；
+  3. 历史观察项继续留 V1 跟踪：既有 S1 `test_layer0_integration.py::assert_process_tree_exited` 在 Windows 高频子进程创建下偶发 PID 复用误报（E1 三审与 T1 离场首轮均出现，复跑通过）；旧 `data/runtime/46a1906340/pytest-of-Chen` 目录读取权限限制留 V1 核查。下一包 **T2**（硬前置 T1）现已全部就绪。
 
 ### T2 交接窗口
 
