@@ -651,13 +651,453 @@ def render_map(
 
 ---
 
-## 5. 通道 A 写指令路由、确认闭环与收尾速查（待 V1-3b 续写）
+## 5. 通道 A 查询、阻塞扫描、四态收尾与快照扩展
 
-> 本章为 V1-3b 占位。计划覆盖：13 类 26 路 `AtomicGameCommandDTO` 路由与成功字段对照表、`actor_ref`/`target_ref`/`params` 双轨解析与嵌套交易规则、确认令牌一次核销与八域高危域、`CommandExecReceiptDTO` 字段与本地前拒/直接成功/确认成功/首发故障/二发故障矩阵、四态 `TailSyncOutcomeDTO` 与外交应答续等、24 类阻塞与 `requires_human_or_tier1` 完整对照表。
+> 本章覆盖通道 A（`DeterministicGamePort`，由 `DeterministicGameAdapter` 实现并经 `GameAdapterBundle.game_port` 暴露）中除 `aclose`（见 §2.5.5）与写指令 `execute_command`（见第 6 章）之外的全部方法：`sync_turn_context`、`get_tactical_candidates`、`scan_turn_blockers`、`end_turn_and_wait_sync`，以及仅挂载于具体类的测试快照扩展 `save_turn_snapshot` / `load_turn_snapshot`。所有方法均在共享 `AdapterState.operation()` 操作锁内运行，与通道 B 只读调用、写指令共享同一会话、感知缓存、短码注册表与操作锁；本地参数与缓存前置违约抛 `ValueError`（零 MCP 下行），协议、传输与状态故障统一抛 `GameAdapterFaultError`。本章查询、阻塞扫描、收尾与快照故障的 `confirmation_sent` 均为 `False`（`end_turn` 的确认位规则见 §5.4 与 §6.4）。
 
-## 6. 通道 B 全量只读工具目录、参数 Schema 与隔离边界（待 V1-3b 续写）
+### 5.1 `sync_turn_context(game_id_override=None)`
 
-> 本章为 V1-3b 占位。计划覆盖：`TIER1_ADVISOR` / `TIER2_CHIEF` 共享 27 项工具（25 原生 + `inspect_local_map` + `evaluate_diplomatic_deal`）逐名参数、默认值、Schema 来源与用途；`get_bridge_status` 裁剪与 `wait_for_next_turn` 只读限时规格；`inspect_local_map` 八层叠加与刷新分页；`evaluate_diplomatic_deal` 令牌剥离与强制 `evaluate_only=True`；越权拒绝清单与 `ReadOnlyToolResultDTO` 回执语义。
+#### 5.1.1 精确签名与委托链
+
+```python
+async def sync_turn_context(self, game_id_override: str | None = None) -> TurnSyncContextDTO
+```
+
+- 委托链：`DeterministicGameAdapter.sync_turn_context` → `TacticalQueryOperations.sync_turn_context` → `AdapterState.synchronize(game_id_override)` → `PerceptionService.sync_turn_context(game_id_override)`（运行时具体类为 `_UpgradePerception`，位于 `layer2_state.py`）。外层在 `AdapterState.operation()` 共享锁内执行，内层再以 `PerceptionService._op_lock` 串行化。
+- `game_id_override` 校验（`perception._game_id`，在任何 MCP 请求之前执行）：非 `None` 时先 `strip()`，结果须非空、全部为可打印字符（`isprintable()`）、不含任何空白字符，且不得以 `data:` 开头（大小写不敏感）；否则抛 `OrchestratorConfigError`（消息「局标识必须是非空且不含内部空白和控制字符的字符串」）。合法时以去首尾空白后的文本作为 `game_id`。
+- `game_id_override is None` 时，从 `get_bridge_status` 回包的 `active_session_id` 取值并按同一规则校验；缺失或非法转为 `GameAdapterFaultError(code="PERCEPTION_INVALID", tool_name="get_bridge_status", confirmation_sent=False)`。
+- 同步拉取的工具序列（`get_bridge_status(include_end_turn_status=True)` → `get_turn_overview` → `get_empire_intel(scope="ALL", include_details=False)` → `get_game_metadata` → `get_explored_map` 全量分页 → `get_city_states_overview` → `get_notifications`）、分页/净化规则、渲染落盘与失败原子性、`PERCEPTION_INVALID` 与增强工具降级语义已见 §4.2 与 §4.5；本节补充返回 DTO、缓存刷新与换局重置语义。
+
+#### 5.1.2 返回 `TurnSyncContextDTO` 字段
+
+`TurnSyncContextDTO`（`schemas/orchestrator.py`）在同步全部校验通过后一次构造返回；任何失败/取消都不发布。
+
+| 字段 | 类型 | 默认值 | 约束与来源 |
+| :--- | :--- | :--- | :--- |
+| `game_id` | `str` | 必填 | 非空、去首尾空白后不含内部空白；来自合法 `game_id_override` 或桥接 `active_session_id` |
+| `turn_number` | `int` | 必填 | 非负严格整数（拒绝 `bool`）；来自 `overview.turn_number`，并与 `get_game_metadata.current_turn` 一致 |
+| `turn_seq` | `int` | 必填 | 非负严格整数（拒绝 `bool`）；仅采信显式披露值（`heartbeat.turn`/`turn_seq`/`active_player` 与 `turn_overview_auto_seq` 一致），缺失或冲突报 `PERCEPTION_INVALID` |
+| `overview_image_ref` | `ImageRefDTO` | 必填 | 经注入 `MediaAssetStorePort.put_png` 落盘并复验 `game_id`/`turn_number`/`viewport` 一致的全景图引用；仅轻量引用，不含 PNG 字节或 Base64（§4.5.2） |
+| `short_code_table_md` | `str` | `""` | 候选解析器 `format_index_markdown()` 生成的当前活跃短码 Markdown 索引表 |
+| `short_codes` | `list[ShortCodeEntryDTO]` | `[]` | 候选解析器 `list_active_entries()` 产出的活跃短码条目（排序规则见 §4.1.1） |
+| `scalar_digest` | `str` | `""` | `build_scalar_digest(...)` 标量摘要与 `picture.view_description` 动态视口说明以 `"\n\n"` 连接（空段过滤） |
+| `survival_snapshot` | `list[UnitSurvivalSnapshotDTO]` | `[]` | `build_unit_survival_snapshot(overview, candidate)` 生成的我方存活单位快照 |
+
+#### 5.1.3 同局缓存刷新与换局重置语义
+
+1. **入场即遮蔽旧索引**：`AdapterState.synchronize` 在锁内先置 `_visible = False`，旧索引与短码解析立即对外屏蔽（`resolve_entity` 返回 `None`、`format_index_markdown` 返回 `""`）；`_UpgradePerception.sync_turn_context` 清空 `_published` 并新建本次 `_UpgradeEvidence`。
+2. **同局刷新（`context.game_id` 等于当前注册表 `game_id`）**：同步在 `_fork()` 出的候选解析器深拷贝上执行 `resolver.update(game_id, turn_number, observations)`。同局时 `turn_number` 不得小于已记录回合（否则 `ValueError`，故障原子回滚）；`permanent` 短码映射完整保留（同局永久粘性，编号不回收、不复用，阵亡/退入迷雾实体旧号保留），`active` 表按当前可见观察重建；`_last_game_id` 与 `context.game_id` 相同则 `_branch` 不变；成功后原子提交缓存与解析器状态，`_turn` 更新为新的 `TurnIdentity(_branch, game_id, turn_number, turn_seq)`，`_visible = True` 重新发布。普通写/扫描失败等仅调用 `invalidate()` 后同局重同步继续沿用原注册表编号。
+3. **换局重置（`context.game_id` 与 `_last_game_id` 不同，含显式 `game_id_override` 或桥接会话切换）**：`resolver.update` 以新 `_ResolverState(game_id, turn)` 从头建立状态——五类前缀各自从 `1` 重新计数，旧局永久短码、升级重定向、箭头与别名全部丢弃；`AdapterState.synchronize` 同时替换 `_branch = object()`，使此前排队中的旧局请求入场时被 `STALE_BRANCH` 拒绝；`_last_game_id` 更新为新局。
+4. **失败/取消原子性**：同步期间任一异常或 `asyncio.CancelledError` 在释锁前执行 `invalidate(new_branch=True)`（撤销视野与缓存、清空 `_turn`、替换 `_branch`），候选解析器与缓存均不提交；`SYNC_MISMATCH`（同步结果 `game_id` 与解析器 `current_game_id` 不一致）同样按故障处理。
+5. **升级核验历史**：`finish_sync(game_id, turn_number)` 仅在提交成功后执行，保留同局同回合的已核验升级记录并清除 `_pending`；原始概览/地块源证据仅由成功同步发布（见 §4.1.4 与 §6.1 的 `UPGRADE` 衔接）。
+
+### 5.2 `get_tactical_candidates(unit_ref, *, target_coords=())`
+
+#### 5.2.1 精确签名与返回 `UnitTacticalSnapshotDTO`
+
+```python
+async def get_tactical_candidates(
+    self, unit_ref: str | int, *, target_coords: Sequence[tuple[int, int]] = ()
+) -> UnitTacticalSnapshotDTO
+```
+
+| 字段 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `unit_ref` | `str \| int` | 必填 | 回显本次入参（已验证为非空无空白 `str` 或严格 `int`） |
+| `resolved_unit_id` | `int` | 必填 | 经 `parse_entity_raw_id` 解析出的原生单位 ID（`get_unit_context_and_candidates` 与 `preview_unit_path` 共用） |
+| `short_code` | `str` | `""` | 该单位当前短码（如 `U1`） |
+| `unit_context_payload` | `dict[str, Any]` | `{}` | 严格核验后的 `UnitTacticalContextDTO.model_dump(mode="json")`，含单位、周边地块、完整合法候选与战损预测 |
+| `path_previews` | `list[dict[str, Any]]` | `[]` | `preview_unit_path` 批量结果的逐项 `model_dump(mode="json")`；`target_coords` 为空时恒为 `[]` |
+| `visible_enemy_count` | `int` | `0` | 周边 `VISIBLE` 地块中未阵亡（`enemy_killed` 为假）且 `hp > 0` 的敌军按 `(owner_id, enemy_id)` 去重计数 |
+
+#### 5.2.2 处理流程与零下行前拒
+
+全程在 `AdapterState.operation()` 锁内执行；关闭/故障实例在入场即抛 `GameAdapterFaultError(code="ADAPTER_UNAVAILABLE", retryable=False)`。顺序如下：
+
+1. **`unit_ref` 前验**（`_validate_unit_ref`）：仅接受 `type(unit_ref) is int` 或 `type(unit_ref) is str` 且非空、不含任意空白字符；`bool`、`float`、`None`、空白串等立即抛 `ValueError`（零 MCP 下行）。
+2. **`target_coords` 前验**（`validate_target_coords`，上限常量 `MAX_TACTICAL_PREVIEW_TARGETS = 16`）：拒绝非 `Sequence` 以及 `str`/`bytes`/`bytearray`/`Mapping`；声明长度 `> 16` 即拒；遍历时实时计数，超过 16 即拒（防自定义 `Sequence` 谎报 `__len__`）；每项必须为长度恰为 2 的原生 `tuple`（`type(item) is tuple`），两分量必须严格 `type(v) is int`（拒绝 `bool`、`float`、`int` 子类）；违规一律抛 `ValueError`（零 MCP 下行）。
+3. **缓存与单位前置校验**：`state.require_cache()` 要求已同步且视野未失效（否则 `ValueError`「请先同步当前对局和回合」或「视野已失效，请先同步」）；以 `cache.overview.active_player_id` 为归属调用 `resolve_target(state, unit_ref, "UNIT", required_kind=OUR_UNIT, owner_id=owner_id)`，仅接受**当前视野内唯一的我方存活单位**（短码、旧语义串、M2 复合串或严格整数），敌军/迷雾/歧义/未知类型/归属不符均抛 `ValueError`；随后 `_ensure_unit_alive_in_cache` 复核 `cache.observations` 中该 `EntityKey(OUR_UNIT, owner_id, unit_id)` 恰好 1 条且 `hp` 非空且 `> 0`，`cache.overview.our_units` 中同号单位恰好 1 条且 `hp > 0`，否则 `ValueError`。以上全部在首次下行前完成。
+4. **`get_unit_context_and_candidates`**：单次调用 `{"unit_id": unit_id}`，`expected_model=UnitTacticalContextDTO`。`_validate_unit_context_outcome` 要求回包为 `McpToolCallOutcome`、`kind is OK`、工具名精确一致、模型精确为 `UnitTacticalContextDTO`、`raw_payload` 为原生 `dict`；经显式迭代栈纯 JSON 校验（深度上限 128）后，原始字典须显式含 `unit`、`surrounding_tiles`、`candidate_actions`；`strict=True` 重建结果须与 `reply.model` 相等；`unit.unit_id` 须等于请求 `unit_id`、`unit.hp > 0`；任何 `visibility != "VISIBLE"` 的周边地块均不得携带 `enemy_unit` 或 `friendly_unit_id`（战争迷雾红线）。违规抛脱敏的 `GameAdapterFaultError`（`confirmation_sent=False`、`retryable=False`）。
+5. **`visible_enemy_count`**：按第 5.2.1 节口径从严格核验后的周边地块统计；仅作计数输入，不替上层决策。
+6. **可选批量路径预演**：仅当 `target_coords` 非空（1..16）时，做**一次** `preview_unit_path` 调用，参数 `{"unit_id": unit_id, "targets": [{"target_x": x, "target_y": y}, ...]}`，`expected_model=PreviewUnitPathResultDTO`。`_validate_path_preview_outcome` 要求工具名/模型/原始 `dict` 精确一致、纯 JSON、原始字典显式含 `unit_id` 与 `results`（`results` 为原生 `list`）、`strict=True` 重建与模型相等、`unit_id` 一致、原始与模型结果数量均等于请求数量、逐下标坐标 `(target_x, target_y)` 与请求顺序逐一相等、每个原始条目为含 `target_x`/`target_y`/`destination_visibility`/`reachability` 的 `dict`。`path_previews` 逐项转 JSON 字典，**保序、保重复**，未知或不可达目标不估造缺失字段。
+7. **返回**：构造 `UnitTacticalSnapshotDTO`，所有载荷来自严格核验后的模型 JSON 转储，与内部状态隔离。
+
+#### 5.2.3 目标坐标边界与协议故障码
+
+| `target_coords` 情形 | 行为 |
+| :--- | :--- |
+| 空序列（0 目标，默认 `()`） | 只调用 `get_unit_context_and_candidates`；**零 `preview_unit_path` 下行**；`path_previews == []` |
+| 1..16 个合法二元严格整数 `tuple` | `get_unit_context_and_candidates` 之后**一次** `preview_unit_path` 批量调用；返回顺序与重复目标原样保留，逐下标核对坐标与数量 |
+| 17 项及以上（含谎报 `__len__` 的序列） | 发令前 `ValueError`，零 MCP 下行 |
+| 非序列、`str`/`bytes`/`bytearray`/`Mapping`、元素非二元 `tuple`、分量含 `bool`/`float`/非 `int` | 发令前 `ValueError`，零 MCP 下行 |
+
+| 工具 | 故障码（均 `GameAdapterFaultError`，`confirmation_sent=False`、`retryable=False`） |
+| :--- | :--- |
+| `get_unit_context_and_candidates` | `TACTICAL_CONTEXT_INVALID`、`TACTICAL_CONTEXT_NON_JSON_PAYLOAD`、`TACTICAL_CONTEXT_STRICT_FAILED`、`TACTICAL_CONTEXT_MISMATCH`、`TACTICAL_UNIT_ID_MISMATCH`、`TACTICAL_UNIT_DEAD`、`TACTICAL_FOG_UNIT_LEAK` |
+| `preview_unit_path` | `PATH_PREVIEW_INVALID`、`PATH_PREVIEW_NON_JSON_PAYLOAD`、`PATH_PREVIEW_STRICT_FAILED`、`PATH_PREVIEW_MISMATCH`、`PATH_PREVIEW_UNIT_MISMATCH`、`PATH_PREVIEW_COUNT_MISMATCH`、`PATH_PREVIEW_ITEM_INCOMPLETE`、`PATH_PREVIEW_COORD_MISMATCH` |
+
+> 所有协议故障的 `message` 与 `details` 均以会话凭据清单（`collect_state_secrets`）脱敏；消息只保留固定诊断与位置/编号等安全标量，不回显原始回包。
+
+### 5.3 `scan_turn_blockers()`
+
+#### 5.3.1 精确签名、只读调用序列与判定
+
+```python
+async def scan_turn_blockers(self) -> list[TurnBlockerSummaryDTO]
+```
+
+`BlockerScanOperations.scan_turn_blockers` 在 `AdapterState.operation()` 锁内执行**严格零写**扫描，不要求感知缓存有效（同步前、写后失效或收尾重扫均可调用；关闭/故障实例抛 `ADAPTER_UNAVAILABLE`）：
+
+1. **回合阻塞证据**：调用 `get_bridge_status(include_end_turn_status=True)`（期望 `BridgeStatusDTO`），以 `fault_prefix="BRIDGE_STATUS"` 做严格回包核验（`BRIDGE_STATUS_INVALID` / `BRIDGE_STATUS_NON_JSON_PAYLOAD` / `BRIDGE_STATUS_STRICT_FAILED` / `BRIDGE_STATUS_MISMATCH`）。若非空 `end_turn_status` 原始载荷不是 `dict`、缺少 `is_turn_active`/`can_end_turn_now`/`blocking_type_name`、或类型非严格布尔/布尔/字符串，分别报 `END_TURN_STATUS_INVALID` / `END_TURN_STATUS_INCOMPLETE` / `END_TURN_STATUS_TYPE_INVALID`。
+2. **必要时单次补查概览**：`_needs_end_turn_fallback(status)` 为真（`end_turn_status` 缺失；`is_turn_active is not True`；`blocking_type_name` 为空/含空白/非 `str`；`can_end_turn_now is False` 却 `blocking_type_name == "NO_BLOCKING"`；`can_end_turn_now is True` 却名称非 `"NO_BLOCKING"` 或仍带 `blocking_unit_id`/`blocking_city_id`）时，**至多一次**调用 `get_turn_overview`（期望 `TurnOverviewDTO`，`fault_prefix="TURN_OVERVIEW"`）读取其 `end_turn_status`。补查后仍缺失报 `END_TURN_STATUS_MISSING`；仍处于非活动/未决/矛盾态报 `END_TURN_STATUS_UNRESOLVED`（`details` 仅含安全标量 `is_turn_active`/`can_end_turn_now`/`blocking_type_name`）。若最终 `end_turn_status` 仍为 `None` 同样报 `END_TURN_STATUS_MISSING`。
+3. **实体编号核验**：`blocking_unit_id` 与 `blocking_city_id` 同时非空报 `BLOCKER_ENTITY_CONFLICT`；非空者必须为非负严格整数（拒绝 `bool`/负数/子类）否则 `BLOCKER_INVALID_ENTITY_ID`。
+4. **待决占领弹窗**：调用 `get_pending_city_capture`（期望 `PendingCityCaptureDTO`，`fault_prefix="PENDING_CAPTURE"`），原始载荷须显式含严格布尔 `has_pending_capture`（否则 `PENDING_CAPTURE_INCOMPLETE`）；`city_id` 非空时须为非负严格整数；若 `stale is True` 则**原样至多重查一次**，二次仍 `stale is True` 报 `PENDING_CAPTURE_STALE`。
+5. **汇总构造与去重**：分别经 `build_end_turn_blocker` 与 `build_pending_capture_blocker` 构造 0~1 条回合阻塞与 0~1 条待决占领，经 `deduplicate_blockers` 按 `(blocker_type, type(entity_ref), entity_ref)` 保序去重后返回，结果至多 2 条且顺序固定为「回合阻塞在前，待决占领在后」。
+
+全部扫描故障（`BRIDGE_STATUS_*`、`TURN_OVERVIEW_*`、`END_TURN_STATUS_*`、`PENDING_CAPTURE_*`、`BLOCKER_*`、`ADAPTER_UNAVAILABLE`、`STALE_BRANCH` 及 MCP 传输/协议故障）均为 `GameAdapterFaultError`，只读故障 `confirmation_sent=False`、`retryable=False`，消息与详情按会话凭据脱敏。
+
+#### 5.3.2 24 类 `ENDTURN_BLOCKING_*` 上提映射与 `PENDING_CITY_CAPTURE`（共 25 项）
+
+下表 1–24 项与 `mod/Lua/CAB_Collector_Core.lua` 的 `ENDTURN_BLOCKING_ENUM_NAMES` 及 `layer2_blockers.ENDTURN_BLOCKING_ESCALATION_MAP` 100% 一致（顺序按 Lua 样本清单）；第 25 项为 `PENDING_CITY_CAPTURE_BLOCKER_TYPE = "PENDING_CITY_CAPTURE"`，不属于 24 类 Lua 枚举，由待决占领独立追加。`requires_human_or_tier1` 仅为**路由建议**，不代行决策。
+
+| 序 | blocker_type | requires_human_or_tier1 | 归类 |
+| :---: | :--- | :---: | :--- |
+| 1 | `ENDTURN_BLOCKING_UNITS` | false | 常规战术（交给 Tier 2/Tier 3 处理） |
+| 2 | `ENDTURN_BLOCKING_UNIT_NEEDS_ORDERS` | false | 常规战术（交给 Tier 2/Tier 3 处理） |
+| 3 | `ENDTURN_BLOCKING_UNIT_PROMOTION` | true | 需上提 Tier 1 / 人类 |
+| 4 | `ENDTURN_BLOCKING_STACKED_UNITS` | false | 常规战术（交给 Tier 2/Tier 3 处理） |
+| 5 | `ENDTURN_BLOCKING_RESEARCH` | true | 需上提 Tier 1 / 人类 |
+| 6 | `ENDTURN_BLOCKING_FREE_TECH` | true | 需上提 Tier 1 / 人类 |
+| 7 | `ENDTURN_BLOCKING_PRODUCTION` | true | 需上提 Tier 1 / 人类 |
+| 8 | `ENDTURN_BLOCKING_POLICY` | true | 需上提 Tier 1 / 人类 |
+| 9 | `ENDTURN_BLOCKING_FREE_POLICY` | true | 需上提 Tier 1 / 人类 |
+| 10 | `ENDTURN_BLOCKING_DIPLO_VOTE` | true | 需上提 Tier 1 / 人类 |
+| 11 | `ENDTURN_BLOCKING_MINOR_QUEST` | true | 需上提 Tier 1 / 人类 |
+| 12 | `ENDTURN_BLOCKING_CITY_RANGE_ATTACK` | false | 常规战术（交给 Tier 2/Tier 3 处理） |
+| 13 | `ENDTURN_BLOCKING_FOUND_PANTHEON` | true | 需上提 Tier 1 / 人类 |
+| 14 | `ENDTURN_BLOCKING_FOUND_RELIGION` | true | 需上提 Tier 1 / 人类 |
+| 15 | `ENDTURN_BLOCKING_ENHANCE_RELIGION` | true | 需上提 Tier 1 / 人类 |
+| 16 | `ENDTURN_BLOCKING_ADD_REFORMATION_BELIEF` | true | 需上提 Tier 1 / 人类 |
+| 17 | `ENDTURN_BLOCKING_FAITH_GREAT_PERSON` | true | 需上提 Tier 1 / 人类 |
+| 18 | `ENDTURN_BLOCKING_STEAL_TECH` | true | 需上提 Tier 1 / 人类 |
+| 19 | `ENDTURN_BLOCKING_MAYA_LONG_COUNT` | true | 需上提 Tier 1 / 人类 |
+| 20 | `ENDTURN_BLOCKING_FREE_ITEMS` | true | 需上提 Tier 1 / 人类 |
+| 21 | `ENDTURN_BLOCKING_LEAGUE_CALL_FOR_PROPOSALS` | true | 需上提 Tier 1 / 人类 |
+| 22 | `ENDTURN_BLOCKING_LEAGUE_CALL_FOR_VOTES` | true | 需上提 Tier 1 / 人类 |
+| 23 | `ENDTURN_BLOCKING_CHOOSE_ARCHAEOLOGY` | true | 需上提 Tier 1 / 人类 |
+| 24 | `ENDTURN_BLOCKING_CHOOSE_IDEOLOGY` | true | 需上提 Tier 1 / 人类 |
+| 25 | `PENDING_CITY_CAPTURE` | true | 占领决策（待决攻城占领弹窗，独立追加） |
+
+统计与语义：
+
+- **4 项常规战术 `false`**：`ENDTURN_BLOCKING_UNITS`、`ENDTURN_BLOCKING_UNIT_NEEDS_ORDERS`、`ENDTURN_BLOCKING_STACKED_UNITS`、`ENDTURN_BLOCKING_CITY_RANGE_ATTACK`；**20 项回合阻塞 `true` + `PENDING_CITY_CAPTURE` `true`（合计 21 项需上提）**。未知非空无空白阻塞名称原样保留并保守上提（`requires_human_or_tier1=True`）。
+- **每次只报当前一类**：M2 每次扫描仅返回当前生效的一类回合阻塞枚举（`NO_BLOCKING` 表示无回合阻塞），不假造并发全集；上层清除当前阻塞后应重新调用 `scan_turn_blockers()` 获取下一类，直到返回空列表或仅剩待决占领。
+- **待决占领可并行存在与去重**：`has_pending_capture is True` 且 `stale is not True` 时独立追加 `PENDING_CITY_CAPTURE`，可与当前回合阻塞并存；两者同类同实体时由 `deduplicate_blockers` 保留首条。`stale` 经一次重查仍为真报 `PENDING_CAPTURE_STALE`。
+- **空列表条件**：仅当 `blocking_type_name == "NO_BLOCKING"`（`NO_BLOCKING_NAME`）且状态自洽（`can_end_turn_now is True`、无残留实体编号）且无有效待决占领时返回 `[]`。
+- **`entity_ref` 映射**（`resolve_blocker_entity_ref`）：单位/城市编号须为非负严格整数；缓存有效时优先按 `OUR_UNIT`/`OUR_CITY` 归属当前活跃玩家解析为短码（裸整数未命中时以 `"{active_player_id}:{raw_id}"` 复合串定向查找）；未同步、缓存失效或未命中唯一我方短码时回落原生整数 `int`；缺失为 `None`；`unit_id` 与 `city_id` 同时给出或同号冲突报故障。
+- **`description`**：优先取 `notification_summary.strip()`；否则为固定中文说明（含 `blocker_type` 及可用 `entity_ref`）；待决占领汇总城市名与可用处置选项（`available_decisions` 或 `can_annex`/`can_puppet`/`can_raze`/`can_liberate` 标志），缺省说明等待决策处置。
+- **零自动清障**：扫描只调用 `get_bridge_status`、`get_turn_overview`（至多一次）与 `get_pending_city_capture`（`stale` 时至多一次重查），绝不调用任何写工具或自动选择处置。
+
+### 5.4 `end_turn_and_wait_sync(after_turn_seq, *, auto_skip_ready_units=True, wait_timeout_sec=60.0)`
+
+#### 5.4.1 精确签名与参数前置校验
+
+```python
+async def end_turn_and_wait_sync(
+    self,
+    after_turn_seq: int | None,
+    *,
+    auto_skip_ready_units: bool = True,
+    wait_timeout_sec: float = 60.0,
+) -> TailSyncOutcomeDTO
+```
+
+`TailSyncOperations.end_turn_and_wait_sync` 在获取操作锁**之前**调用 `validate_tail_arguments` 校验并规范化参数（非法抛 `ValueError`，零 MCP、零等待）：
+
+| 参数 | 合法取值 | 违规 |
+| :--- | :--- | :--- |
+| `after_turn_seq` | `None`，或严格 `type(v) is int` 且 `>= 0`（拒绝 `bool`/`float`/`str`） | `ValueError`「after_turn_seq 必须为非负整数或 None」 |
+| `auto_skip_ready_units` | 严格 `type(v) is bool` | `ValueError`「auto_skip_ready_units 必须为布尔值」 |
+| `wait_timeout_sec` | `int` 或 `float`（拒绝 `bool`），`> 0`、可转为有限浮点 | `ValueError`「wait_timeout_sec 必须为正有限数值/超出有限浮点数范围」 |
+
+#### 5.4.2 入场身份、基线读取与 `end_turn` 提交
+
+1. **入场身份快照**：调用方在等锁前记录 `_entry_turn()`（当前 `state._turn`；若 `_turn` 已因 `READY` 清空且同分支存在 `READY` 记录则取该记录回合身份）。入锁后在 `_run_in_operation` 依次裁决：
+   - 若存在与 `entry_turn` 相同、`phase == "READY"` 的记录且 `after_turn_seq` 为 `None` 或等于其 `baseline`，直接返回该 `READY` 结果的深拷贝（不产生任何下行）；
+   - 否则若 `entry_turn != state._turn`，抛 `GameAdapterFaultError(code="STALE_TAIL_TURN", tool_name="end_turn", retryable=False)`（排队期间回合已被替换/推进/失效，零下行）；
+   - 否则执行共享内核隔离守卫 `_assert_not_isolated`：共享 `WriteConfirmationKernel` 存在任何未决写时抛 `UNRESOLVED_WRITE_ISOLATED`（若本收尾记录处于 `BLOCKED`/`WAITING` 且已发过确认，则故障保留 `confirmation_sent=True`）；
+   - `state.require_turn()` 要求已同步回合（未同步抛 `ValueError`「请先同步当前对局和回合」）。
+2. **记录分派**：`_TailRecord(turn, baseline, phase, confirmation_sent, outcome)` 仅在 `record.turn == entry_turn` 时有效，分三路：
+   - `phase == "WAITING"`：校验 `after_turn_seq` 与 `record.baseline`（不符抛 `TAIL_BASELINE_MISMATCH`，保留 `record.confirmation_sent`），通过后进入 `_wait_in_operation` **续等**（绝不再发 `end_turn`）；
+   - `phase == "BLOCKED"`：先重扫阻塞（`scan_blockers_in_operation(confirmation_sent=record.confirmation_sent)`，严格沿用 §5.3 同一口径）；若仍存在阻塞，立即再发布 `BLOCKED_NOT_ENDED`（零 `end_turn` 下行）；若已清障，则重读可信基线并校验当前序号与 `record.baseline` 及请求序号均一致（期间读故障保留原确认位），通过后才允许新的提交；
+   - 无记录（新提交）：读取可信基线 `read_baseline_in_operation(turn)`。
+3. **可信基线**：`get_bridge_status({"include_end_turn_status": True})`（要求原始载荷显式含 `turn_overview_auto_seq` 并严格核验），取 `bridge.turn_overview_auto_seq`。显式 `after_turn_seq` 必须等于该可信基线，否则抛 `TAIL_BASELINE_MISMATCH`（`retryable=False`、`confirmation_sent=False`），**零 `end_turn` 下行**；显式旧序号不得结束新回合。
+4. **`end_turn` 提交**：以 `{"auto_skip_ready_units": auto_skip_ready_units}` 调用共享 `WriteConfirmationKernel.execute_in_operation(WriteDispatchRequest(tool_name="end_turn", expected_model=EndTurnResultDTO, evaluator=build_end_turn_evaluator(turn), allow_post_confirm_controlled_result=True))`——沿用 §6.3 的两步确认令牌自动核销闭环（首次不带令牌、`CONFIRM_REQUIRED` 且令牌合法时原工具原参数仅附令牌调用一次、`confirmation_sent` 按阶段精确置位），且 `allow_post_confirm_controlled_result=True` 仅对 `end_turn` 放行「二次确认后受控 `BLOCKED` 未提交结果」，由本方法按四态处理而非按未决故障隔离。
+5. **`end_turn` 回包评估**（`build_end_turn_evaluator`）：原始字典须显式含 `turn_ended`、`status`、`ended_turn_number`、`auto_skipped_unit_ids`；`auto_skipped_unit_ids` 元素须为非负严格整数；`ended_turn_number == turn.turn_number`。
+   - `turn_ended is True` 且 `status == "WAITING_NEXT_TURN"` 且无阻塞证据（`blocking_info` 为空，或原始 `can_end_turn` 为真且 `can_end_turn_now` 为真、`blocking_type_name == "NO_BLOCKING"`、`blocking_type_id < 0`、无单位/城市 ID、无 `notification_summary`）→ `COMMITTED`；
+   - `turn_ended is False` 且 `status == "BLOCKED"` → 受控零副作用拒绝（`END_TURN_BLOCKED`，`invalidate_cache=bool(auto_skipped_unit_ids)`）；
+   - 其余缺项/矛盾/非法载荷 → `AMBIGUOUS_FAULT`（`END_TURN_PAYLOAD_INVALID`），由内核按未决写故障抛出（保留真实 `confirmation_sent`）。
+6. **提交后状态登记**：
+   - `COMMITTED`：**先**登记 `_TailRecord(turn, baseline, "WAITING", sent)`，执行 `state.invalidate()`（仅撤销视野缓存，保留 `_turn` 与 `_branch`），再进入等待——任何等待异常或取消都不能让下一次调用重发 `end_turn`；
+   - 受控 `BLOCKED`（`turn_ended is False`）：登记 `_TailRecord(turn, baseline, "BLOCKED", sent)`，执行 `state.invalidate()`，调用 `merge_blockers_in_operation(receipt, confirmation_sent=sent)` 校验 `BLOCKED` 回执（`turn_ended is False`、`status == "BLOCKED"`、`ended_turn_number` 非负 int、`auto_skipped_unit_ids` 非负 int 列表、`blocking_info` 自洽；不符报 `END_TURN_RECEIPT_INVALID`）并保序合并回执阻塞与 §5.3 重扫结果（去重后仍为空报 `END_TURN_BLOCKERS_MISSING`），发布 `BLOCKED_NOT_ENDED`（零等待）；
+   - 其他非提交结果：按 `execution.verdict.error_code`（缺省 `END_TURN_REJECTED`）抛 `GameAdapterFaultError(tool_name="end_turn", confirmation_sent=sent, retryable=False)`。
+
+#### 5.4.3 总预算等待循环与外交弹窗补读
+
+`_wait_in_operation(record, timeout)` 以本次 `wait_timeout_sec` 为**总预算**（`deadline = monotonic() + timeout`）：
+
+1. 循环条件 `remaining > 0`：调用 `wait_once_in_operation(baseline, timeout_sec=remaining, confirmation_sent=sent)`，下发 `wait_for_next_turn` 参数 `{"after_turn_seq": record.baseline, "interrupt_on_diplo_prompt": True, "timeout_sec": float(remaining)}`（**始终使用原提交基线**与强制 `interrupt_on_diplo_prompt=True`；每片 `timeout_sec` 取当前剩余预算）。传输调用超时取 `max(business_timeout + 2.0, nextafter(business_timeout, +inf))`（为传输返回与外交中断预留 ≥2 秒余量，须有限）。回包严格校验原始必含 `synced`、`interrupted_by_diplo_prompt`、`turn_seq`、`runtime_mode`，若含 `overview` 须显式含 `turn_number`；纯 JSON 严格重建并与模型规范化比对；非法报 `TAIL_READ_PAYLOAD_INVALID`。
+2. **结果分类**（`classify_wait_result`，非法组合抛 `WAIT_NEXT_TURN_PAYLOAD_INVALID` 且保留 `confirmation_sent`）：要求 `baseline` 非负整数且 `turn_seq >= baseline`（序号倒退非法）。
+   - `interrupted_by_diplo_prompt is True` 且 `synced is False` → `DIPLO_PROMPT_INTERRUPTED`；
+   - `interrupted_by_diplo_prompt is False` 时，若原始回包含 `pending_diplo_prompt`，须为 `dict` 或 `None`，且 `has_pending_prompt` 须为布尔假（为真与未中断矛盾）；随后 `synced is True`、`turn_seq > baseline`、`overview` 非空且 `overview.turn_number > 提交回合号` → `NEXT_TURN_READY`；
+   - `synced is False`、`turn_seq == baseline` 且（`overview` 缺省或 `overview.turn_number == 提交回合号`）→ 合法心跳未推进（`None`），计算 `remaining = deadline - monotonic()`，若仍 `> 0` 则 `sleep(min(0.05, remaining))`（默认心跳轮询间隔 0.05 秒）后继续循环。
+   - 其余组合（`synced`/`interrupted` 矛盾、`turn_seq` 跳跃但无概览或回合号未推进、`turn_seq` 倒退等）一律抛 `WAIT_NEXT_TURN_PAYLOAD_INVALID`。
+3. **外交中断补读**（`DIPLO_PROMPT_INTERRUPTED`）：必调用 `get_pending_diplo_prompt` 一次（原始必含 `has_pending_prompt` 与 `prompt`），经 `build_diplo_prompt_context` 核对并构造 `DiploPromptContextDTO`：
+   - 校验 `has_pending_prompt is True`、`prompt` 非空、`prompt.from_player` 非负严格整数、`prompt.diplo_ui_state_name` 非空且不含空白；
+   - 若等待回包内嵌 `pending_diplo_prompt`，两份回包均须严格校验，显式状态字段（`turn`、`active_player`、`in_leader_view`）双方均给出时必须相等，且事件指纹规范化 JSON 必须一致（`_prompt_event`：`from_player`、`diplo_ui_state_name`、`diplo_ui_state`、`context_tag`、`message`、`anim_action`、`data1`、`received_turn`、可读报价 `scratch_deal_now`（剔除 `available`/`read_error`，仅 `available` 且未 `read_error` 时纳入）与 `available_responses` 全量字段）；任一缺失/不一致/非法报 `DIPLO_PROMPT_PAYLOAD_INVALID`；
+   - **稳定 `prompt_id`**：对脱敏后的身份字典 `{"game_id", "turn_number", "turn_seq", **event}` 做 `sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False` 规范化 JSON 并取 SHA-256 十六进制摘要。同一局同回合同来访者同事件内容得到相同 `prompt_id`，不同弹窗事件得到不同 `prompt_id`；不包含等待耗时、界面轮询状态或未读报价错误等易变噪声；
+   - 字段映射：`from_player_ref=prompt.from_player`；`prompt_type` 为脱敏后的 `diplo_ui_state_name`；`offer_summary` 由 `message` 与 `scratch_deal_now.items` 摘要拼接并整体脱敏（空则「AI 外交弹窗」）；`available_responses` 为各回应 `response.action` 列表（合法动作必须原样保留）；`raw_detail` 为保留 `prompt` 非模型键与完整补读源载荷的递归脱敏字典；`DiploPromptContextDTO` 约束 `prompt_id`/`prompt_type` 非空无内部空白、`from_player_ref` 合法实体引用。脱敏若改动合法动作、引入占位符或破坏已验证字段结构，报 `DIPLO_PROMPT_REDACTION_CONFLICT`（保留 `confirmation_sent`）。
+4. **预算耗尽**：循环结束（`remaining <= 0`）且未得其他结局时，发布 `WAIT_HEARTBEAT_TIMEOUT`（记录保持 `WAITING`）。
+
+#### 5.4.4 四态收敛表（`TailSyncStatusEnum` / `TailSyncOutcomeDTO`）
+
+`TailSyncOutcomeDTO` 字段：`status: TailSyncStatusEnum`（必填）、`new_turn_number: int | None = None`（`>= 0`，拒 `bool`）、`new_turn_seq: int | None = None`（`>= 0`，拒 `bool`）、`diplo_prompt: DiploPromptContextDTO | None = None`、`remaining_blockers: list[TurnBlockerSummaryDTO] = []`、`message: str = ""`；模型校验器强制 `status == DIPLO_PROMPT_INTERRUPTED` 时 `diplo_prompt` 非空。每次发布均返回与内部记录隔离的深拷贝。
+
+| 序 | `TailSyncStatusEnum` | 证据条件 | `TailSyncOutcomeDTO` 载荷与后续 |
+| :---: | :--- | :--- | :--- |
+| 1 | `NEXT_TURN_READY` | 等待回包严格核验：`synced=True`、`interrupted_by_diplo_prompt=False`、`turn_seq > 原基线`、`overview` 非空且 `overview.turn_number > 提交时回合号`，且无挂起弹窗矛盾 | `new_turn_number=overview.turn_number`、`new_turn_seq=dto.turn_seq`、`diplo_prompt=None`、`remaining_blockers=[]`、`message="下一回合已就绪"`；记录转 `READY` 并保存结果；执行 `invalidate(turn_advanced=True)` 撤销旧缓存与收尾资格（保留同局短码注册表）；同基线或 `None` 重复调用返回深拷贝；新回合读写前须重新 `sync_turn_context` |
+| 2 | `DIPLO_PROMPT_INTERRUPTED` | 等待回包严格核验：`synced=False` 且 `interrupted_by_diplo_prompt=True` | 必补读 `get_pending_diplo_prompt` 一次并按 §5.4.3 生成 `diplo_prompt`（含稳定非空 `prompt_id`、`from_player_ref`、`prompt_type`、`offer_summary`、`available_responses`、`raw_detail`）；`new_turn_number=None`、`new_turn_seq=None`、`remaining_blockers=[]`、`message="等待因外交弹窗中断"`；记录保持 `WAITING`；由上层经通道 A `respond_to_diplo_prompt` 应答后以原基线或 `None` 重入仅续等，不二次 `end_turn`、不代答 |
+| 3 | `BLOCKED_NOT_ENDED` | `end_turn` 回包明确 `turn_ended=False` 且 `status="BLOCKED"`（受控未提交），回执阻塞与重扫合并去重后非空 | `remaining_blockers` 非空（保序去重）、`diplo_prompt=None`、`new_turn_number=None`、`new_turn_seq=None`、`message="当前回合尚有阻塞，清障后可重新提交"`；记录转 `BLOCKED`；**零等待**；清障前重入只重扫并继续返回 `BLOCKED_NOT_ENDED`；清障后重入须重读基线核实一致，方可提交新一次 `end_turn` |
+| 4 | `WAIT_HEARTBEAT_TIMEOUT` | 合法未推进心跳：`synced=False`、`interrupted_by_diplo_prompt=False`、`turn_seq == 原基线`、`overview` 缺省或 `overview.turn_number == 提交回合号`，且本次 `wait_timeout_sec` 总预算耗尽 | `new_turn_number=None`、`new_turn_seq=None`、`diplo_prompt=None`、`remaining_blockers=[]`、`message="本次等待预算已耗尽，可继续等待"`；记录保持 `WAITING`；以原基线或 `None` 重入开启新的预算继续等待，绝不重发 `end_turn`；该状态为合法业务结果而非故障 |
+
+**故障通道（非四态）**：`BridgeTimeoutError`、`RPC_TIMEOUT`、传输超时（`MCP_CALL_TIMEOUT`）、`TAIL_READ_FAILED`、`TAIL_READ_NOT_OK`、`TAIL_READ_PAYLOAD_INVALID`、`WAIT_NEXT_TURN_PAYLOAD_INVALID`、`DIPLO_PROMPT_PAYLOAD_INVALID`、`DIPLO_PROMPT_REDACTION_CONFLICT`、`END_TURN_PAYLOAD_INVALID`、`END_TURN_RECEIPT_INVALID`、`END_TURN_BLOCKERS_MISSING`、`END_TURN_REJECTED`、`TAIL_BASELINE_MISMATCH`、`STALE_TAIL_TURN`、`STALE_BRANCH`、`UNRESOLVED_WRITE_ISOLATED`、`ADAPTER_UNAVAILABLE` 等均抛 `GameAdapterFaultError` 并保留本次收尾真实 `confirmation_sent`（桥接异常声明的 `code` 与 `details` 经统一脱敏透传）。`NextTurnSyncResultDTO` **没有 `timed_out` 字段**，真实桥接/传输超时不得伪造成业务心跳超时，必须走故障通道。
+
+#### 5.4.5 重入、续等、并发与旧基线防重发语义
+
+- **并发重复调用与结果复用**：同一回合身份下并发或排队的重复调用只由首个入锁调用提交一次 `end_turn`；其余调用在锁内按入场时捕获的 `TurnIdentity` 命中 `READY` 记录返回各自独立的深拷贝（即使其后有同步已推进 `_turn` 亦然）；请求序号与 `READY` 基线不匹配则拒绝（故障），不重发写。
+- **过期排队请求零下行**：等锁期间若发生读档、换分支或同步推进/换局，排队请求入场时 `entry_turn != state._turn` 报 `STALE_TAIL_TURN`；若在锁入口即因分支切换被拒（`STALE_BRANCH`）且不存在匹配的 `READY` 记录则原样抛出。读档后即便局名、回合号、序号数值相同，`TurnIdentity.branch` 不同也不复用旧分支的 `READY`。
+- **续等不重发**：`WAITING` 记录下外交弹窗中断（可多次不同弹窗，各自生成不同 `prompt_id`）、心跳预算耗尽、等待阶段合法故障或取消之后，以原基线或 `None` 重入都只续等/继续等待，直至 `NEXT_TURN_READY`；任何时刻 `WAITING` 阶段都不再调用 `end_turn`。取消（`asyncio.CancelledError`）向上传播且记录保持 `WAITING`、内核不隔离，可继续续等。
+- **清障后重提**：`BLOCKED` 状态下重扫仍有阻塞则持续返回 `BLOCKED_NOT_ENDED`；清障核实后基线若已漂移（例如可信序号前进）则以原确认位报 `TAIL_BASELINE_MISMATCH` 并拒绝提交；一致时才允许新一次 `end_turn`。
+- **未决写共享隔离**：E4 `execute_command` 与 E5 `end_turn` 共用同一 `WriteConfirmationKernel` 未决台账——任一通道产生未决写后，另一通道入口的隔离守卫均以 `UNRESOLVED_WRITE_ISOLATED` 拒绝（E5 已提交处于 `WAITING`/`BLOCKED` 且带确认的记录在隔离故障中保留 `confirmation_sent=True`）；`end_turn` 首发/二发/后处理故障的确认位二分与未决隔离规则完全沿用 §6.4，零自动重放，须上层只读对账并由外层显式重建。
+- **等待/补读故障后记录不丢**：等待或弹窗补读的传输/载荷故障虽抛出 `GameAdapterFaultError`，但不覆盖 `WAITING` 记录；下次以原基线或 `None` 重入从 `WAITING` 继续，确认位沿用记录上实际发送值，续等期间任何读故障也保留该确认位。
+
+### 5.5 通道 A 具体类测试快照扩展 `save_turn_snapshot` / `load_turn_snapshot`
+
+#### 5.5.1 挂载位置与端口边界
+
+- 两个方法**仅**定义于具体类 `DeterministicGameAdapter`（`layer2_adapter.py:184`、`:188`），委托 `SnapshotOperations(state)`；**不修改** `ports.py` 的 `DeterministicGamePort` Protocol，不进入 `GameAdapterBundle` 新增字段，也不经通道 B 暴露，路径仅用于通道 A 测试。
+- 均使用共享 `AdapterState.operation()` 操作锁，与同步、写确认、收尾、只读调用串行不交错；关闭/故障实例入场即抛 `GameAdapterFaultError(code="ADAPTER_UNAVAILABLE", retryable=False, confirmation_sent=False)`，零 MCP 下行。
+
+#### 5.5.2 `save_turn_snapshot(tag) -> str`
+
+1. 锁内校验 `tag`：必须为 `str` 且 `tag.strip()` 非空，否则发令前抛 `ValueError`（「tag 必须是非空字符串」），零 MCP、不改变任何状态。
+2. 以 `{"tag": tag}`（原样回传入参）单次调用 M2 同名工具 `save_turn_snapshot`，`allow_scalar_str=True` 解包标量字符串路径。
+3. 仅当回包 `kind is OK`、`tool_name == "save_turn_snapshot"`、`raw_payload` 为非空白 `str` 时返回该路径原文；否则抛 `GameAdapterFaultError(code="SNAPSHOT_SAVE_FAILED", message="快照保存未返回有效路径", tool_name="save_turn_snapshot", retryable=False)`（`confirmation_sent=False`）。
+4. 保存不改变当前对局态与感知缓存；路径只做原样透传回显，不访问客户端文件系统；符号链接与允许根目录由 M2 服务端校验。
+
+#### 5.5.3 `load_turn_snapshot(snapshot_path) -> LoadSnapshotResultDTO`
+
+1. **参数前拒**：锁内校验 `snapshot_path` 必须为 `str` 且 `snapshot_path.strip()` 非空，否则发令前抛 `ValueError`（「snapshot_path 必须是非空路径」），此时尚未失效任何缓存或分支。
+2. **发出前隔离旧代次**：校验通过后立即执行 `state.invalidate(turn_advanced=True)`——遮蔽旧索引（`_visible=False`）、清空 `_turn`、递增感知代次并清空缓存，但保留短码注册表；操作锁保证读档与其他复合操作线性化、不交错。整个方法仅在 `try` 中发起**一次** `load_turn_snapshot` 调用（参数 `{"snapshot_path": snapshot_path}`，期望 `LoadSnapshotResultDTO`），绝不重发。
+3. **原始回包核验**（`_checked_load`）：回包须为 `McpToolCallOutcome` 且 `kind is OK`、工具名一致；原始载荷必须为 `dict` 且 `model` 为 `LoadSnapshotResultDTO`；`raw["loaded"] is True`、`raw["runtime_mode"] == "MOCK"`、`raw["overview"]` 为 `dict` 且显式含 `turn_number`/`active_player_id`/`player_civ`；`LoadSnapshotResultDTO.model_validate(raw, strict=True)` 成功且与 `reply.model` 相等；`overview.active_player_id >= 0` 且 `overview.player_civ.strip()` 非空；回显 `snapshot_path` 经词法核对与请求匹配（见第 4 点）。任一项不满足抛 `GameAdapterFaultError(code="SNAPSHOT_LOAD_FAILED", message="未证实已加载有效 MOCK 快照", tool_name="load_turn_snapshot", retryable=False)`（`confirmation_sent=False`）。
+4. **快照路径词法核对**（`_matches_path`，不访问客户端文件系统；符号链接与允许根目录由 M2 服务端校验）：
+   - 依据回显路径形态选用 `PureWindowsPath`（含盘符）或 `PurePosixPath`；回显须为绝对路径，回显与请求均不得含 NUL，回显各分量不得含 `..`；
+   - 请求相对路径不得带锚点或 `..`，按回显末尾分量逐段比较；绝对路径经对应语法 `normpath` 后整体相等比较；
+   - Windows 普通请求通过 `_ordinary_windows_request` 折叠：末尾分量的尾点与尾空格折叠，未命名数据流 `::$DATA`（大小写不敏感）去除后若前部仍以空白或点结尾则拒绝；中间目录仅折叠单个尾点（保留 `..` 边界）；非首段含冒号、空段、保留设备名等拒绝；扩展命名空间（`\\?\`）与设备路径（`\\.\`）保留各自语义；
+   - 设备盘符前缀 `\\.\X:\...` 仅在回显为同一盘符普通路径时按盘根全路径核对（`_matches_device_drive`），其它设备名不解释为文件、不查询短名；
+   - 仅含单个根分隔符（无盘符，如 `\dir\file`）的 Windows 请求，回显必须为普通盘符绝对路径且从盘根逐段核对，不按后缀匹配；
+   - **仅当配置经校验为本地 `stdio`**（`config.transport == "stdio"`，不采信协议回包自称）且回显为普通盘符路径时，词法比较失败后允许逐段经 Win32 `FindFirstFileW` 核对真实 8.3 别名（`_matches_short_path`）：仅本地可移动/固定/内存盘（类型 2/3/6）、逐级拒绝重解析点（`0x400`）与失败路径、目标不得为目录、只对不一致分量读取备用名并逐段比对；HTTP、UNC、设备、扩展、保留名与 POSIX 路径一律不查询本机元数据。无法证明别名即拒绝，不按前缀猜测，不追加 MCP 请求。
+5. **无论成功、取消或异常**：`finally` 中依次执行 `state.perception.clear_upgrades()`（放弃旧分支待核与已核升级回执）与 `state.invalidate(new_branch=True)`（再次撤销视野与缓存、清空 `_turn`、替换 `_branch` 令所有基于旧分支排队或臆测身份的请求被 `STALE_BRANCH` 拒绝）；即成功返回前也已使缓存失效。
+6. **返回**：严格重建一致的 `LoadSnapshotResultDTO`（`loaded: bool` 默认 `True`、`runtime_mode: Literal["MOCK"]` 默认 `"MOCK"`、`snapshot_path: str`、`overview: TurnOverviewDTO`）。回显路径以服务端规范化文本返回。
+7. **重新同步前拒绝依赖缓存的调用**：读档后 `_visible=False`、`_turn=None`、缓存为空且注册表保留但被遮蔽——`resolve_entity` 返回 `None`、`format_index_markdown` 返回 `""`；`get_tactical_candidates` 与需视野/实体/坐标前检的 `execute_command` 路由被拒（后者返回 `ok=False`、`side_effect_committed=False`、`confirm_token_auto_consumed=False`、`error_code="INVALID_PARAMS"` 的回执，零下行）；`end_turn_and_wait_sync` 抛 `ValueError`；通道 B `invoke_tool` 返回 `TURN_SYNC_REQUIRED` 自愈拒绝回执。重新 `sync_turn_context` 成功后新代次才重新开放；同局重同步保留已分配短码编号，不同局或回放分支由 `game_id_override` 决定是否重置（§5.1.3）。
+8. **回放分支独立 `game_id_override`**：读档后的继续运行属于新分支（新 `_branch` 与新的 `TurnIdentity`），调用方必须为随后的 `sync_turn_context(game_id_override=<独立回放局标识>)` 传入与旧分支不同的合法局标识，使回放分支短码从 1 重新编号并与旧分支缓存、编号及历史隔离；**禁止复用旧分支未决授权**。适配器本身不持有任何授权凭据，也不因读档清除共享 `WriteConfirmationKernel` 的未决写隔离台账——若读档前存在未决写，仍须先只读对账并由外层重建 bundle 后再继续写入（§6.4）。
+
+---
+
+## 6. 通道 A 写指令路由、高危自动确认与故障恢复
+
+### 6.1 `execute_command` 入口与 13 类 26 路写入口对照表
+
+#### 6.1.1 精确签名与总流程
+
+```python
+async def execute_command(self, command: AtomicGameCommandDTO) -> CommandExecReceiptDTO
+```
+
+`DeterministicGameAdapter.execute_command` 委托 `CommandExecutionOperations.execute_command`：
+
+1. **入参类型守卫**：`issubclass(type(command), AtomicGameCommandDTO)` 不成立时直接抛 `ValueError`（「命令必须为 AtomicGameCommandDTO」），无任何状态变更。
+2. **进入共享操作锁**：`async with state.operation()`——关闭/故障抛 `ADAPTER_UNAVAILABLE`；等锁期间分支切换抛 `STALE_BRANCH`。
+3. **未决写隔离守卫**：`kernel.assert_not_isolated(tool_name=command.mcp_tool_name)`——共享台账存在未决写时先于任何本地前检抛 `UNRESOLVED_WRITE_ISOLATED`（`confirmation_sent` 取台账中是否曾有已发确认；`details` 含 `unresolved_count`、`latest_tool_name`、`latest_phase`、`latest_reason_code`、`latest_confirmation_sent`、`latest_cancelled` 及脱敏后的 `latest_command_id`），零下行。
+4. **离线前检与参数规范化**（`prepare_write_command`，见 §6.1.2）：先校验 `params` 为原生 `dict`、纯 JSON（深度上限 128）且任意层级无 `confirm_token` 类键（`EMBEDDED_CONFIRM_TOKEN_FORBIDDEN`），再按 `mcp_tool_name` 查 26 路路由表并核对 `category` 精确一致，然后由对应参数构建器完成双轨合并、可见实体解析、嵌套交易/投票等规范化，生成 `PreparedWriteCommand(category, tool_name, arguments, expected_model, success_field, require_applied_true, upgrade_unit_short_code)`。此阶段全部本地完成、零 MCP 下行。
+5. **升级源准备**：若 `prepared.upgrade_unit_short_code` 非空（仅 `execute_unit_mission` 且 `mission_category == "UPGRADE"`），在同一操作锁内调用 `prepare_upgrade(state, short_code)` 核对完整同步源证据与原单位存活；失败按第 4 步本地拒绝处理。
+6. **前检失败回执**：`ValueError`（含 `CommandPrecheckError` 的 `error_code`/`message`，其余为 `INVALID_PARAMS`）转为 `CommandExecReceiptDTO(command_id=原值, ok=False, side_effect_committed=False, confirm_token_auto_consumed=False, error_code=..., error_message=..., delta_observation={}, derived_pending_prompts=[], new_turn_seq=None)`，不抛异常、零下行、零缓存失效、零隔离。
+7. **交确认内核执行**：构造 `WriteDispatchRequest(tool_name, arguments, expected_model, evaluator=build_domain_write_evaluator(prepared), command_id=command.command_id, post_confirm_hook=_upgrade_hook(source)（仅升级时）)`，调用 `kernel.execute_in_operation(request)`；内核负责两步 `confirm_token` 自动核销、未决写隔离、缓存失效、脱敏回执与异常归一（§6.3、§6.4），返回 `result.receipt`。
+
+#### 6.1.2 双轨参数、嵌套实体槽与离线前检通则
+
+- **双轨来源**：顶层 `actor_ref`（行动主体：单位或城市）、`target_ref`（目标城/玩家/城邦/可见坐标源）、`target_x`/`target_y`（目标坐标）为「引用轨」；`params` 内原生字段（`unit_id`、`city_id`、`target_player_id` 等）为「原生轨」。两轨同一语义槽同时给出时经可见索引/玩家域规范化后**必须相等**，冲突一律 `INVALID_PARAMS`（「…的实体来源冲突」「目标坐标来源冲突」）。
+- **主体合并**（`resolve_merged_our_unit` / `resolve_merged_our_city`）：`actor_ref` 与 `params.unit_id` / `params.city_id` 均须解析为当前活跃玩家可见的 `OUR_UNIT` / `OUR_CITY` 且原生编号一致；双城转移（`manage_great_works` 的 `MOVE`）分别用 `actor_ref`→`from_city_id` 与 `target_ref`→`to_city_id`。
+- **玩家合并**（`resolve_merged_player`）：`target_ref` 与 `params.target_player_id`（或 `minor_player_id`、`partner_player_id`）合并；原生非负整数按 M2 玩家域直通，字符串仅接受已登记城邦 `S*`（解析为 `PLAYER` 且类别为 `CITY_STATE`）；禁止以城市/单位短码冒充玩家；未允许 `target_ref` 的槽位（如 `SHARE_INTRIGUE`）或 `allow_target_ref=False` 时给出 `target_ref` 直接前拒「此操作不接受 target_ref」。
+- **坐标合并**（`resolve_merged_coords`）：每个坐标来源（顶层 `target_x`/`target_y`、`params` 中对应键、以及允许时的 `target_ref` 可见实体坐标）各自必须**成对**给出（单边给出报「…必须成对提供」）且为严格 `int`（拒绝 `bool`）；多来源间须一致；按入口改名为原生名：`target_x`/`target_y`（多数）、`x`/`y`（`manage_city_citizens.TOGGLE_PLOT`）、`plot_x`/`plot_y`（`GIFT_TILE_IMPROVEMENT`、`choose_archaeology_action`）、`city_x`/`city_y`（`found_or_enhance_religion`）。
+- **无落点引用前拒**：`reject_unused_command_fields` 逐入口限定 `actor_ref`/`target_ref`/顶层坐标是否可接受，给出没有原生落点的引用（如对 `set_research_tech` 传 `actor_ref`）报 `INVALID_PARAMS`（「此操作不接受 actor_ref / target_ref / 顶层目标坐标」）。
+- **封闭键集与分支互斥**：每个入口用 `ensure_allowed_keys` 拒绝未知 `params` 键（「含有不支持的参数键」）；按 `operation`/`action_type`/`mode` 分支的入口拒绝其他分支专属键的非空值（保留「显式 `None` 占位」语义，`_reject_branch_fields`/`_reject_other_operation_fields` 报「当前操作分支含有不适用的参数」）。
+- **类型严格性**：整数默认 `require_strict_int`/非负/正变体（拒绝 `bool`、`float`、字符串隐式转换）；布尔须严格 `bool`；非实体标识（科技、政策、物品、建筑、索引、信条、`tech` 等）经 `require_non_entity_identifier` 保留原生类型——原生 `int` 原样，非空字符串去首尾空白后保留（建筑标识的非负整数校验更严，负数前拒）；核心域字面量使用 `require_literal_str` 严格区分大小写、禁止隐式转换；领域域 `_enum` 按 M2 大写规则先 `strip().upper()` 再匹配（§6.1.4 表内标注）。
+- **外带令牌拦截**：`precheck_raw_command_params` 复用 E3 `ensure_pure_json_payload` 与 `assert_no_embedded_confirm_token`，对 `params` 顶层及任意嵌套层（含大小写、驼峰、空白变体）出现 `confirm_token` 类键直接前拒 `EMBEDDED_CONFIRM_TOKEN_FORBIDDEN`；规范化交易/投票嵌套字典时再次执行同一令牌扫描。
+- **未知工具/错类**：`mcp_tool_name` 不在 26 路路由表报 `UNKNOWN_TOOL`；`category` 与路由登记类别不符报 `INVALID_PARAMS`（「命令类别与工具路由不符」）。
+
+#### 6.1.3 13 类 `AtomicCommandCategoryEnum` 覆盖汇总
+
+| 序 | 分类（`AtomicCommandCategoryEnum`） | 入口数 | 对应 M2 写入口 |
+| :---: | :--- | :---: | :--- |
+| 1 | `UNIT_STEP` | 1 | `execute_unit_step` |
+| 2 | `UNIT_PROMOTE` | 1 | `promote_unit` |
+| 3 | `UNIT_MISSION` | 1 | `execute_unit_mission` |
+| 4 | `CITY_PRODUCTION` | 1 | `set_city_production` |
+| 5 | `CITY_PURCHASE` | 1 | `purchase_city_asset` |
+| 6 | `CITY_CITIZENS_AND_STATUS` | 4 | `execute_city_attack`、`manage_city_status`、`manage_city_citizens`、`manage_city_queue_and_buildings` |
+| 7 | `CITY_CAPTURE_RESOLVE` | 1 | `resolve_city_capture` |
+| 8 | `TECH_AND_POLICY` | 2 | `set_research_tech`、`adopt_policy` |
+| 9 | `RELIGION_AND_IDEOLOGY` | 6 | `found_pantheon`、`found_or_enhance_religion`、`set_faith_purchase_preference`、`choose_ideology`、`choose_free_great_person`、`choose_archaeology_action` |
+| 10 | `DIPLOMACY_DEAL_AND_ACTION` | 2 | `propose_or_execute_deal`、`execute_diplomacy_action` |
+| 11 | `DIPLO_PROMPT_RESPONSE` | 1 | `respond_to_diplo_prompt` |
+| 12 | `CITY_STATE_ACTION` | 1 | `execute_city_state_action` |
+| 13 | `WORLD_SYSTEMS` | 4 | `manage_trade_unit`、`manage_espionage`、`execute_world_congress_action`、`manage_great_works` |
+| — | **合计** | **26** | `WRITE_COMMAND_ROUTES`（`CORE_WRITE_ROUTES` 12 路 + `DOMAIN_WRITE_ROUTES` 14 路，导入期断言 26 路互不重复且类别集合恰等于 `AtomicCommandCategoryEnum` 全集） |
+
+#### 6.1.4 26 路写入口对照表（按 `WRITE_COMMAND_ROUTES` 登记顺序）
+
+| 序 | 分类（`AtomicCommandCategoryEnum`） | M2 写入口（`mcp_tool_name`） | 顶层实体/坐标槽位 | 成功判定字段（结果 DTO） | 双轨参数与嵌套实体槽规则 |
+| :---: | :--- | :--- | :--- | :--- | :--- |
+| 1 | `UNIT_STEP` | `execute_unit_step` | `actor_ref`→`unit_id`；`target_ref`（坐标源）；`target_x`/`target_y` | `executed`（`ActionExecutionResultDTO`） | `params` 仅 `unit_id`、`action_type`、`target_x`、`target_y`、`allow_declare_war`；`action_type` 严格 `ActionTypeLiteral`（`MOVE_STEP`、`MELEE_ATTACK`、`RANGE_ATTACK`、`AIR_STRIKE`、`SETUP_FOR_RANGED`、`FORTIFY`、`HEAL`、`SKIP_TURN`）；单位为本方可见 `OUR_UNIT`（`actor_ref` 与 `unit_id` 合并）；坐标由顶层、`params`、`target_ref` 三方合并必填且一致；`allow_declare_war` 严格布尔默认 `False` |
+| 2 | `UNIT_PROMOTE` | `promote_unit` | `actor_ref`→`unit_id` | `promoted`（`PromoteUnitResultDTO`） | `params` 仅 `unit_id`、`promotion`；不接受 `target_ref` 与顶层坐标；本方可见 `OUR_UNIT`；`promotion` 为非实体标识（原生 `int` 或去空白非空 `str`，保留类型） |
+| 3 | `UNIT_MISSION` | `execute_unit_mission` | `actor_ref`→`unit_id`；`target_ref`（坐标源）；`target_x`/`target_y` | `executed`（`UnitMissionResultDTO`；额外要求 `applied=True`） | `params` 仅 `unit_id`、`mission_category`、`build_type`、`allow_declare_war`、`settle_delay_sec`、`target_x`、`target_y`；`mission_category` 严格 `UnitMissionCategoryLiteral`（31 值）；本方可见 `OUR_UNIT`；定向任务 `SWAP_UNITS`、`REBASE`、`AIR_SWEEP`、`NUKE`、`PARADROP`、`AIRLIFT`、`EMBARK` 必填坐标，其余可选但三源须一致；`BUILD_IMPROVEMENT` 或显式给出时 `build_type` 须非空串；`settle_delay_sec` 可选正有限数；`allow_declare_war` 默认 `False`；`UPGRADE` 额外执行升级源准备与确认后登记（§6.1.5） |
+| 4 | `CITY_PRODUCTION` | `set_city_production` | `actor_ref`→`city_id` | `executed`（`SetProductionResultDTO`） | `params` 仅 `city_id`、`order_category`、`item`、`clear_queue`；不接受 `target_ref` 与顶层坐标；本方可见 `OUR_CITY`；`order_category` 严格 `OrderCategoryLiteral`（`BUILDING`、`UNIT`、`PROJECT`、`PROCESS`）；`item` 非实体标识；`clear_queue` 严格布尔默认 `True` |
+| 5 | `CITY_PURCHASE` | `purchase_city_asset` | `actor_ref`→`city_id`；`target_ref`/`target_x`/`target_y`（仅 `PLOT`） | `purchased`（`PurchaseItemResultDTO` 或 `PurchasePlotResultDTO`） | `params` 仅 `city_id`、`asset_kind`、`item`、`yield_type`、`target_x`、`target_y`；`asset_kind` 严格 `BUILDING`/`UNIT`/`PLOT`；`yield_type` 严格 `GOLD`/`FAITH` 默认 `GOLD`；本方可见 `OUR_CITY`；`PLOT` 分支要求 `yield_type=GOLD`、`item` 省略或为 `None`，三源合并坐标必填，结果模型 `PurchasePlotResultDTO`；`BUILDING`/`UNIT` 分支拒绝坐标（顶层与参数坐标均不得给出）、必填非实体标识 `item`，结果模型 `PurchaseItemResultDTO` |
+| 6 | `CITY_CITIZENS_AND_STATUS` | `execute_city_attack` | `actor_ref`→`city_id`；`target_ref`（坐标源）；`target_x`/`target_y` | `executed`（`CityAttackResultDTO`） | `params` 仅 `city_id`、`allow_declare_war`、`target_x`、`target_y`；本方可见 `OUR_CITY`；坐标三源合并必填一致；`allow_declare_war` 默认 `False`；回显另核对 `action_type == "CITY_RANGE_ATTACK"` |
+| 7 | `CITY_CITIZENS_AND_STATUS` | `manage_city_status` | `actor_ref`→`city_id` | `executed`（`ManageCityStatusResultDTO`；额外要求 `applied=True`） | `params` 仅 `city_id`、`action`；本方可见 `OUR_CITY`；`action` 严格 `CityStatusActionLiteral`（`ANNEX_PUPPET`、`START_RAZE`、`STOP_RAZE`）；不接受 `target_ref` 与坐标 |
+| 8 | `CITY_CITIZENS_AND_STATUS` | `manage_city_citizens` | `actor_ref`→`city_id`；`TOGGLE_PLOT` 另接受 `target_ref`（坐标源）与顶层 `target_x`/`target_y` | `executed`（`ManageCityCitizensResultDTO`；额外要求 `applied=True`） | `params` 仅 `city_id`、`operation`、`plot_index`、`x`、`y`、`building`、`focus_type`、`avoid_growth`、`enabled`；`operation` 严格 `CityCitizenOperationLiteral`（`TOGGLE_PLOT`、`ADD_SPECIALIST`、`REMOVE_SPECIALIST`、`REMOVE_SLACKER`、`SET_FOCUS`、`SET_AVOID_GROWTH`、`SET_MANUAL_SPECIALISTS`、`RESET_CITIZENS`）；本方可见 `OUR_CITY`；非 `TOGGLE_PLOT` 拒绝 `target_ref` 与坐标；`TOGGLE_PLOT` 要求 `plot_index` 与坐标（`params.x`/`y`、顶层 `target_x`/`target_y`、`target_ref` 坐标三源合并一致）严格二选一，坐标改名为 `x`/`y`；`ADD_SPECIALIST`/`REMOVE_SPECIALIST` 必填 `building`（非负 int 或非空 str）；`SET_FOCUS` 必填 `focus_type`（非实体标识）；`SET_AVOID_GROWTH` 必填 `avoid_growth` 严格布尔；`SET_MANUAL_SPECIALISTS` 必填 `enabled` 严格布尔；`REMOVE_SLACKER`/`RESET_CITIZENS` 无附加字段；其他操作专属键非空即前拒 |
+| 9 | `CITY_CITIZENS_AND_STATUS` | `manage_city_queue_and_buildings` | `actor_ref`→`city_id` | `executed`（`ManageCityQueueBuildingResultDTO`；额外要求 `applied=True`） | `params` 仅 `city_id`、`operation`、`queue_index`、`building`；`operation` 严格 `CityQueueBuildingOperationLiteral`（`POP_QUEUE_ITEM`、`SWAP_QUEUE_ITEM`、`SELL_BUILDING`）；本方可见 `OUR_CITY`；`SELL_BUILDING` 必填 `building`（非负 int 或非空 str）且 `queue_index` 须为空；其余两种操作必填 `queue_index` 非负 int 且 `building` 须为空 |
+| 10 | `CITY_CAPTURE_RESOLVE` | `resolve_city_capture` | `actor_ref`→`city_id`（可选） | `executed`（`ResolveCityCaptureResultDTO`；额外要求 `applied=True`） | `params` 仅 `city_id`、`decision`；`decision` 严格 `CityCaptureDecisionLiteral`（`ANNEX`、`PUPPET`、`RAZE`、`LIBERATE`）；城市可省略（由 M2 依待决占领弹窗定位），显式给出时须为本方可见 `OUR_CITY`；不接受 `target_ref` 与坐标 |
+| 11 | `TECH_AND_POLICY` | `set_research_tech` | 无顶层实体/坐标槽 | `executed`（`SetResearchResultDTO`） | `params` 仅 `tech`（非实体标识，int 或非空 str，去空白保留）；拒绝 `actor_ref`、`target_ref` 与顶层坐标；纯原生字段，不访问视野缓存 |
+| 12 | `TECH_AND_POLICY` | `adopt_policy` | 无顶层实体/坐标槽 | `adopted`（`AdoptPolicyResultDTO`） | `params` 仅 `target`、`target_category`；`target` 非实体标识；`target_category` 严格 `PolicyTargetCategoryLiteral`（`POLICY`、`BRANCH`）默认 `POLICY`；拒绝全部顶层槽 |
+| 13 | `RELIGION_AND_IDEOLOGY` | `found_pantheon` | 无顶层实体/坐标槽 | `applied`（`FoundPantheonResultDTO`） | `params` 仅 `belief`（非负 int 或非空 str）；拒绝全部顶层槽；不需视野缓存 |
+| 14 | `RELIGION_AND_IDEOLOGY` | `found_or_enhance_religion` | `target_ref`→我方城/坐标源；顶层 `target_x`/`target_y`→`city_x`/`city_y` | `applied`（`FoundOrEnhanceReligionResultDTO`） | `params` 允许 `mode`、`religion`、`founder_belief`、`follower_belief`、`enhancer_belief`、`reformation_belief`、`pantheon_belief`、`bonus_belief`、`custom_name`、`city_x`、`city_y`；`mode` 为 `FOUND`/`ENHANCE`/`REFORMATION`（领域大写归一）；分支必填：`FOUND`→`religion`、`founder_belief`、`follower_belief`；`ENHANCE`→`follower_belief`、`enhancer_belief`；`REFORMATION`→`reformation_belief`；其他分支专属键非空前拒；宗教与信条标识为非负 int 或非空 str；`custom_name` 非空 str；`target_ref` 仅可为我方可见 `OUR_CITY` 并作坐标源；坐标由顶层 `target_x`/`target_y`、`city_x`/`city_y`、`target_ref` 合并成 `city_x`/`city_y`（可省略）；不接受 `actor_ref` |
+| 15 | `RELIGION_AND_IDEOLOGY` | `set_faith_purchase_preference` | 无顶层实体/坐标槽 | `applied`（`SetFaithPurchasePrefResultDTO`） | `params` 仅 `purchase_type`、`item`；`purchase_type` 去空白大写后经别名表归一：`NONE`/`PROMPT`/`NO_AUTOMATIC_FAITH_PURCHASE`→`NONE`，`SAVE_PROPHET`/`FAITH_PURCHASE_SAVE_PROPHET`→`SAVE_PROPHET`，`UNIT`/`FAITH_PURCHASE_UNIT`→`UNIT`，`BUILDING`/`FAITH_PURCHASE_BUILDING`→`BUILDING`，其余前拒；归一为 `UNIT` 或 `BUILDING` 时必填 `item`（非负 int 或非空 str），归一为 `NONE` 或 `SAVE_PROPHET` 时 `item` 非空即前拒；拒绝全部顶层槽 |
+| 16 | `RELIGION_AND_IDEOLOGY` | `choose_ideology` | 无顶层实体/坐标槽 | `applied`（`ChooseIdeologyResultDTO`） | `params` 仅 `is_revolution`、`ideology`；`is_revolution` 严格布尔默认 `False`；非革命或显式给出 `ideology` 时必填 `ideology`（非负 int 或非空 str）；拒绝全部顶层槽 |
+| 17 | `RELIGION_AND_IDEOLOGY` | `choose_free_great_person` | 无顶层实体/坐标槽 | `applied`（`ChooseGreatPersonResultDTO`） | `params` 仅 `unit_type`、`source_kind`；`unit_type` 必填非负 int 或非空 str；`source_kind` 可选 `FREE`/`FAITH`/`MAYA`（领域大写归一）；拒绝全部顶层槽 |
+| 18 | `RELIGION_AND_IDEOLOGY` | `choose_archaeology_action` | `actor_ref`→`unit_id`（可选）；`target_ref`（坐标源，可选）；顶层 `target_x`/`target_y`→`plot_x`/`plot_y`（可选） | `applied`（`ChooseArchaeologyResultDTO`） | `params` 仅 `choice`、`unit_id`、`plot_x`、`plot_y`；`choice` 为 `1..5` 原生 int 或 5 值枚举 `LANDMARK`/`ARTIFACT_PLAYER1`/`ARTIFACT_PLAYER2`/`CULTURAL_RENAISSANCE`/`WRITTEN_ARTIFACT`（领域大写归一）；`unit_id` 经 `actor_ref`/参数合并为本方可见 `OUR_UNIT`（可省略）；坐标由顶层、`plot_x`/`plot_y`、`target_ref` 坐标合并成 `plot_x`/`plot_y`（可省略） |
+| 19 | `DIPLOMACY_DEAL_AND_ACTION` | `propose_or_execute_deal` | `target_ref`→`target_player_id` | `applied`（`ProposeDealResultDTO`） | `params` 仅 `target_player_id`、`deal_spec`、`evaluate_only`、`evaluate_mode`、`is_peace_negotiation`、`close_after`；目标玩家必填（`target_ref` 与 `target_player_id` 合并）；`evaluate_only` 严格布尔默认 `False`，为 `True` 直接前拒「写入通道不接受 evaluate_only=True」；`is_peace_negotiation`/`close_after` 严格布尔默认 `False`/`True`；`deal_spec` 必填原生字典，仅 `from_us`/`from_them` 两个原生条目列表，议和才允许双空，非议和不得为空；条目键仅 `type`（别名 `item_type`）、`amount`（别名 `gold`、`gpt`、`gold_per_turn`）、`resource`（别名 `resource_type`、`resource_id`）、`x`（别名 `city_x`）、`y`（别名 `city_y`）、`duration`、`city_id`、`third_party_player_id`、`third_party_team`，空值别名视缺失、非空别名须类型与值一致；`type` ∈ 13 值 `DealItemTypeLiteral`；`amount`/`x`/`y` 严格 int；`duration` 正整数；`resource` 非负 int 或非空 str；`third_party_team` 非负 int；嵌套实体槽：`from_us[].city_id` 须为活跃玩家当前视野可见 `OUR_CITY`，`from_them[].city_id` 须为目标玩家当前视野可见 `ENEMY_CITY`，若同时给出 `x`/`y` 须与该城坐标一致，`third_party_player_id` 按玩家域；规范化经 `DealSpecDTO` 复验并 `exclude_none`；`evaluate_mode` 可选 `EQUALIZE`/`WHAT_AI_WANTS`/`WHAT_AI_GIVES`；下发强制 `evaluate_only=False`，回显核对原始与模型 `evaluate_only` 均为 `False` |
+| 20 | `DIPLOMACY_DEAL_AND_ACTION` | `execute_diplomacy_action` | `target_ref`→`target_player_id` | `applied`（`DiplomacyActionResultDTO`） | `params` 仅 `target_player_id`、`action_type`、`extra_params`；目标玩家必填合并；`action_type` 为 `DiplomacyActionTypeLiteral` 10 值（`DECLARE_WAR`、`MAKE_DOF`、`DENOUNCE`、`DEMAND`、`COOP_WAR_OFFER`、`SHARE_INTRIGUE`、`DISCUSS_DONT_SETTLE`、`DISCUSS_STOP_DIGGING`、`DISCUSS_STOP_RELIGION`、`DISCUSS_STOP_SPYING`，领域大写归一）；`extra_params` 可省略或原生字典，仅允许 `deal_spec`、`third_party_player_id`、`plotter_id`、`intrigue_type`、`close_after`；`DEMAND` 须必填 `extra_params.deal_spec` 且 `from_them` 非空，其他动作若给出 `deal_spec` 按非空 `DealSpecDTO` 规范化；`COOP_WAR_OFFER` 须提供 `third_party_player_id`（玩家域）且不得等于目标玩家；`plotter_id` 玩家域；`intrigue_type` 非负 int；`close_after` 严格布尔；仅非空 `extra_params` 进入原生参数 |
+| 21 | `DIPLO_PROMPT_RESPONSE` | `respond_to_diplo_prompt` | `target_ref`→`target_player_id`（可选） | `applied`（`RespondDiploPromptResultDTO`） | `params` 仅 `response_action`、`counter_deal_spec`、`response_index`、`target_player_id`、`event_name`、`data2`、`leave_after`；`response_action` 为 `DiploPromptResponseActionLiteral` 8 值（`ACCEPT_DEAL`、`REJECT_DEAL`、`COUNTER_DEAL`、`EQUALIZE_DEAL`、`REFUSE_DEMAND`、`REFUSE_REQUEST`、`DISCUSS_RESPONSE`、`LEAVE`，领域大写归一）；目标玩家可选合并；`response_index` 可选正整数；`event_name` 可选非空 str；`data2` 可选严格 int；`leave_after` 可选严格布尔；`COUNTER_DEAL` 或显式给出 `counter_deal_spec` 时必填并按 `DealSpecDTO` 规范化（非空；嵌套 `city_id` 同交易规则：`from_us` 我方可见城、`from_them` 目标玩家可见敌城） |
+| 22 | `CITY_STATE_ACTION` | `execute_city_state_action` | `target_ref`→`minor_player_id`；`GIFT_UNIT` 时 `actor_ref`→`unit_id`；`GIFT_TILE_IMPROVEMENT` 时顶层 `target_x`/`target_y`→`plot_x`/`plot_y` | `applied`（`CityStateActionResultDTO`） | `params` 仅 `minor_player_id`、`action_type`、`gold_amount`、`unit_id`、`plot_x`、`plot_y`、`disable`；`action_type` 为 10 值 `CityStateActionTypeLiteral`（`GIFT_GOLD`、`GIFT_UNIT`、`GIFT_TILE_IMPROVEMENT`、`PLEDGE_PROTECTION`、`REVOKE_PROTECTION`、`BULLY_GOLD`、`BULLY_UNIT`、`BUYOUT`、`MAKE_PEACE`、`TOGGLE_UNIT_SPAWNING`，领域大写归一）；`minor_player_id` 必填合并玩家（字符串仅接受城邦）；分支专属键非空即前拒：`GIFT_GOLD`→`gold_amount` 正整数；`GIFT_UNIT`→`unit_id` 本方可见 `OUR_UNIT` 合并；`GIFT_TILE_IMPROVEMENT`→顶层 `target_x`/`target_y` 与 `plot_x`/`plot_y` 合并必填成 `plot_x`/`plot_y`（`target_ref` 不作坐标源）；`TOGGLE_UNIT_SPAWNING`→可选 `disable` 严格布尔；其余 6 个动作无附加字段 |
+| 23 | `WORLD_SYSTEMS` | `manage_trade_unit` | `actor_ref`→`unit_id`；`target_ref`（`CHANGE_HOME_CITY`→`target_city_id`，`ESTABLISH_ROUTE`→坐标源）；顶层 `target_x`/`target_y` | `applied`（`ManageTradeUnitResultDTO`） | `params` 仅 `unit_id`、`operation`、`target_city_id`、`target_x`、`target_y`、`trade_connection_type`；`operation` 为 `ESTABLISH_ROUTE`/`CHANGE_HOME_CITY`；`unit_id` 必填本方可见 `OUR_UNIT` 合并；`ESTABLISH_ROUTE`：`target_city_id` 非空前拒，坐标三源合并（含 `target_ref` 坐标）必填一致，可选 `trade_connection_type`（非负 int 或非空 str）；`CHANGE_HOME_CITY`：`trade_connection_type` 非空前拒，母城由 `target_ref`/`target_city_id` 合并为本方可见 `OUR_CITY`，坐标（顶层或参数）与母城至少给一、同时给出须与母城坐标一致 |
+| 24 | `WORLD_SYSTEMS` | `manage_espionage` | 仅 `STEAL_TECH` 接受 `target_ref`→`target_player_id`；无 `actor_ref` 与顶层坐标 | `applied`（`ManageEspionageResultDTO`） | `params` 仅 `operation`、`agent_index`、`target_player_id`、`target_city_id`、`plotter_player_id`、`as_diplomat`、`tech`、`intrigue_type`；`operation` 为 `MOVE_SPY`/`STAGE_COUP`/`STEAL_TECH`/`SHARE_INTRIGUE`；分支外键非空前拒；`MOVE_SPY`：`agent_index` 非负 int，`target_player_id` 与 `target_city_id` 同时省略或同为原生 `-1`（回藏身处哨兵），否则二者须同时给出且不得混用 `-1`，玩家按玩家域、城市按归属解析（目标为活跃玩家→本方可见 `OUR_CITY`；目标为已登记城邦且城市为原生整数→允许并校验不与其他归属已登记城市同号；其他→目标玩家可见 `ENEMY_CITY`），`as_diplomat` 严格布尔默认 `False`；`STAGE_COUP`：仅 `agent_index` 非负 int；`STEAL_TECH`：`tech` 必填非负 int 或非空 str，`target_player_id` 可选（允许 `target_ref` 来源）；`SHARE_INTRIGUE`：`target_player_id` 必填但拒绝 `target_ref`，`plotter_player_id` 可选玩家域，`intrigue_type` 可选严格 int |
+| 25 | `WORLD_SYSTEMS` | `execute_world_congress_action` | 仅 `DIPLO_VOTE` 接受 `target_ref`→`target_player_id`；无 `actor_ref` 与顶层坐标 | `applied`（`WorldCongressActionResultDTO`） | `params` 仅 `operation`、`resolution_type`、`choice`、`resolution_id`、`target_player_id`、`abstain`、`allocations`、`votes`、`direction`；`operation` 为 `PROPOSE_ENACT`/`PROPOSE_REPEAL`/`VOTE`/`DIPLO_VOTE`；分支外键非空前拒；`PROPOSE_ENACT`：`resolution_type` 必填非负 int 或非空 str，可选 `choice` 严格 int；`PROPOSE_REPEAL`：`resolution_id` 必填非负 int；`DIPLO_VOTE`：`target_player_id` 必填合并；`VOTE` 三分支：`abstain=True`→拒绝 `resolution_id`/`direction`/`choice`/`allocations`，可选 `votes` 正整数；否则 `allocations` 非空时→拒绝 `resolution_id`/`direction`/`choice`/`votes`，逐项仅 `direction`（默认 `ENACT`，`ENACT`/`REPEAL`）、`resolution_id` 非负 int、`votes` 非零严格 int（负票保留原义）、`choice` 严格 int（默认 `-1`）；否则单条投票：`resolution_id` 非负 int 与 `votes` 非零严格 int 必填，`direction` 可选 `ENACT`/`REPEAL`，`choice` 可选严格 int |
+| 26 | `WORLD_SYSTEMS` | `manage_great_works` | `MOVE`：`actor_ref`→`from_city_id`、`target_ref`→`to_city_id`；`SWAP`：`target_ref`→`partner_player_id`；`SET_SWAPPABLE` 无顶层槽；无顶层坐标 | `applied`（`ManageGreatWorksResultDTO`） | `params` 仅 `operation`、`from_city_id`、`from_building`、`from_slot`、`to_city_id`、`to_building`、`to_slot`、`work_class`、`work_index`、`partner_player_id`、`your_work_index`、`their_work_index`；`operation` 为 `MOVE`/`SET_SWAPPABLE`/`SWAP`；分支外键非空前拒；`MOVE`：两端城市 `from_city_id`/`to_city_id` 分别为本方可见 `OUR_CITY`（合并 `actor_ref`/`target_ref`），`from_building`/`to_building` 非负 int 或非空 str，`from_slot`/`to_slot` 非负 int；`SET_SWAPPABLE`：`work_class` 必填非负 int 或非空 str，`work_index` 必填严格 int 且 `>= -1`；`SWAP`：`partner_player_id` 必填合并玩家，`your_work_index`/`their_work_index` 非负 int |
+
+#### 6.1.5 明确排除项与领域回执核对
+
+- **`end_turn` 不入表**：结束回合独占 `end_turn_and_wait_sync` 收尾通道（§5.4，经共享确认内核发起，`allow_post_confirm_controlled_result=True`）；以 `mcp_tool_name="end_turn"` 调用 `execute_command` 会在路由查找得到 `UNKNOWN_TOOL` 前拒回执。
+- **快照不入表**：`save_turn_snapshot` / `load_turn_snapshot` 仅为 `DeterministicGameAdapter` 测试扩展（§5.5），不在 `WRITE_COMMAND_ROUTES`；经 `execute_command` 调用同样 `UNKNOWN_TOOL`。
+- **切 LIVE 不入表**：`switch_to_live` 不属于 13 类写路由、不是任何端口方法，经 `execute_command` 调用为 `UNKNOWN_TOOL`；路由表导入期断言无任何含 `snapshot` 或 `switch_to_live`/`end_turn` 的工具名。
+- **`evaluate_only=True` 拒绝**：`propose_or_execute_deal` 写入路由明确拒绝 `evaluate_only=True`（`INVALID_PARAMS`），且下发参数恒为 `evaluate_only=False`；询价仅属通道 B 的独立只读工具 `evaluate_diplomatic_deal`。
+- **OK 回包领域核对**（`build_domain_write_evaluator` + `make_standard_write_evaluator`）：内核先经 `validate_strict_write_ok_outcome` 做纯 JSON、`strict=True` 重建与严格类型相等核验，再由评估器核对：① `success_field`（`executed`/`applied`/`purchased`/`adopted`/`promoted`）在原始载荷与模型中均为严格布尔 `True`；② `raw` 或模型中若存在 `timed_out`，须为布尔且不为 `True`（否则 `WRITE_SETTLE_TIMED_OUT` 未决）；③ `success_field=True` 时 `error_reason` 不得非空（否则 `WRITE_OUTCOME_CONTRADICTORY`）；`success_field=False` 无零副作用证明（`WRITE_EXECUTION_UNCONFIRMED`）或缺失/类型非法（`WRITE_SUCCESS_FIELD_MISSING`/`WRITE_SUCCESS_FLAG_INVALID`）均判 `AMBIGUOUS_FAULT`，绝不伪造成功；④ `UNIT_MISSION`、`manage_city_status`、`manage_city_citizens`、`manage_city_queue_and_buildings`、`resolve_city_capture` 五路额外核对原始与模型 `applied` 均为 `True`；⑤ 按 `_CONTRACTS` 逐路核对回显字段与请求参数（严格类型相等，可空字段允许 `None`；字符串项目标识如 `item_type`、`build_type`、`tech_type`、`promotion_type` 按 `strip().upper()` 规范化比对），特殊核对包括：`purchase_city_asset` 购地比对 `x`/`y` 与请求坐标（原始若含 `target_x`/`target_y` 一并核对），购买建筑/单位比对 `item_category==asset_kind`、`yield_type`、`item_type`；`execute_city_attack.action_type == "CITY_RANGE_ATTACK"`；`manage_city_citizens` 的 `avoid_growth` 与 `enabled`（模型 `no_auto_assign_specialists`）；`execute_unit_mission` 建造任务回显非空 `build_type` 比对；带 `unit_id` 且存在 `unit_after` 时（非升级路线）核对 `unit_after.unit_id`；带 `city_id` 且存在 `city_after`/`city_summary_after` 时核对其中 `city_id`；`propose_or_execute_deal` 核对原始与模型 `evaluate_only` 均为 `False`；领域核验失败统一 `WRITE_DOMAIN_VALIDATION_FAILED` 未决。
+- **回执内容提取**：`summary` 为 `_CONTRACTS` 固定中文摘要（如「单位行动已执行」「城市购买已完成」「外交交易已执行」）；`delta_observation` 取 `_DELTA_FIELDS` 白名单中 `exclude_unset=True, exclude_none=True` 的实测差异，过滤空串/空字典/空列表与空战术增量，`ChooseGreatPersonResultDTO` 额外补 `unit_id`/`unit_type`；`derived_pending_prompts` 仅列有证据的待决项（`target_city_after.captured is True` → `PENDING_CITY_CAPTURE`；`blocking_after` 或原始 `end_turn_status.blocking_type_name` 为真实阻塞名；`is_promotion_ready_after is True` → `ENDTURN_BLOCKING_UNIT_PROMOTION`；`free_techs_after > 0` → `ENDTURN_BLOCKING_FREE_TECH`；`free_policies_after > 0` → `ENDTURN_BLOCKING_FREE_POLICY`；按序去重，占位/空名过滤）；`new_turn_seq` 恒为 `None`（这些写回执无回合序号，交下一次同步获取）；无证据时分别为空字典、空列表、`None`。
+- **`UPGRADE` 衔接**：`execute_unit_mission` 且 `mission_category == "UPGRADE"` 时，发令前已取得 `UpgradeSource`（原单位回合身份、`EntityKey`、短码、原兵种）；确认提交成功（`COMMITTED`）后内核在同一操作锁内调用 `post_confirm_hook` → `record_confirmed_upgrade(state, source, reply, confirmation_sent=sent)`，以其完整原始回包、`unit_after`/`upgraded_unit_id` 与原单位核对；回执缺证时仅补读同回合 `get_turn_overview` 一次（沿用真实 `confirmation_sent`），禁止凭坐标猜关联；证据不足或冲突抛 `UPGRADE_EVIDENCE_CONFLICT`（保留真实确认位、已失效缓存、不可重发），确认成功则以待核 `UpgradeRecord` 暂存并在下一次成功同步时于新实体分号前继承短码（§4.1.4、§5.1.3）。
+
+### 6.2 零授权耦合铁律（`M4-R03` 决策 5）
+
+- **唯一入参契约**：`DeterministicGamePort.execute_command` 与 `DeterministicGameAdapter.execute_command` 的精确签名均为 `async def execute_command(self, command: AtomicGameCommandDTO) -> CommandExecReceiptDTO`，**仅接收 `AtomicGameCommandDTO`**，没有任何 `HighRiskGrantDTO`、授权列表、`grant_id`、风险域或额度形参。
+- **`AtomicGameCommandDTO` 字段与校验**：`command_id: str`（非空、无内部空白）、`category: AtomicCommandCategoryEnum`、`mcp_tool_name: str`（非空、无内部空白）、`actor_ref: str \| int \| None = None`、`target_ref: str \| int \| None = None`、`target_x: int \| None = None`、`target_y: int \| None = None`（拒 `bool`）、`params: dict[str, Any] = {}`。`actor_ref`/`target_ref` 必须为合法实体引用（短码或整数），`params` 须为纯 JSON；模型校验器 `_forbid_embedded_high_risk_grant` 递归拦截在 `params`（含任意嵌套）夹带 `HighRiskGrantDTO` 实例或其序列化字典/JSON 载荷，直接抛验证错误。
+- **适配器侧零授权职责**：不解析、不校验、不记账任何授权凭据；不进行风险等级判定、额度记账（`max_uses`/`max_gold_cost` 消费）、预览漂移比对、人审放行或三态核销账本——这些完全归属 `agent_graph` 独占闭环。高危授权已由上游在调用前完成核销决策；适配器无条件信任上游传入的已批准指令，只在服务端返回 `CONFIRM_REQUIRED` 时按 §6.3 协议级自动核销一次性 `confirm_token`。
+- **`HighRiskDomainEnum` 的唯一用途**：`KNOWN_HIGH_RISK_DOMAINS` 仅用作服务端返回的 `ConfirmRequiredDTO.risk_category` 字段白名单校验（必须属于 8 个枚举值之一），是**协议字段合法性检查**，不是授权判断；适配器不依据风险域决定是否放行、拒绝或扣减任何账本。
+- **命令执行职责边界**：仅做参数规范化、实体短码解析、本地前拒、确认令牌闭环、领域回执核对、缓存失效与升级证据登记；不生成或改写上层决策内容。
+
+### 6.3 高危两步 `confirm_token` 自动核销闭环与 8 大确认域
+
+#### 6.3.1 8 大确认域（`HighRiskDomainEnum` / `RiskCategoryLiteral` / `KNOWN_HIGH_RISK_DOMAINS`）
+
+八域与 `schemas.orchestrator.HighRiskDomainEnum`、`schemas.common.RiskCategoryLiteral` 及 `layer2_write_faults.KNOWN_HIGH_RISK_DOMAINS` 严格 1:1 同名，**按 M2 服务响应触发**（是否索令与返回何域完全由服务端决定，适配器不预判）：
+
+| 序 | 高危确认域（`HighRiskDomainEnum`，与 `RiskCategoryLiteral` 1:1） | 触发与说明 |
+| :---: | :--- | :--- |
+| 1 | `DECLARE_WAR` | 服务端对可能引发宣战的写操作返回 `CONFIRM_REQUIRED` 时使用（如宣称/涉战分支由 M2 判定） |
+| 2 | `CITY_PURCHASE` | 城市购买类写操作（如 `purchase_city_asset`）由服务端触发的二次确认域 |
+| 3 | `END_TURN` | `end_turn_and_wait_sync` 经共享内核提交 `end_turn` 时，服务端索令返回的确认域 |
+| 4 | `UNIT_MISSION_HIGH_RISK` | 单位高危任务（如 `execute_unit_mission` 的高危任务分支）由服务端触发的确认域 |
+| 5 | `CITY_DESTRUCTIVE` | 城市破坏性操作（如焚城/破坏性城市状态动作等）由服务端触发的确认域 |
+| 6 | `IDEOLOGY_REVOLUTION` | 意识形态革命类选择（如 `choose_ideology` 的革命分支）由服务端触发的确认域 |
+| 7 | `DIPLOMACY_HIGH_RISK` | 高危外交交易或行动（如 `propose_or_execute_deal`/`execute_diplomacy_action` 的宣战、交易等）由服务端触发的确认域 |
+| 8 | `ESPIONAGE_COUP` | 间谍政变类操作（如 `manage_espionage` 的 `STAGE_COUP`）由服务端触发的确认域 |
+
+#### 6.3.2 两步确认令牌自动核销闭环（`WriteConfirmationKernel.execute_in_operation`）
+
+共享 `WriteConfirmationKernel` 每套 bundle 仅构造一个，由 `CommandExecutionOperations`（全部 26 路写）与 `TailSyncOperations`（`end_turn`）共用；同一时刻仅一个写操作在共享 `AdapterState.operation()` 锁内执行，令牌只驻留当前协程栈帧局部变量，**绝不缓存到实例属性或写入任何持久状态**。
+
+1. **首次调用（不带令牌，`confirmation_sent=False`）**：
+   - 校验 `AdapterState.require_operation(tool_name)`（必须在共享操作锁内，否则 `OUTSIDE_OPERATION` 且保留 `confirmation_sent=False`），再次 `assert_not_isolated`，并对 `request.arguments` 做本地前拒（非原生 `dict` → `INVALID_WRITE_ARGUMENTS`；非纯 JSON → `NON_JSON_WRITE_ARGUMENTS`；外带令牌 → `EMBEDDED_CONFIRM_TOKEN_FORBIDDEN`），均零下行返回三假拒绝回执。
+   - 克隆纯 JSON 入参为 `canonical_args`，在操作级 SDK 日志脱敏上下文内调用 `state.call_tool(tool_name, 克隆参数, expected_model, timeout_sec, confirmation_sent=False)`。
+   - 首次回包分派：
+
+| 首次回包 | 校验与处理 | 结果 |
+| :--- | :--- | :--- |
+| 回包容器/工具名非法 | `WRITE_FIRST_OUTCOME_INVALID` | 首阶段故障（§6.4 ③，隔离） |
+| `READ_ONLY_BLOCKED` | `_validate_read_only_blocked_outcome` 严格核对 `ReadOnlyBlockedDTO`（`executed is False`、`blocked_by == "READ_ONLY_MODE"`、`tool_name` 一致、`error_reason` 一致，兼容原始字典/ToolErrorDTO 形态）；损坏报 `WRITE_READ_ONLY_PAYLOAD_INVALID` | 合法 → 三假拒绝回执，`error_code="READ_ONLY_MODE"`、`error_message=原因`，零失效、零隔离、零二发 |
+| `BUSINESS_REJECTED` | `_validate_business_rejected_outcome` 严格核对 `ToolErrorDTO`（含框架前拒路径：仅受控码 `UNKNOWN_TOOL`/`INVALID_PARAMS`，并借助特批 `E3-protocol` 的 `is_verified_framework_precheck_outcome` 协议凭证防手工伪造）；损坏报 `WRITE_BUSINESS_ERROR_PAYLOAD_INVALID` | 错误码属于 8 个零副作用证明码 `ZERO_SIDE_EFFECT_BUSINESS_ERROR_CODES`（`INVALID_PARAMS`、`UNKNOWN_TOOL`、`UNIT_NOT_FOUND`、`CITY_NOT_FOUND`、`NO_MOVES_LEFT`、`INSUFFICIENT_GOLD`、`CANNOT_UPGRADE`、`INVALID_TARGET`）→ 三假拒绝回执附 `error_code`/`error_message`，零失效、零隔离、零二发；**其余错误码（含 `LUA_EXECUTION_ERROR`、`LUA_RPC_ERROR`）不具零副作用证明**，以服务端报告的该错误码作为故障码转首阶段未决隔离故障 |
+| `OK` | `_settle_ok(..., confirmation_sent=False, call_count=1)`：先 `validate_strict_write_ok_outcome`，再领域评估器；`COMMITTED` 则造成功回执（`confirm_token_auto_consumed=False`）并 `state.invalidate()`；受控 `ZERO_SIDE_EFFECT_REJECTED` 仅在评估器给出时返回三假拒绝回执（E4 领域评估器不产生，E5 `end_turn` 由自身收尾评估器与开关承接）；`AMBIGUOUS_FAULT`/校验失败/评估器异常/钩子或回执构造失败按首阶段故障隔离 | 明确成功 → §6.4 ②；歧义/损坏/异常 → §6.4 ③ |
+| `CONFIRM_REQUIRED` | 进入二次确认阶段（见第 2 步） | — |
+| 未知受控态 | `WRITE_FIRST_OUTCOME_UNKNOWN` | 首阶段故障（§6.4 ③，隔离） |
+
+2. **校验 `CONFIRM_REQUIRED` 挑战载荷**（`validate_confirm_required_outcome`，全部在二次调用之前完成）：
+   - 先抽取回包中任意长度非空候选 `confirm_token` 并入局部脱敏集，再核验类型：`McpToolCallOutcome`、`kind is CONFIRM_REQUIRED`、工具名一致、`raw_payload` 为原生 `dict`、`confirm_required` 为 `ConfirmRequiredDTO`；纯 JSON 校验；原始字典必须显式含 8 个契约键 `requires_confirmation`、`status`、`tool_name`、`risk_category`、`confirm_token`、`expires_at_epoch`、`ttl_sec`、`action_summary`（可选 `preview_details` 须为 `dict`）。
+   - 字段值严格核验：`requires_confirmation is True`；`status == "CONFIRMATION_REQUIRED"`；`tool_name == 当前工具`；`risk_category` ∈ 8 大确认域白名单；`confirm_token` 为非空 `str` 且不含任何空白字符；`ttl_sec` 有限且 `> 0`；`expires_at_epoch` 有限；`action_summary` 为 `str`；随后 `ConfirmRequiredDTO.model_validate_json(json.dumps(raw, allow_nan=False), strict=True)` 并以严格类型比较器 `_strict_value_equal` 确认重建结果与 `reply.confirm_required` 完全一致。
+   - 任何非法/缺失/不一致分别报 `WRITE_CONFIRM_OUTCOME_INVALID`、`WRITE_CONFIRM_NON_JSON_PAYLOAD`、`WRITE_CONFIRM_INCOMPLETE`、`WRITE_CONFIRM_FIELD_INVALID`、`WRITE_CONFIRM_STRICT_FAILED`、`WRITE_CONFIRM_MISMATCH`，均按首阶段故障处理（`confirmation_sent=False`、隔离、**零二次调用**、零令牌外泄）。
+3. **唯一一次自动二次调用（原工具、原参数，仅附令牌）**：校验通过后把 `confirm_token` 追加进操作局部脱敏集；复制 `canonical_args` 并仅加入 `"confirm_token": confirm_dto.confirm_token`（其余工具名、参数、期望模型、超时完全不变）；发起 `state.call_tool(tool_name, confirm_args, expected_model, timeout_sec, confirmation_sent=True)`——**发起时即置 `confirmation_sent=True`**；调用在 `try/finally` 中执行，返回即 `confirm_args.clear()` 抹除局部令牌。适配器绝不发出第 3 次调用。
+4. **二次回包分派**（此阶段及之后任何异常/拒绝/不明均为 `confirmation_sent=True` 故障，见 §6.4 ④）：
+
+| 二次回包/事件 | 处理与故障码（均 `confirmation_sent=True`、隔离） |
+| :--- | :--- |
+| 协程取消 `asyncio.CancelledError` | 记录 `cancelled=True`、`phase="CONFIRM_CALL"`、`confirmation_sent=True` 未决台账，失效缓存，经脱敏后原样重抛取消 |
+| 调用异常/超时/EOF/断连 | `WRITE_CONFIRM_CALL_FAILED`，`phase="CONFIRM_CALL"` |
+| 回包容器或工具名非法 | `WRITE_CONFIRM_OUTCOME_INVALID` |
+| 再次 `CONFIRM_REQUIRED` | `CONFIRMATION_REPEATED_CHALLENGE`（严禁第三次发令） |
+| 确认后 `READ_ONLY_BLOCKED` | `POST_CONFIRM_READ_ONLY_BLOCKED` |
+| 确认后 `BUSINESS_REJECTED` | 以报告错误码为故障码（缺省 `POST_CONFIRM_BUSINESS_REJECTED`），不返回三假回执 |
+| 未知受控态 | `WRITE_CONFIRM_OUTCOME_UNKNOWN` |
+| `OK` | `_settle_ok(..., confirmation_sent=True, call_count=2)`：先 `state.invalidate()`；严格 OK 核验 + 领域评估；`COMMITTED` → 执行 `post_confirm_hook`（如升级登记）→ 构造 `ok=True`、`side_effect_committed=True`、`confirm_token_auto_consumed=True` 成功回执；后处理失败 `WRITE_POST_HOOK_FAILED`（`phase="POST_PROCESS"`）；回执构造失败 `WRITE_RECEIPT_BUILD_FAILED`；其余裁决（未提交/矛盾/歧义）→ `POST_CONFIRM_REJECTED` 或评估器错误码，`phase="POST_PROCESS"` |
+
+   - 仅 `end_turn`（`allow_post_confirm_controlled_result=True`）例外：二次确认后 `OK` 且评估器裁定 `ZERO_SIDE_EFFECT_REJECTED`（`BLOCKED`、`turn_ended=False`）时允许返回受控结果交 `TailSyncOperations` 产出 `BLOCKED_NOT_ENDED`，不转未决故障；其余 E4 写路由二次确认后一切未提交/拒绝均为 `confirmation_sent=True` 故障并隔离。
+5. **令牌零外传、零落日志闭环**：
+   - **内存**：令牌仅存当前协程局部变量（`confirm_args`、`confirm_dto`、局部脱敏列表），调用结束清空；`WriteConfirmationKernel` 实例只持有只增未决台账 `_unresolved`（`UnresolvedWriteRecord` 仅含脱敏 `command_id`、`tool_name`、`confirmation_sent`、`phase`、`reason_code`、`cancelled`，绝无令牌）。
+   - **返回值/异常**：`_sanitize_execution_outcome` 对返回给调用方的 `McpToolCallOutcome` 副本全字段脱敏；`_sanitize_pydantic_model`/`redact_write_data`/`redact_write_text` 对敏感键（`confirm_token`、`authorization`、`api_key`、`token`、`secret`、`password` 等精确名/后缀/前缀）与运行期令牌精确值递归脱敏；`GameAdapterFaultError` 的 `code`/`message`/`details`/`to_dict()` 经 `normalize_write_fault`/`_build_write_fault_error` 全量脱敏；回执由 `build_committed_receipt`/`build_rejected_receipt` 构造并脱敏；写确认相关日志（`_log_sanitized`）仅输出工具名、风险域、错误码、确认位，经 `redact_write_text` 处理。
+   - **纯 Layer 2 会话级 SDK 日志脱敏**：`AdapterState` 构造时建 `_SessionSdkLogFilter(config)`，持有配置静态凭据清单与脱敏重建策略；`AdapterState.call_tool` 首次下行前 `install()` 按身份挂载到 SDK 日志器白名单（`mcp.client.streamable_http`、`mcp.client.stdio`、`mcp.shared.jsonrpc_dispatcher`、`mcp.shared.dispatcher`、`client`、`httpx2`、`httpcore2.connection`、`httpcore2.http11`、`httpcore2.http2`、`httpcore2.proxy`、`httpcore2.socks`）；通过 `ContextVar(_SDK_LOG_OWNER)` 限定作用于本会话 Owner Task 及其子任务与无归属 SDK 日志，重写 `record.msg` 并清空 `exc_text`/`stack_info` 为占位符，仅保留日志级别；未装配内核重建策略前使用 `_hide_sdk_log` 隐藏整段内容；会话 Owner 真正结束后 `release_after_owner` 卸载，适配器被 GC 时 `weakref.finalize` 兜底。
+   - **纯 Layer 2 操作级 SDK 日志脱敏**：`WriteConfirmationKernel.__init__` 向 `state._register_sdk_log_rebuilder(_rebuild_sdk_log)` 注册无状态重建策略；`execute_in_operation` 在首次调用、挑战校验与二次确认全程以 `_redact_sdk_write_logs(weakref.ref(操作敏感值列表), state._sdk_logs)` 临时挂载 `_WriteLogFilter`，在日志分发前经 `_rebuild_sdk_log` 按 SDK 固定语法重建：`httpx2` 仅保留方法、脱敏后配置端点摘要与状态码（端点仅取配置 URL，隐藏 userinfo/query/fragment，拒绝上游新地址）；`mcp.client.streamable_http` 消息仅保留 `jsonrpc=2.0`、纯数字请求 `id`、白名单 `method`、白名单工具名与白名单参数键名（`deal_spec`、`confirm_token`、`authorization`、`api_key`、`password`），绝不拼接原始载荷；随后以 `redact_write_text` 叠加操作级密钥（含运行期 `confirm_token`）精确遮盖；无法解析或格式化异常时整条替换为固定隐藏文案，确保运行期确认令牌不进入任何 SDK 日志、异常文本或堆栈输出，且不改变第三方库行为。
+
+### 6.4 三态回执、故障严格二分（`P1-D5`）与未决写隔离恢复
+
+#### 6.4.1 `CommandExecReceiptDTO` 与结算模型
+
+`CommandExecReceiptDTO` 字段：`command_id: str`（非空、无内部空白，原样保留调用方指令关联 ID）、`ok: bool`、`side_effect_committed: bool = False`、`confirm_token_auto_consumed: bool = False`、`summary: str = ""`、`delta_observation: dict[str, Any] = {}`、`derived_pending_prompts: list[str] = []`、`error_code: str | None = None`、`error_message: str | None = None`、`new_turn_seq: int | None = None`（`>= 0`，拒 `bool`）。内部结算以 `WriteSettlementStatus` 三态表示：`COMMITTED`（已提交）、`ZERO_SIDE_EFFECT_REJECTED`（可证明零副作用拒绝）、`AMBIGUOUS_FAULT`（结果不明）；`WriteExecutionResult` 记录 `status`、`tool_name`、`confirmation_sent`、`confirm_token_auto_consumed`、`call_count`（0/1/2）、脱敏 `outcome`、`verdict` 与可选 `receipt`。
+
+#### 6.4.2 三态回执与故障严格二分表（`P1-D5`）
+
+| 类别 | 触发条件（穷举） | 返回形态与关键字段 | `confirmation_sent` | 缓存/隔离/后续 |
+| :---: | :--- | :--- | :---: | :--- |
+| ① 二次确认发出前本地/规则前拒 | 离线前检失败：`UNKNOWN_TOOL`、`INVALID_PARAMS`（含未知键、无落点引用、来源冲突、错类、字面量/类型非法、实体不可见/歧义/归属不符、`evaluate_only=True`、`deal_spec` 非法等）、`EMBEDDED_CONFIRM_TOKEN_FORBIDDEN`；内核本地前拒 `INVALID_WRITE_ARGUMENTS`/`NON_JSON_WRITE_ARGUMENTS`/`EMBEDDED_CONFIRM_TOKEN_FORBIDDEN`；首发 `READ_ONLY_BLOCKED`（合法，`error_code="READ_ONLY_MODE"`）；首发 `BUSINESS_REJECTED` 且错误码属 8 个零副作用证明码 | `CommandExecReceiptDTO(command_id=原值, ok=False, side_effect_committed=False, confirm_token_auto_consumed=False, summary="", delta_observation={}, derived_pending_prompts=[], error_code=..., error_message=..., new_turn_seq=None)` | 不发确认（`False`；回执无此字段） | 零 MCP 下行（前检/内核本地前拒）或 1 次受控拒绝下行（只读拦截/零副作用业务拒绝）；不失效缓存（`invalidate_cache=False`）；不写未决台账、不隔离；`command_id` 经可信边界校验（空白/敏感明文拒绝） |
+| ② 明确成功 | 首发直接返回 `OK` 且严格核验/领域评估裁定 `COMMITTED`；或首发 `CONFIRM_REQUIRED` 经合法挑战校验后原工具原参数附令牌二次调用返回 `OK` 且裁定 `COMMITTED`（含升级 `post_confirm_hook` 成功） | `CommandExecReceiptDTO(command_id=原值, ok=True, side_effect_committed=True, confirm_token_auto_consumed=False（首发直接成功）或 True（二次确认成功）, summary=固定摘要, delta_observation=实测差异, derived_pending_prompts=实证待决项, error_code=None, error_message=None, new_turn_seq=None)` | 首发直接成功 `False`；二次确认成功 `True` | `state.invalidate()` 仅撤销视野与缓存（保留 `_turn`）；不隔离；`confirm_token_auto_consumed` **仅**二次确认成功时为 `True` |
+| ③ 首发阶段故障 | 首次调用异常/超时/断连（`WRITE_FIRST_CALL_FAILED`）；首发回包容器或工具名非法（`WRITE_FIRST_OUTCOME_INVALID`）；未知受控态（`WRITE_FIRST_OUTCOME_UNKNOWN`）；首发 `READ_ONLY_BLOCKED`/`BUSINESS_REJECTED` 载荷损坏（`WRITE_READ_ONLY_PAYLOAD_INVALID`/`WRITE_BUSINESS_ERROR_PAYLOAD_INVALID`）；首发业务拒绝码不在零副作用证明集（故障码取报告码，含 `LUA_EXECUTION_ERROR`/`LUA_RPC_ERROR`）；`CONFIRM_REQUIRED` 挑战载荷非法（`WRITE_CONFIRM_OUTCOME_INVALID`/`WRITE_CONFIRM_NON_JSON_PAYLOAD`/`WRITE_CONFIRM_INCOMPLETE`/`WRITE_CONFIRM_FIELD_INVALID`/`WRITE_CONFIRM_STRICT_FAILED`/`WRITE_CONFIRM_MISMATCH`）；首发 `OK` 严格核验失败（`WRITE_OK_OUTCOME_INVALID`/`WRITE_OK_NON_JSON_PAYLOAD`/`WRITE_OK_STRICT_FAILED`/`WRITE_OK_MISMATCH`）；评估器异常/非法/未提交（`WRITE_EVALUATOR_FAILED`/`WRITE_VERDICT_INVALID`/`WRITE_SUCCESS_FIELD_MISSING`/`WRITE_SUCCESS_FLAG_INVALID`/`WRITE_SETTLE_TIMED_OUT`/`WRITE_EXECUTION_UNCONFIRMED`/`WRITE_OUTCOME_CONTRADICTORY`/`WRITE_DOMAIN_VALIDATION_FAILED`）；钩子/回执构造失败（`WRITE_POST_HOOK_FAILED`/`WRITE_RECEIPT_BUILD_FAILED`）；首发取消（重抛 `CancelledError`，台账 `cancelled=True`） | **抛 `GameAdapterFaultError`**：`fault.confirmation_sent=False`、`fault.retryable=False`，保留 `tool_name`、故障码与脱敏 `details`（`phase` 为 `FIRST_CALL` 或 `POST_PROCESS`）；无回执 | `fault.confirmation_sent=False`：仅表明二次确认未发出，**不能据此断言未写** | `state.invalidate()`；向共享只增未决台账登记 `UnresolvedWriteRecord(confirmation_sent=False, phase="FIRST_CALL"/"POST_PROCESS", cancelled=...)` 并隔离；异常链切断；零自动重放 |
+| ④ 二次确认发起期间或之后的任何故障 | 二次调用发起后一切异常/超时/断连/EOF（`WRITE_CONFIRM_CALL_FAILED`）；二次回包容器或工具名非法（`WRITE_CONFIRM_OUTCOME_INVALID`）；重复索令（`CONFIRMATION_REPEATED_CHALLENGE`，零第三次调用）；确认后只读拦截（`POST_CONFIRM_READ_ONLY_BLOCKED`）；确认后业务拒绝（报告码或 `POST_CONFIRM_BUSINESS_REJECTED`）；未知受控态（`WRITE_CONFIRM_OUTCOME_UNKNOWN`）；确认后 `OK` 核验/评估/钩子/回执失败（`WRITE_OK_*`、`WRITE_EVALUATOR_FAILED`、`WRITE_VERDICT_INVALID`、`WRITE_POST_HOOK_FAILED`、`WRITE_RECEIPT_BUILD_FAILED`）或未提交/矛盾/歧义（`POST_CONFIRM_REJECTED` 或评估器错误码）；`UPGRADE_EVIDENCE_CONFLICT`（保留实际确认位）；二次调用中协程取消（重抛脱敏 `CancelledError`，台账 `cancelled=True`） | **抛 `GameAdapterFaultError`**：`fault.confirmation_sent=True`、`fault.retryable=False`，`phase` 为 `CONFIRM_CALL`（`POST_PROCESS` 为确认后处理阶段） | `fault.confirmation_sent=True` | `state.invalidate()`；未决台账登记 `confirmation_sent=True` 记录并隔离；**零自动重放、零第三次调用**；交上游只读复核对账，未对账前一切后续实际写入口被 `UNRESOLVED_WRITE_ISOLATED` 阻断 |
+
+入口与守卫边界说明：`execute_command` 的非 `AtomicGameCommandDTO` 入参抛 `ValueError`（非回执）；`operation()` 入场拒绝（`ADAPTER_UNAVAILABLE`/`STALE_BRANCH`）以及入场后先执行的 `assert_not_isolated`（`UNRESOLVED_WRITE_ISOLATED`，`confirmation_sent` 取共享台账是否曾有已发确认、`retryable=False`）均为故障而非回执，且发生在本地前拒之前（隔离状态下即使参数本身会被前拒也先报隔离故障）。`end_turn_and_wait_sync` 的 `end_turn` 提交同样适用本表 ③/④ 的确认位二分与隔离规则（`phase` 记录 `FIRST_CALL`/`CONFIRM_CALL`/`POST_PROCESS`，取消 `cancelled=True`）。
+
+#### 6.4.3 未决写隔离、对账与故障恢复
+
+- **只增脱敏台账**：`WriteConfirmationKernel.unresolved_writes` 返回 `tuple[UnresolvedWriteRecord, ...]` 不可变快照，`is_isolated` 表示是否存在任何未决记录；记录字段 `command_id: str | None`（脱敏，命中敏感或非法时为 `None`）、`tool_name: str`、`confirmation_sent: bool`、`phase: Literal["FIRST_CALL","CONFIRM_CALL","POST_PROCESS"]`、`reason_code: str`、`cancelled: bool = False`；绝不存储令牌。
+- **隔离守卫**：存在未决记录时 `assert_not_isolated` 以 `UNRESOLVED_WRITE_ISOLATED` 拒绝一切实际写入口——E4 全部 26 路 `execute_command`（先于前检，`tool_name` 取请求工具名）与 E5 `end_turn_and_wait_sync`（`tool_name="end_turn"`）共享同一台账；故障 `confirmation_sent` 为台账中任一记录曾发确认（`any(confirmation_sent)`），`details` 含 `unresolved_count`、`latest_tool_name`、`latest_phase`、`latest_reason_code`、`latest_confirmation_sent`、`latest_cancelled` 与脱敏 `latest_command_id`，消息与详情递归脱敏，`retryable=False`。
+- **取消保留未决事实**：`asyncio.CancelledError` 在首次或二次调用/后处理期间触发时立即失效缓存、登记 `cancelled=True` 未决记录（确认位按当时阶段）并脱敏重抛；不得吞取消，也不得自动重放。E5 已提交处于 `WAITING` 的等待/补读阶段取消不进入内核未决台账（`end_turn` 已结算），记录保持 `WAITING` 可续等（§5.4.5）。
+- **只读对账不被锁死**：未决隔离只阻断写下行；只读查询（`scan_turn_blockers`、`sync_turn_context`、`get_tactical_candidates`、通道 B 只读工具及快照测试扩展）仍可用于核对游戏态，确认原写是否结算；已确认写之后的后处理/补读故障同样保留真实 `confirmation_sent=True`，不降级为 `False`。
+- **零自动重放与唯一受控恢复**：适配器绝不自动重试、重放未决指令或透明重连复活会话；`FAULTED` 或关闭后调用快速 `ADAPTER_UNAVAILABLE`。唯一恢复路径为外层先依据只读对账结果核实原写是否结算（未决期间禁止带着未决写重发），随后 `aclose()` 回收旧 bundle 并显式 `create_game_adapter(...)` 重建新 bundle，重新 `sync_turn_context(...)` 后方可继续读写（§2.5.6）。适配器不替上游核销或释放任何授权账本，对账结论与后续授权处置由 `agent_graph`/控制面负责。
 
 ## 7. 异常矩阵、故障脱敏与面向下游子包的标准调用示例（待 V1-3b 续写）
 
