@@ -212,6 +212,11 @@ ORDERED_GAME_ADAPTER_TEST_NAMES: tuple[str, ...] = (
     "test_layer2_t1_public_write_confirmation.py",
     "test_layer2_t1_public_read_catalog.py",
     "test_layer2_t1_public_read_invoke.py",
+    "test_layer2_t2_dual_factory.py",
+    "test_layer2_t2_fault_rebuild.py",
+    "test_layer2_t2_snapshot_switch.py",
+    "test_layer2_t2_write_tail.py",
+    "test_layer2_t2_read_isolation.py",
 )
 
 # 可选上游零回归联动运行器清单（按 `AC-11.2` 要求的 6 套顺序固定）
