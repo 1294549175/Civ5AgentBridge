@@ -94,7 +94,7 @@
 
 - **上游零拉起**：在三个独立干净子进程中分别导入 `civ5_agent_console`、`civ5_agent_console.orchestrator` 与 `civ5_agent_console.orchestrator.ports`，`sys.modules` 中 `mcp`、`PIL`、`langgraph`、`llm_gateway` 命中数均为 0（实测：导入 `civ5_agent_console` 与 `civ5_agent_console.orchestrator` 后四者均为空）。
 - **包入口惰性**：导入 `civ5_agent_console.orchestrator.game_adapter` 只急切加载 S1 冻结的 `config`、`protocol`、`mcp_session`（经 `mcp_session.py` 加载 `mcp`、`anyio`、`httpx2`，属 S1 既有契约）；`PIL` 与全部 `layer2_*` 模块在导入包及调用 `dir(game_adapter)` 后均**未加载**（实测 `any(k.startswith("civ5_agent_console.orchestrator.game_adapter.layer2") ...)` 为 `False`，`'PIL' in sys.modules` 为 `False`）。
-- **渲染与感知惰性**：`PIL` 仅在首次实际调用 `render_map`（经 `perception._picture` 的 `asyncio.to_thread`）时随 `map_renderer` 加载；Layer 1 的 32 项符号仅在首次属性访问时加载对应子模块；Layer 2 四项仅在首次访问 `create_game_adapter` 等 `layer2_adapter` 符号时加载。
+- **渲染与感知惰性**：Layer 1 的 32 项符号与 Layer 2 的 4 项符号均通过包级 `__getattr__` 按需加载对应子模块；由于 `perception.py` 在模块级导入 `map_renderer`、`map_renderer.py` 在模块级导入 `PIL`，`PIL` 会在首次导入 `perception` 或 `map_renderer` 时即行加载（包括首次访问 Layer 2 四项符号，或首次访问 Layer 1 的 `PerceptionService` / `PerceptionServiceConfig` / `DigestLimits` / `render_map` / `TacticalOverlayInput` / `RenderedMap` 等符号），而仅导入 `game_adapter` 包及调用 `dir(game_adapter)`（或仅访问不触发 `perception`/`map_renderer` 的符号）均不加载 `PIL`。
 
 #### 1.4.3 零 `oracle-snapshot` 红线
 
