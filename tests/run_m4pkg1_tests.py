@@ -201,6 +201,7 @@ ORDERED_GAME_ADAPTER_TEST_NAMES: tuple[str, ...] = (
     "test_layer2_e7_exports.py",
     "test_layer2_e7_integration.py",
     "test_layer2_t1_e2_redaction.py",
+    "test_layer2_process_guard.py",
     "test_layer2_t1_boundaries_factory.py",
     "test_layer2_t1_bundle_lifecycle.py",
     "test_layer2_t1_bundle_snapshots.py",
