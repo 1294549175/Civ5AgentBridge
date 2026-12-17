@@ -23,6 +23,12 @@ from civ5_agent_console.schemas.game_state import TurnOverviewDTO
 from civ5_agent_console.schemas.llm import ToolCallDTO
 from civ5_agent_console.schemas.orchestrator import AtomicCommandCategoryEnum, AtomicGameCommandDTO
 
+from ._layer2_process_guard import (
+    ProcessIdentity,
+    assert_process_tree_identities_exited,
+    capture_process_tree_identities,
+    terminate_process_identities,
+)
 from .test_layer0_integration import (
     MOCK,
     PYTHON_ENV,
@@ -30,8 +36,6 @@ from .test_layer0_integration import (
     _cleanup_process,
     _cleanup_step,
     _finish_cleanup,
-    assert_process_tree_exited,
-    capture_process_tree,
     fault_injection_stdio_config,
     free_port,
     http_config,
@@ -75,6 +79,15 @@ def _protect_default_snapshots():
     assert _default_snapshot_files() == before
 
 
+async def _check_process_exit(errors: list[BaseException], identities: set[ProcessIdentity]) -> None:
+    """启动失败和正常收尾都先验证退出，保留原失败后再按身份补救。"""
+    error_count = len(errors)
+    await _cleanup_step(errors, lambda: assert_process_tree_identities_exited(identities), timeout=6)
+    if len(errors) != error_count:
+        await _cleanup_step(errors, lambda: terminate_process_identities(identities), timeout=None)
+        await _cleanup_step(errors, lambda: assert_process_tree_identities_exited(identities), timeout=6)
+
+
 async def _launch_http(port: int, snapshots: Path, initial: Path) -> subprocess.Popen:
     """沿用封版 HTTP 夹具的启动和就绪语义，并允许传入本代临时快照。"""
     proc = subprocess.Popen(
@@ -88,9 +101,10 @@ async def _launch_http(port: int, snapshots: Path, initial: Path) -> subprocess.
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    pids = {proc.pid}
+    identities: set[ProcessIdentity] = set()
     try:
-        pids.update(capture_process_tree(proc))
+        identities.update(capture_process_tree_identities(proc))
+        assert any(item.pid == proc.pid for item in identities)
         for _ in range(150):
             if proc.poll() is not None:
                 raise RuntimeError(f"HTTP 服务提前退出 {proc.returncode}")
@@ -104,9 +118,9 @@ async def _launch_http(port: int, snapshots: Path, initial: Path) -> subprocess.
         raise TimeoutError("HTTP 服务未监听")
     except BaseException as error:
         errors: list[BaseException] = []
-        await _cleanup_step(errors, lambda: pids.update(capture_process_tree(proc)))
+        await _cleanup_step(errors, lambda: identities.update(capture_process_tree_identities(proc)))
         await _cleanup_step(errors, lambda: stop_http(proc), timeout=None)
-        await _cleanup_step(errors, lambda: assert_process_tree_exited(pids), timeout=6)
+        await _check_process_exit(errors, identities)
         if errors:
             raise BaseExceptionGroup("HTTP 启动及清理失败", [error, *errors]) from None
         raise
@@ -118,16 +132,16 @@ class _LoadWire:
     def __init__(self):
         """为每一代保留独立的请求记录、进程树与发送屏障。"""
         self.processes = []
-        self.pids: set[int] = set()
+        self.identities: set[ProcessIdentity] = set()
         self.calls: list[tuple[str, dict]] = []
         self.fail_path: str | None = None
         self.sent = asyncio.Event()
         self.release = asyncio.Event()
 
     def capture(self, process):
-        """保留根 PID 及已见后代，根退出后仍可逐一核对。"""
-        self.pids.add(process.pid)
-        self.pids.update(capture_process_tree(process))
+        """保留根和已见后代的创建身份，根退出后仍可逐一核对。"""
+        self.identities.update(capture_process_tree_identities(process))
+        assert any(item.pid == process.pid for item in self.identities)
 
     def before_send(self, body: bytes) -> bool:
         """按真实报文识别目标读档，暂停服务以锁定应答尚未产生的时点。"""
@@ -256,7 +270,7 @@ async def _generation(mode, directory, monkeypatch, stdio_processes, *, initial=
             else:
                 for process in processes:
                     await _cleanup_step(errors, lambda: _cleanup_process(process, errors), timeout=None)
-            await _cleanup_step(errors, lambda: assert_process_tree_exited(wire.pids), timeout=6)
+            await _check_process_exit(errors, wire.identities)
             if body_error is not None and errors:
                 raise BaseExceptionGroup("快照测试及进程清理失败", [body_error, *errors]) from None
             _finish_cleanup(body_error, errors)

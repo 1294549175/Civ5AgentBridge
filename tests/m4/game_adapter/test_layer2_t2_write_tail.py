@@ -28,15 +28,18 @@ from civ5_agent_console.schemas.orchestrator import (
     TailSyncStatusEnum as TailStatus,
 )
 
+from ._layer2_process_guard import (
+    ProcessIdentity,
+    assert_process_tree_identities_exited,
+    capture_process_tree_identities,
+    terminate_process_identities,
+)
 from .test_layer0_integration import (
     MOCK,
     PYTHON_ENV,
     ROOT,
     _cleanup_process,
     _cleanup_step,
-    _terminate_process_pid,
-    assert_process_tree_exited,
-    capture_process_tree,
     free_port,
     http_config,
     stdio_config,
@@ -90,12 +93,11 @@ class _Trace:
 
     calls: list[_Call] = field(default_factory=list)
     tokens: list[tuple[str, str]] = field(default_factory=list, repr=False)
-    pids: set[int] = field(default_factory=set)
+    identities: set[ProcessIdentity] = field(default_factory=set)
 
     def capture(self, process) -> None:
-        """累积根与当前后代，保留关闭前已退出或脱离根的 PID。"""
-        self.pids.add(process.pid)
-        self.pids.update(capture_process_tree(process))
+        """累积根与后代的创建身份，以便关闭后核对已脱离根的进程。"""
+        self.identities.update(capture_process_tree_identities(process))
 
     def attach(self, bundle, monkeypatch) -> None:
         """旁听工厂所建会话的真实调用，原样传递参数、回包和异常。"""
@@ -164,12 +166,11 @@ async def _cleanup(trace, processes, *, http=None, bundle=None, body_error=None)
         for process in processes:
             await _cleanup_step(errors, lambda: _cleanup_process(process, errors), timeout=None)
     error_count = len(errors)
-    await _cleanup_step(errors, lambda: assert_process_tree_exited(trace.pids), timeout=6)
+    await _cleanup_step(errors, lambda: assert_process_tree_identities_exited(trace.identities), timeout=6)
     if len(errors) != error_count:
         # 根进程退出后，封版回收器可能无法从根再次找到此前采集的后代。
-        for pid in sorted(trace.pids):
-            await _cleanup_step(errors, lambda: _terminate_process_pid(pid))
-        await _cleanup_step(errors, lambda: assert_process_tree_exited(trace.pids), timeout=6)
+        await _cleanup_step(errors, lambda: terminate_process_identities(trace.identities), timeout=None)
+        await _cleanup_step(errors, lambda: assert_process_tree_identities_exited(trace.identities), timeout=6)
     if errors:
         if body_error is not None:
             raise BaseExceptionGroup("写入测试及进程清理失败", [body_error, *errors]) from None
@@ -226,7 +227,7 @@ async def _live(mode, directory, monkeypatch, stdio_processes, *, variant=None, 
                 process, = processes
                 trace.capture(process)
                 assert before.turn_number == 45
-                assert process.pid in trace.pids and process.returncode is None
+                assert any(item.pid == process.pid for item in trace.identities) and process.returncode is None
                 yield bundle, before, trace
         except BaseException as error:
             body_error = error

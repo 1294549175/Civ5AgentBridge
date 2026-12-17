@@ -35,13 +35,17 @@ from civ5_agent_console.schemas.common import ReadOnlyBlockedDTO
 from civ5_agent_console.schemas.llm import ToolCallDTO
 
 from . import test_layer0_integration as layer0
+from ._layer2_process_guard import (
+    ProcessIdentity,
+    assert_process_tree_identities_exited,
+    capture_process_tree_identities,
+    terminate_process_identities,
+)
 from .test_layer0_integration import (
     PYTHON_ENV,
     _cleanup_process,
     _cleanup_step,
     _finish_cleanup,
-    assert_process_tree_exited,
-    capture_process_tree,
     free_port,
     http_config,
     stdio_processes,
@@ -208,7 +212,7 @@ async def live(tmp_path, readonly_stdio, stdio_processes, transport, monkeypatch
     connections: list[str] = []
     http_processes: list[subprocess.Popen] = []
     processes = stdio_processes if port is None else http_processes
-    seen_pids: set[int] = set()
+    seen_identities: set[ProcessIdentity] = set()
     root_creation = {}
     original_tree = layer0.process_tree_pids
     original_spawn = stdio_client._create_platform_compatible_process
@@ -230,14 +234,14 @@ async def live(tmp_path, readonly_stdio, stdio_processes, transport, monkeypatch
         return children
 
     def capture(process):
-        """在服务存活时累积根和当前后代，保留后续退出所需的 PID。"""
-        seen_pids.add(process.pid)
+        """累积根和后代的创建身份，另为封版回收器保留根时间过滤。"""
+        seen_identities.update(capture_process_tree_identities(process))
+        assert any(item.pid == process.pid for item in seen_identities)
         if process.pid not in root_creation:
             root = _process_created(process.pid)
             if root is None:
                 return
             root_creation[process.pid] = root
-        seen_pids.update(capture_process_tree(process))
 
     async def spawn(*args, **kwargs):
         """串接封版 stdio 追踪器，在 SDK 初始化前保留真实根进程身份。"""
@@ -290,7 +294,11 @@ async def live(tmp_path, readonly_stdio, stdio_processes, transport, monkeypatch
         await _cleanup_step(errors, bundle.game_port.aclose, 15)
         for process in http_processes:
             await _cleanup_step(errors, lambda process=process: stop_http(process), 20)
-        await _cleanup_step(errors, lambda: assert_process_tree_exited(seen_pids), 6)
+        error_count = len(errors)
+        await _cleanup_step(errors, lambda: assert_process_tree_identities_exited(seen_identities), timeout=6)
+        if len(errors) != error_count:
+            await _cleanup_step(errors, lambda: terminate_process_identities(seen_identities), timeout=None)
+            await _cleanup_step(errors, lambda: assert_process_tree_identities_exited(seen_identities), timeout=6)
         _finish_cleanup(None, errors)
 
 

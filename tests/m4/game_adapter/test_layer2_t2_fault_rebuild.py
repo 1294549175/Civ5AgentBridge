@@ -32,12 +32,16 @@ from civ5_agent_console.schemas.orchestrator import (
     ReadOnlyToolResultDTO,
 )
 
+from ._layer2_process_guard import (
+    ProcessIdentity,
+    assert_process_tree_identities_exited,
+    capture_process_tree_identities,
+    terminate_process_identities,
+)
 from .test_layer0_integration import (
     _cleanup_process,
     _cleanup_step,
     _finish_cleanup,
-    assert_process_tree_exited,
-    capture_process_tree,
     fault_injection_stdio_config,
     free_port,
     http_config,
@@ -80,7 +84,7 @@ class _Wire:
     """记录真正下行的 RPC 与故障注入点，排除业务入口计数的误判。"""
 
     process: object | None = None
-    pids: set[int] = field(default_factory=set)
+    identities: set[ProcessIdentity] = field(default_factory=set)
     methods: list[str] = field(default_factory=list)
     calls: list[tuple[str, str | None]] = field(default_factory=list)
     target: tuple[str, bool] | None = None
@@ -88,11 +92,13 @@ class _Wire:
     sent: asyncio.Event = field(default_factory=asyncio.Event)
     credential_routes: set[str] = field(default_factory=set)
 
-    def capture(self) -> None:
-        """在杀进程前保留历史 PID，避免根退出后遗漏后代。"""
-        assert self.process is not None
-        self.pids.add(self.process.pid)
-        self.pids.update(capture_process_tree(self.process))
+    def capture(self, process=None) -> None:
+        """记录每次启动和故障前的进程身份，避免根退出后遗漏后代。"""
+        if process is None:
+            process = self.process
+        assert process is not None
+        self.identities.update(capture_process_tree_identities(process))
+        assert any(item.pid == process.pid for item in self.identities)
 
     def before_send(self, body: bytes) -> bool:
         """识别目标请求并暂停真实服务，使管道或套接字能送完且服务无法处理它。"""
@@ -176,7 +182,7 @@ def _observe_stdio(patch, wire: _Wire, processes: list) -> None:
         process = await original(*args, **kwargs)
         if wire.process is None:
             wire.process = process
-        wire.pids.add(process.pid)
+        wire.capture(process)
         assert processes[-1] is process
         pipe = process.stdin
         send = pipe.send
@@ -311,7 +317,11 @@ async def _generation(mode, directory, monkeypatch, processes, wire, *, credenti
                 await _cleanup_step(errors, lambda: stop_http(http_process), timeout=20)
             for process in processes[start:]:
                 await _cleanup_step(errors, lambda: _cleanup_process(process, errors), timeout=None)
-            await _cleanup_step(errors, lambda: assert_process_tree_exited(wire.pids), timeout=6)
+            error_count = len(errors)
+            await _cleanup_step(errors, lambda: assert_process_tree_identities_exited(wire.identities), timeout=6)
+            if len(errors) != error_count:
+                await _cleanup_step(errors, lambda: terminate_process_identities(wire.identities), timeout=None)
+                await _cleanup_step(errors, lambda: assert_process_tree_identities_exited(wire.identities), timeout=6)
             _finish_cleanup(body_error, errors)
 
 
@@ -338,7 +348,7 @@ async def _quote(generation: _Generation) -> ReadOnlyToolResultDTO:
 async def _assert_isolated(generation: _Generation, command: AtomicGameCommandDTO) -> list[GameAdapterFaultError]:
     """对旧端口验证同步、缓存读取与再次执行都快速失败，且无新建连和发送。"""
     wire = generation.wire
-    before = (len(wire.methods), frozenset(wire.pids))
+    before = (len(wire.methods), frozenset(wire.identities))
     assert generation.state._session.state is McpSessionStateEnum.FAULTED
     assert generation.bundle.shortcode_port.resolve_entity("U1", "UNIT") is None
     game = generation.bundle.game_port
@@ -353,7 +363,7 @@ async def _assert_isolated(generation: _Generation, command: AtomicGameCommandDT
         assert caught.value.fault.code == "ADAPTER_UNAVAILABLE"
         errors.append(caught.value)
     assert len(generation.connections) == 1
-    assert (len(wire.methods), frozenset(wire.pids)) == before
+    assert (len(wire.methods), frozenset(wire.identities)) == before
     return errors
 
 

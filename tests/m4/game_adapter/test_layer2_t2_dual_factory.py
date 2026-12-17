@@ -37,13 +37,16 @@ from civ5_agent_console.schemas.orchestrator import (
     TurnSyncContextDTO,
 )
 
+from ._layer2_process_guard import (
+    ProcessIdentity,
+    assert_process_tree_identities_exited,
+    capture_process_tree_identities,
+    terminate_process_identities,
+)
 from .test_layer0_integration import (
     MOCK,
     _cleanup_process,
     _cleanup_step,
-    _terminate_process_pid,
-    assert_process_tree_exited,
-    capture_process_tree,
     free_port,
     http_config,
     launch_http,
@@ -135,14 +138,19 @@ class _DualMock:
         "stdio": [], "streamable-http": [],
     })
     transport_errors: list[BaseException] = field(default_factory=list)
-    pids: dict[str, set[int]] = field(default_factory=lambda: {
+    identities: dict[str, set[ProcessIdentity]] = field(default_factory=lambda: {
         "stdio": set(), "streamable-http": set(),
     })
 
     def capture(self, mode: str, process) -> None:
-        """累积根和后代，保留关闭前已退出的历史子 PID。"""
-        self.pids[mode].add(process.pid)
-        self.pids[mode].update(capture_process_tree(process))
+        """按模式累积根和后代的创建身份，避免退出后误认复用的 PID。"""
+        identities = self.identities[mode]
+        identities.update(capture_process_tree_identities(process))
+        assert any(item.pid == process.pid for item in identities)
+
+    def tree_pids(self, mode: str) -> set[int]:
+        """按 PID 检查跨模式冲突，并保持退出证据的整数列表格式。"""
+        return {item.pid for item in self.identities[mode]}
 
     async def start_http(self) -> None:
         """单独启动真实 HTTP 服务，使外部监听与客户端握手可分别计数。"""
@@ -158,7 +166,7 @@ class _DualMock:
         assert all(process_is_alive(pid) for pid in (stdio.pid, self.http_process.pid))
         self.capture("stdio", stdio)
         self.capture("streamable-http", self.http_process)
-        assert self.pids["stdio"].isdisjoint(self.pids["streamable-http"])
+        assert self.tree_pids("stdio").isdisjoint(self.tree_pids("streamable-http"))
 
     def observe_transports(self, monkeypatch) -> None:
         """在工厂构造前挂接真实传输，观测 Owner 建连和 SDK 退栈异常。"""
@@ -208,17 +216,16 @@ class _DualMock:
         if self.http_process is not None:
             await _cleanup_step(errors, lambda: stop_http(self.http_process), timeout=20)
 
-        # 先测正常关闭。若有遗留进程，以先前采集的 PID 补救并保留原失败。
-        for mode, pids in self.pids.items():
+        # 先测正常关闭。若有遗留进程，按先前采集的创建身份补救并保留原失败。
+        for mode, identities in self.identities.items():
             error_count = len(errors)
-            await _cleanup_step(errors, lambda: assert_process_tree_exited(pids), timeout=6)
+            await _cleanup_step(errors, lambda: assert_process_tree_identities_exited(identities), timeout=6)
             if len(errors) != error_count:
                 if mode == "stdio":
                     for process in self.stdio_processes:
                         await _cleanup_step(errors, lambda: _cleanup_process(process, errors), timeout=20)
-                for pid in sorted(pids):
-                    await _cleanup_step(errors, lambda: _terminate_process_pid(pid))
-                await _cleanup_step(errors, lambda: assert_process_tree_exited(pids), timeout=6)
+                await _cleanup_step(errors, lambda: terminate_process_identities(identities), timeout=None)
+                await _cleanup_step(errors, lambda: assert_process_tree_identities_exited(identities), timeout=6)
         errors.extend(self.transport_errors)
 
 
@@ -258,7 +265,7 @@ async def _dual_mock(tmp_path, monkeypatch, stdio_processes):
             assert dual.http_process is not None and len(stdio_processes) == 1
             (tmp_path / "process-evidence.json").write_text(json.dumps({
                 "stdio_root": stdio_processes[0].pid, "http_root": dual.http_process.pid,
-                "exited": {mode: sorted(pids) for mode, pids in dual.pids.items()},
+                "exited": {mode: sorted(dual.tree_pids(mode)) for mode in dual.identities},
             }), encoding="utf-8")
 
 
