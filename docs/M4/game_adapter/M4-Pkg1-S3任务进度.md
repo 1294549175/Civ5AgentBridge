@@ -1080,17 +1080,88 @@ T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、�
 - 《[M4-Pkg1功能与调用接口说明书](M4-Pkg1功能与调用接口说明书.md)》为 1660 行阶段稿，V1-3a / V1-3b 异构验收已通过。编制提交 `1186217`，SHA-256 `720DE11ED95F90CCC990D7C18DFE145EE4E3B10EA5C2EE3984F9194791A84B07`。
 - 仓外包级进度差异草案位于 `C:\Users\Chen\AppData\Local\Temp\cab-v1-4-draft\pkg1_progress_diff.md`，SHA-256 `C5488561A2CDAEBD292F5FF024D1CA371DD60B3F6C4FBFCD13A3FC0007451EA9`。V1-7 双 PASS 后用实际证据替换 `TBD_V1_FINAL` 再回写。
 
+#### V1-5 / V1-6 全量实测、失败复跑与 H1 审计证据（待双审）
+
+**V1-5 R1 首轮实测与失败保留（2026-12-17）**
+
+- 实测 HEAD `08f219e67ed895b4e77a877e57136e8d556dbb3f`，Python 3.14.6、PowerShell 7.6.9，会话 PID `14540`。下表日志路径相对 `C:\Users\Chen\AppData\Local\Temp\cab-v1-5-evidence`。
+- C0 基线采集成功。C1 默认入口、C2 严格全量各通过 3739 节点。C3+ 的 Layer 2 筛选通过 2735 节点，取消选中 1004 节点。C3- 的空匹配反例退出 1，3739 节点全部取消选中，符合预期。
+- C4 退出 1，结果为 `3738 passed, 1 failed`。失败节点为 `test_layer0_integration.py::test_real_snapshot_and_business_outcomes`，当轮复验在 C4 停止。R1 原始失败日志与取证文件按原哈希保留。
+
+| 阶段 | 退出码 | 耗时（秒） | 结果 | 日志路径 | SHA-256 |
+|---|---:|---:|---|---|---|
+| C0 | 0 | 1.564 | 基线采集 | `c0_baseline.log` | `377AC4F3F40D20D9773CF3124A4002BA7599064A8359694D77600219D57254AE` |
+| C1 | 0 | 521.538 | 3739 通过 | `c1_default.log` | `83A52B92AF1DCF265E39D52F763BE637F5C2418FFE2DEFF3839A404694644AA7` |
+| C2 | 0 | 518.055 | 3739 通过 | `c2_strict_all.log` | `6C48C48CBB56F3A31D8709D58671B8000A5B9A10B835E0E0C729112CF583E5E4` |
+| C3+ | 0 | 437.736 | 2735 通过，1004 取消选中 | `c3_pos_layer2.log` | `3F015D579844B9BF085CA408AD11CC976B202176D4256BF2FEFDFCF1EF4C11CA` |
+| C3- | 1 | 21.672 | 0 选中，3739 取消选中（预期） | `c3_neg_nonexistent.log` | `BB0453040D470E4391C053FB6E34AB1F6A9932735D59941D17FBC67DC9A34A3E` |
+| C4 | 1 | 482.687 | 3738 通过，1 失败 | `c4_pytest.log` | `E9D4C0CC4659F9DBE000738E32915589E5ECB9A962EE49C05C9DD6DDB8C4E768` |
+
+- 进程根因见 R1 的 `c4_failure_processes.json` 和 R2 的 `r1_pid_identity.json`。两份取证记录显示 `civ5_agent_console.mcp_server` 残留为 0，失败报出的 17 个 PID 全部匹配 `msedge.exe`（17/17，100%）。该 Edge 进程树最早于北京时间 13:22:27 启动，17 个匹配进程的创建时间最晚为 20:48:08。Windows 将 Edge 进程树的旧父 PID `22684` 复用给单测子进程，封版 S1 测试按 PID 识别进程树时未校验 `CreationDate`，触发 PID 复用假阳性。
+
+| 取证文件 | 所在轮次 | SHA-256 |
+|---|---|---|
+| `summary.md` | R1 | `E1EFCB7C4109B26E93B746598D063701282221F082D514C900362588724E9F22` |
+| `driver_error.log` | R1 | `FD135827104610FFFB07DB62A3034E48085DD120EDF5FDBC1391A4BD77D81514` |
+| `c4_failure_processes.json` | R1 | `A74AAA0DB054DD128AAA20B8396D7315E875020EF8D259FADFC9735721B7ABA2` |
+| `c4_first_failure_seen_processes.json` | R1 | `2DAC4348AB488344FAC87EE8BBF1285E321F6F26D117800DAD6F91CC719CE6E9` |
+| `r1_pid_identity.json` | R2 | `E114D68A3D2E164517957C4152FD0296445B1A5788E588E4DBF951876704EDCE` |
+| `r1_preservation.json` | R2 | `CC84415FE2699A56D8B5B930BDA93D6E215C04EE1322FD7820CD82C72C07A008` |
+
+**V1-5 R2 同会话复跑与 H1 审计（2026-12-17）**
+
+- 单节点复跑、C0 至 C4 与 H1 均在 PowerShell 7.6.9 同一会话（PID `18848`）中执行，使用 Python 3.14.6。执行前后 HEAD 均为 `08f219e67ed895b4e77a877e57136e8d556dbb3f`。冻结验收要求 v1.1 前后 SHA-256 均为 `23DC8B72F508E9B5AC73DF285B82128B4FCFF5831AA2D1BC32560C70F7E0A33B`，实测快照 SHA-256 为 `5C2908A95A0388E90992A72A0DFFF151789D438A784E5114B8CD33B8EF082EB5`。
+- 单节点复跑复验 R1 的失败节点。C1、C2、C3+、C3- 的 runner 静态阶段均为 9/9。C3- 的 `__s3_nonexistent_case__` 零匹配按预期退出 1。下表日志路径和后续 R2 证据文件路径相对 `C:\Users\Chen\AppData\Local\Temp\cab-v1-5-r2-evidence`。
+
+| 阶段 / R2 证据编号 | 退出码 | 耗时（秒） | 通过 | 选中 | 收集 | 取消选中 | 日志路径 | SHA-256 |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| R2 单节点 / `R2-NODE` | 0 | 8.187 | 1 | 1 | 29 | 28 | `r2_node_check.log` | `1D7D0901339CF636751B72C1FF34B179B3EE34DF054E4024434E36A5F86D1361` |
+| C0 / `R2-C0` | 0 | 1.286 | — | — | — | — | `c0_baseline.log` | `076DF6AA2E7F5BEC8D59F266CB93C1D7EEF0E391E932465CA75171FF317A7496` |
+| C1 / `R2-C1` | 0 | 511.832 | 3739 | 3739 | 3739 | 0 | `c1_default.log` | `1D3225569C35C690B2D149B1FCC0254DF01ADBC41D991D44DB79453EC37962DE` |
+| C2 / `R2-C2` | 0 | 527.605 | 3739 | 3739 | 3739 | 0 | `c2_strict_all.log` | `7948938BE3D2BEA7EDD337410A41F073CAA85AB82728782BE69C889B55A3FF1B` |
+| C3+ / `R2-C3+` | 0 | 458.451 | 2735 | 2735 | 3739 | 1004 | `c3_pos_layer2.log` | `E3330726169B931C5C42F1D297DCFC358B31223F9CFB0FC11DC51768FDFD0207` |
+| C3- / `R2-C3-` | 1 | 22.161 | 0 | 0 | 3739 | 3739 | `c3_neg_nonexistent.log` | `8FA6865A37DFF8DC50F81186E3BB80C0B3AB5A7D9914B8EEAA992EF440304EF8` |
+| C4 / `R2-C4` | 0 | 505.093 | 3739 | 3739 | 3739 | 0 | `c4_pytest.log` | `2FD1934ADDA6EF016B3215EB1519A25460A5F69AC1FE7C132B02AA766EA6A0A6` |
+| H1 / `R2-H1` | 0 | 2.166 | — | — | — | — | `h1_audit.log` | `83E0C969231160092A254DC6436943F0D2E0B45B70826ED76B33FE902B853E2B` |
+
+- `R2-C2` 与 `R2-C4` 各通过 3739 个节点。节点清单双向差集均为 0，两边各含真实 MOCK `stdio` 12 个、`streamable-http` 12 个、双传输工厂 3 个 T2 节点。对账见 `c2_vs_c4_nodes.json`（SHA-256 `C2C763B62410081322031366BB94B69A9126E52CDAC1750E79D1C05889D40CC2`）。`c2_nodes.txt` 与 `c4_nodes.txt` 的 SHA-256 均为 `7F831DC1B45F7FB6EB52F5C8932D87CD25A3449EC9FBAE6554B45AE6139B79F5`。
+- `R2-H1` 的全量 Git、封版、3 个特批文件补丁和 `$e0` 六文件断言均通过。审计锚点为 `$base=8ec5f08`、`$start=da30e4e`、`$e0=beee221774cdb4ee64fe922a2c7eb39eca65ab66`。`h1_scope.json` 登记包级 46 个、S3 级 28 个含路径的提交，工作区状态项为 0，包级历史、S3 历史和工作区越界均为 0。
+- `R2-C0` 与 `R2-H1` 的 `$beforeRepo` 和 `$afterRepo` 差集为 0（`c0_repo_before.txt`、`h1_repo_after.txt` 的 SHA-256 均为 `D5BD656BC473DB11F18AF10970AE8E0EA12E8F90CF98D664EF354D0BB1189DFF`）。`$beforeData` 和 `$afterData` 差集为 0（`c0_data_before.txt`、`h1_data_after.txt` 的 SHA-256 均为 `AF9F6BABA4E82AE1C9B89E80185E6E431572C501AA9BD3E52C5C7D068E4E9AC4`）。
+- 单节点复跑前、C0 基线与收尾的 `civ5_agent_console.mcp_server` 残留进程计数均为 0。对 30 个证据文件扫描 140 个合成凭据值，泄漏命中为 0，另有 65 行同名路径或节点 ID 已按字段复核。
+
+| H1 审计及汇总文件 | SHA-256 |
+|---|---|
+| `h1_scope.json` | `A7965BF98CAAE4884410B5806838C5FB50B517BD98C28B92745829B488B85460` |
+| `h1_scope.log` | `45C2B13F078C1DA3B74BD73395897F668F7C7338C0E9F37786E51E95BDE59570` |
+| `h1_scope_history.tsv` | `14E7A178EB272A08987565D1093EFA481E8C011E168DFC8DC00CC252280CD64E` |
+| `h1_e0_schema_patch.txt` | `D39F2BCFF2F5C9D0EAD2BDEADAD532FD2AFEA841465CA965D8F80250DF0F0C1B` |
+| `h1_e3_protocol_patch.txt` | `ABE3594FEB69F7C687261EB3AE341E5F413741BEDE587C0357DFBCE1035C18CB` |
+| `h1_e7_diplo_patch.txt` | `A6907882EC2F048C81C9071AD26A533D6F00FE557DB3FB48C0E01B00DEDF4338` |
+| `end_processes.json` | `25A5C633DDDAE169F70818DCFBB266F4438B92DA759935DA4462CB47CD79AE44` |
+| `summary.json` | `8A651CAD676AF650CFD61858ADA6D37B55B5E0FBAAFA3B61EAA6B424ED6D117D` |
+| `summary.md` | `EF42C89C1F89B6DB00FBC2D4FB2E253384CD2AA9538E00D5B9B01F5DE9D46280` |
+
+**V1-7 两路独立只读复审候审锚点**
+
+| 候审对象 | 版本或路径 | SHA-256 |
+|---|---|---|
+| 冻结验收要求 | `M4-Pkg1-S3验收要求.md` v1.1（`4a09686`） | `23DC8B72F508E9B5AC73DF285B82128B4FCFF5831AA2D1BC32560C70F7E0A33B` |
+| 接口说明书阶段稿 | `M4-Pkg1功能与调用接口说明书.md`（1660 行，`1186217`） | `720DE11ED95F90CCC990D7C18DFE145EE4E3B10EA5C2EE3984F9194791A84B07` |
+| 仓外包级进度差异草案 | `C:\Users\Chen\AppData\Local\Temp\cab-v1-4-draft\pkg1_progress_diff.md` | `C5488561A2CDAEBD292F5FF024D1CA371DD60B3F6C4FBFCD13A3FC0007451EA9` |
+
+V1-7 由 Codex 与 CodeBuddy 分别基于同一 V1-6 归档提交、上表三项锚点和 R1/R2 证据独立复审。逐条证据、异议、结论及日期待两路回填。
+
 ### V1 专项签收索引
 
 | 条款 | 状态 | 测试节点、证据、反例、两路结论与日期 |
 |---|---|---|
-| S3-AC-01 | 待验 | 待登记 |
-| S3-AC-02 | 待验 | 待登记 |
-| S3-AC-03 | 待验 | 待登记 |
-| S3-AC-04 | 待验 | 待登记 |
-| S3-AC-05 | 待验 | 待登记 |
-| S3-AC-06 | 待验 | 待登记 |
-| S3-AC-07 | 待验 | 待登记 |
-| S3-AC-08 | 待验 | 待登记 |
-| S3-AC-09 | 待验 | 待登记 |
-| S3-AC-10 | 待验 | 待登记 |
+| S3-AC-01 | 待双审 | `test_layer2_t1_boundaries_factory.py` 的模块/测试登记、合规包及漏登记/反向依赖/动态禁导反例，`test_layer0_config_protocol.py` 的边界反例，`test_layer2_e7_exports.py` 惰性导入和 `test_layer2_t2_dual_factory.py` 真实工厂惰性。`R2-C1`、`R2-C2`、`R2-C4`、`R2-H1`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
+| S3-AC-02 | 待双审 | `test_layer2_e7_factory.py` 与 `test_layer2_t1_boundaries_factory.py` 的公开签名、三端口和快照扩展、依赖注入与 `factory_rejects_*_before_state`，`test_layer2_t2_dual_factory.py` 的 `identity` / `parity`。`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
+| S3-AC-03 | 待双审 | `test_layer2_shared.py`、`test_layer2_t1_bundle_lifecycle.py` 的惰性启动、并发、关闭及故障锁存，`test_layer0_integration.py` 的真实快照和回收，T2 `dual_factory` / `fault_rebuild` / `snapshot_switch` 的真实关闭、故障显式重建与在途隔离。`R2-NODE`、`R2-C1`、`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`、`R2-H1`（进程清理）。待 V1-7 Codex + CodeBuddy 两路复审结论 |
+| S3-AC-04 | 待双审 | `test_layer0_config_protocol.py` 的业务 DTO 和损坏/错型反例，T1 `e2_redaction` / `public_write_confirmation` / `public_tail` 的递归脱敏与超时注入，T2 `fault_rebuild` / `write_tail` 的真断连、超时、确认和守卫。`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`、R2 凭据扫描（`summary.json`）。待 V1-7 Codex + CodeBuddy 两路复审结论 |
+| S3-AC-05 | 待双审 | `test_layer2_t1_bundle_entities.py` 的五类实体、跨回合重扫、下行原值、升级继承与冲突/非法实体/旧资产拒绝，T2 `dual_factory` / `snapshot_switch` 的双轨同构与旧视图隔离。`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
+| S3-AC-06 | 待双审 | S2 视觉回归与 `test_layer2_t1_bundle_visual.py` 的全景、局部、分页、河流与叠加像素、分页/跨缝失败回滚、迷雾及无 HUD，T2 `dual_factory` / `read_isolation` 的真分页与地图解码。`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
+| S3-AC-07 | 待双审 | T1 `public_queries` / `public_tail` / `bundle_snapshots` 的战术查询、24 类阻塞、四态续等、超时和异常回执隔离，T2 `dual_factory` / `write_tail` / `snapshot_switch` 的同步、路径预览、清障、外交与快照 A/B 正反例。`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
+| S3-AC-08 | 待双审 | T1 `public_write_routes` / `public_write_confirmation` / `public_tail` 的注册范围、八域确认、分类与参数前拒、取消及零重放，T2 `write_tail` / `fault_rebuild` 的直接写、二次购地确认、零下行守卫、首发/二发故障和重建。`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
+| S3-AC-09 | 待双审 | T1 `public_read_catalog` / `public_read_invoke` 的 27 项规格、合法下行、非法角色/上下文/参数、A 进度隔离与恶意询价，T2 `read_isolation` / `fault_rebuild` 的真目录、双角色只读、地图、强制询价及 B 端断连脱敏。`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
+| S3-AC-10 | 待双审 | runner 的 `docstring_coverage` / `runner_docstring`、`test_layer2_t1_boundaries_factory.py` 的测试登记对账，Layer 2 正筛选与零匹配反例、全量节点双向对账、历史范围/特批及前后清单。`R2-C0`、`R2-C1`、`R2-C2`、`R2-C3+`、`R2-C3-`、`R2-C4`、`R2-H1`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
