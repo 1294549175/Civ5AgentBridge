@@ -2,7 +2,7 @@
 
 ## 一、审批边界
 
-2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，2026-12-16 E4 已完成四段双路联合异构验收、E5 已完成四段独立异构验收、E6 已完成五段独立异构验收、E7 已完成七段独立异构验收，2026-12-17 T1 已完成九个子段验收（T1-1 至 T1-5 双路联合异构验收 PASS，T1-6a/6b 与 T1-7a/7b 经用户确认由 Codex 独立验收 PASS）与离场全量门禁，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭；2026-12-16 针对 E7 阶段 M2 MOCK 文件 `_mock_v2_diplo.py` 询价分支硬编码返回 `applied=True` 及回写外交暂存态与冻结 AC-09 冲突获用户书面特批 `E7-mock-diplo`（最小修复 `propose_or_execute_deal` 询价零副作用并返回 `applied=False` 及补齐 `test_m2v2_wpd_diplomacy.py` 回归断言，详见 §六 E7 交接窗口），本特批仅限上述范围并随 E7 签结关闭。
+2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，2026-12-16 E4 已完成四段双路联合异构验收、E5 已完成四段独立异构验收、E6 已完成五段独立异构验收、E7 已完成七段独立异构验收，2026-12-17 T1 已完成九个子段验收（T1-1 至 T1-5 双路联合异构验收 PASS，T1-6a/6b 与 T1-7a/7b 经用户确认由 Codex 独立验收 PASS）与离场全量门禁，T2 已完成五段双模式真 MOCK 集成实现、跨厂商独立异构验收（Claude Opus 5.5）与离场全量门禁，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭；2026-12-16 针对 E7 阶段 M2 MOCK 文件 `_mock_v2_diplo.py` 询价分支硬编码返回 `applied=True` 及回写外交暂存态与冻结 AC-09 冲突获用户书面特批 `E7-mock-diplo`（最小修复 `propose_or_execute_deal` 询价零副作用并返回 `applied=False` 及补齐 `test_m2v2_wpd_diplomacy.py` 回归断言，详见 §六 E7 交接窗口），本特批仅限上述范围并随 E7 签结关闭。
 
 执行会话自主安排包内步骤、验证及必要拆分，不规定包内 L1/L2、私有文件、类或锁实现。每包聚焦一组交付，按依赖就绪调度，共享文件串行交接。
 
@@ -21,7 +21,7 @@
 | E6 | E1、E2 | 双角色目录与原生只读调用，不接写核销 | 25 项规格逐名比对、拒绝越权、状态投影 | 已完成，五段独立异构验收 PASS |
 | E7 | E4、E5、E6 | 局部图、询价、公开工厂与惰性导出，不接编排工具 | 十方法反射、图像引用、恶意询价及共享实例 | 已完成，七段独立异构验收 PASS |
 | T1 | E1 至 E7 | 补齐离线契约、故障和反例矩阵，不以桩替代实机协议 | 逐条关联测试节点和调用轨迹，缺口退回责任包 | 已完成，九子段验收 PASS（含 E1/E2/E3 脱敏闭环） |
-| T2 | T1 | 真实双模式 MOCK、runner 完整登记与清理，不接 LIVE | 两进程证据、严格模式和正负筛选 | 待启动 |
+| T2 | T1 | 真实双模式 MOCK、runner 完整登记与清理，不接 LIVE | 两进程证据、严格模式和正负筛选 | 已完成，五段异构验收 PASS 与离场全量门禁通过 |
 | V1 | T1、T2 通过 | 唯一 S3 全量验收、双审、结论及交接，不代签 S4/S5 | 专项全量与历史审计，双 PASS 后回写 | 待启动 |
 
 E 包随实现提供最小可运行测试，每新增模块同步登记 runner。T1/T2 补齐矩阵与实证，V1 集中判定。未通过保留失败记录，退回原包修复后重跑受影响测试和全量门禁。V1 先拟包级进度差异及《M4-Pkg1功能与调用接口说明书》阶段稿，纳入双审。通过后在包计划看板、阶段行、清单、§七同步 S3 结论、审查索引与 S4 待启动，说明书标明阶段稿，覆盖配置、签名、异常、短码、视口、写与查询表、调用示例及未决边界。S4-A 重验专项，S4-B 负责全仓及选定基线审计，S5 定稿与模块回写。S3 不填包验收签收表。
@@ -995,7 +995,52 @@ T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、�
 
 ### T2 交接窗口
 
-待认领。承接 T1。交接时附两进程证据、严格模式和正负筛选的实测记录。
+2026-12-17，T2 已完成五个双模式（`stdio` + `streamable-http`）真 MOCK 集成测试分段（共新增 38 个节点，全部经包入口公开工厂 `create_game_adapter` 与真实子进程取证，不接 LIVE）、五段跨厂商独立异构验收（`Claude_JBB / claude-opus-5-5 high` 首轮全 PASS）及离场全量门禁（C0–C4）与清零核验。主调度模型 `Antigravity / gemini-4-neon (medium)`，只读盘点 L1（[T2-0 L1 只读探查](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A53293c53-21ee-49bf-a139-f5bfa21d5042%3Adelegate-task%3A27a1cadb-1b66-4bae-90dc-d19c39956133)），架构规划由 `Codex / gpt-6.3-astra (high)` 完成（[T2-P1 细粒度分段规划](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A2c3782f2-5246-416b-bc26-554c2cda96bd%3Adelegate-task%3A777e8d45-45fa-42cf-82cf-21a8019e18fe)），全部五段执行由 L2（`Codex / gpt-6.2-sol high`）按单测试文件粒度执行（严控 258K 上下文窗口，零静默压缩），离场全量门禁由 L1（[T2 离场全量门禁与清零取证](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A4a3bb960-f279-48a6-985b-82526e5f76ac%3Adelegate-task%3A84867dc5-d0a4-4781-af27-05fa78d37c02)）执行。输入 HEAD 为 `98abc0bde2ab3de2eaf2eb52445eb126480a706b`，初始 `git status --short` 为空；台账输入 SHA-256 为 `6607BF110AA8B87FB31D5E727FBC8189AF31A7C226780C913F43B9A685560B23`，冻结专项验收 SHA-256 与 Plan 冻结原文一致（`81F4082E9E2E097B9350688F4A77A26C860B506EA02237444489F6A8E0F12527`），`default_turn45_ambush.json` SHA-256 为 `5C2908A95A0388E90992A72A0DFFF151789D438A784E5114B8CD33B8EF082EB5`。全程零触碰任何生产源码（`src/`）、S1/S2/E1–E7/T1 封版测试、`ports.py`、`schemas/*`、`mcp_server/*`、`mod/*`、冻结验收原文与 `data/`。
+
+#### T2 分段签结记录（适配 258K 窗口，5 个单文件双模式真 MOCK 集成段，跨厂商首轮全 PASS）
+
+| 分段 | 交付范围与执行等级 | 最终异构验收（Claude Opus 5.5） | 关键核验结论 |
+|---|---|---|---|
+| T2-1 | `test_layer2_t2_dual_factory.py`、`run_m4pkg1_tests.py` 登记（L2） | [第 1 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A67994f52-7611-4c91-978d-629f9e1b2c06%3Adelegate-task%3A23401df7-bae0-4a70-8784-c63e3276bea4) | 3 passed（双模式同活），静态 9/9 通过。同一输入快照下 `stdio` 与 `streamable-http` 两个独立真 MOCK 服务同时存活（不同根 PID、进程树不相交），经公开工厂验证零连接惰性、并发首调单 Owner、同步/战术/0-1-16-17 路径预览/分页/PNG 解码与资产落盘业务同构、跨 Task 重复 `aclose()` 零 `CancelScope` 异常与双进程树彻底退出。 |
+| T2-2 | `test_layer2_t2_fault_rebuild.py`、`run_m4pkg1_tests.py` 登记（L2） | [第 1 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A1d4c9ea1-fe68-4dcf-ab0f-541401bc8e55%3Adelegate-task%3Aaab16603-d325-4ec8-9f4f-d4cac2b5372b) | 9 passed，静态 9/9 通过。双模式在真实请求写入管道/套接字后经确定性事件屏障触发首发故障（`confirmation_sent=False`）与二发确认故障（`confirmation_sent=True`、零第三次调用、零重放、零静默重启），验证两代独立进程显式重建对账、未决写不重发，以及 HTTP 5 项合成凭据叠加真实 `confirm_token` 在正常/真超时/断连与 B 端断连下的全链路日志/异常/details/DTO 递归脱敏。 |
+| T2-3 | `test_layer2_t2_snapshot_switch.py`、`run_m4pkg1_tests.py` 登记（L2） | [第 1 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A3105c4f0-d589-493f-97cd-2da12292c1f6%3Adelegate-task%3A7022ea8d-9d95-4b9a-9bf2-a0fb3bdc0d84) | 10 passed，静态 9/9 通过。双模式临时目录保存状态 A（金币 265）、经公开写购地形成状态 B（金币 200）并保存、依次加载 A/B 核对规范化路径/`loaded`/MOCK/`overview` 及重同步真实差异；覆盖同回合/跨局实体（`101 -> 901`）旧缓存/旧索引/旧图引用屏蔽；事件屏障交错在途旧图与加载线性化次序，以及加载下行后强杀真服务屏蔽旧缓存并显式重建恢复，默认 `data/snapshots/` 零写入。 |
+| T2-4 | `test_layer2_t2_write_tail.py`、`run_m4pkg1_tests.py` 登记（L2） | [第 1 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Ab781d483-a633-4bff-a94e-813910ab18b7%3Adelegate-task%3A4a57ed76-1c0a-46c6-b30f-7c443b4d188e) | 6 passed，静态 9/9 通过。双模式核验直接写 1 次下行与购地 2 次自动核销（仅 `confirm_token` 差异）、真实坐标/金币/归属变化与令牌脱敏；关闭 `auto_skip_ready_units` 真得 `BLOCKED_NOT_ENDED` 且清障前重入零新 `end_turn`/零等待、公开 A 写清障并用 `scan_turn_blockers()` 证清后允许新结束推进至 `NEXT_TURN_READY`；覆盖 `--read-only` 前拒、本地非法参数零下行、旧基线防重及真实外交中断补读+公开应答+原基线续等。 |
+| T2-5 | `test_layer2_t2_read_isolation.py`、`run_m4pkg1_tests.py` 登记（L2） | [第 1 轮 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A4a3bb960-f279-48a6-985b-82526e5f76ac%3Adelegate-task%3A0d18372b-6f93-4fa5-8cbd-98e5521148d8) | 10 passed，静态 9/9 通过。双模式离线列两角色 27 项目录零启动与真实 `tools/list` 对账；真 `--read-only` 下 2 传输×2 角色×25 项合计 100 次成功下行与领域字段校验、`get_bridge_status` 字段裁剪、`wait_for_next_turn` 限时且不推进 A、禁入写/运维名零下行；短码/坐标局部图分页刷新与 PNG 校验；可写真服务两角色恶意注入下恰 1 次 `propose_or_execute_deal(evaluate_only=True)`、零令牌、`applied=False` 且游戏态零变更，另验 `--read-only` 守卫先拦截。 |
+
+#### T2 工作树输出 SHA-256（仅 5 个新增测试文件与 runner 登记，本台账不自哈希）
+
+| 文件 | SHA-256 |
+|---|---|
+| `tests/m4/game_adapter/test_layer2_t2_dual_factory.py` | 0F46AD936ACA6D0E1AAAAF46E33B8EE2F0DE4CD75A50FAE89A6161E629F9DA81 |
+| `tests/m4/game_adapter/test_layer2_t2_fault_rebuild.py` | C4CF409F19E3D979E9F83FC5BD40B6CBB4213CEB94CC8F7939191C3B9F663C7F |
+| `tests/m4/game_adapter/test_layer2_t2_snapshot_switch.py` | 02869F835E742DA0D28F2C19DDDA7B3A6499F49CCC8C5B4A8229D3B3EE49FCBE |
+| `tests/m4/game_adapter/test_layer2_t2_write_tail.py` | 2F89ECA1B4BE8B3BF38354CF19CFB8EC1F9466505F9756C9B370AC93B627528B |
+| `tests/m4/game_adapter/test_layer2_t2_read_isolation.py` | B16E1B03DF35BDFF8673A56DEFF3167F5EEFC7E7A427E058DB91E8104A840796 |
+| `tests/run_m4pkg1_tests.py` | B81EE4D0728DC7DD4C5431630076BB5897AABE1AA2352D637BE0D5FD8606DD33 |
+
+#### T2 离场全量门禁与清零实测证据（C0–C4，含 C4 首轮失败记录与复跑）
+
+日志位于 `C:/Users/Chen/AppData/Local/Temp/<目录>/log.txt`，每组独立设置 `TEMP`、`TMP`、`TMPDIR`、`--basetemp`（正斜杠路径）、`-p no:cacheprovider`、`PYTHONDONTWRITEBYTECODE=1` 及 `NO_PROXY=127.0.0.1,localhost,::1`，未在仓内残留新缓存。源码模块登记表（31：L0=3、L1=6、L2=22）与测试登记表（50，无重复）均与磁盘零双向差集。
+
+| 门禁与命令 | 退出码及结果 | 目录 | 日志 SHA-256 |
+|---|---|---|---|
+| C0 基线采集与登记表对账 | 0，HEAD `1a49874`（`ai/m4-s3-t2`），Python 3.14.6，冻结验收哈希一致，`data/snapshots/` 17 文件基线就绪 | cab-t2-final-c0-20261217-165525 | 1A7EB766EEA8DE1D18F1D0379AFA4318AB892959DF559A6814D772D3A5BE656A |
+| C1 `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py` | 0，静态阶段 9/9 通过，3739 passed in 497.04s（0 failed/skipped/warning） | cab-t2-final-c1-default-20261217-165525 | 48EDD917077278ABC6631EC8766CEE9E37E81B088EB88340F9A65F20362D79AD |
+| C2 `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --strict-all` | 0，静态阶段 9/9 通过，3739 passed in 508.51s（`-W error` 零告警，含 L0/L1/L2 双模式，T2 命中 38 节点） | cab-t2-final-c2-strict-20261217-165525 | 136556B0074C301D7119ABBEF0223D43F5F436375C1AE244BBD0768EF02B41D7 |
+| C3+ `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --strict-all -k layer2` | 0，静态阶段 9/9 通过，2735 passed, 1004 deselected in 430.94s（T2 命中 38 节点） | cab-t2-final-c3pos-layer2-20261217-165525 | 0350AD038090AE6BF9263736E31D96DC9F255A1B52858B069E6C838A5CBC5E84 |
+| C3− `.\.venv\Scripts\python.exe tests/run_m4pkg1_tests.py --filter __s3_nonexistent_case__` | 1（预期，pytest 5 零匹配归一化为 1），静态阶段 9/9 通过，3739 deselected | cab-t2-final-c3neg-nonexistent-20261217-165525 | 75403A51A965AD9691DE214F307E3ECF4D144DB1A2D9C4A720BFE46F6E01EF8B |
+| C4 首轮 `.\.venv\Scripts\python.exe -m pytest -v -W error -p no:cacheprovider tests/m4/game_adapter` | 1，1 failed, 3738 passed in 515.54s（`test_layer2_t2_snapshot_switch_inflight[streamable-http]` 主体无异常，清理阶段命中封版 S1 `test_layer0_integration.py` `OpenProcess` WinError 5 PID 退出/复用竞态，同轮无残留进程；该节点在 C1/C2/C3+ 均通过） | cab-t2-final-c4-pytest-20261217-165525 | C15A83FEDF59EF88F01B175F9A3147F7018A0119454D67FA0C3516EAC636906C |
+| C4 复跑-单节点 `... test_layer2_t2_snapshot_switch.py::test_layer2_t2_snapshot_switch_inflight` | 0，2 passed in 6.97s | cab-t2-final2-c4-node-20261217-173431 | 2D100ACAAB1A684E33F13B52CCD37EFEAAFBF5EA89DFD33795BC9A62F87ED99E |
+| C4 复跑-全量 `.\.venv\Scripts\python.exe -m pytest -v -W error -p no:cacheprovider tests/m4/game_adapter` | 0，3739 passed in 482.84s（0 failed/error/skipped/warning，与 C2 3739 节点集合双向差集为 0） | cab-t2-final2-c4-pytest-20261217-173431 | E7294A26AB855CC9D1A429F361FA03134964900EA33836F317EB4247D56275F1 |
+| 收尾清零核验 | 0，`data/snapshots/` 17 文件前后 SHA-256 逐行零变化，`git status` 干净，0 个残留 `civ5_agent_console.mcp_server` 进程 | cab-t2-final-verify-20261217-165525 | A88A8F40E7ED007EB7547878692A8A01983901FB2EE4B612EB5194D8F616CD56（`snapshot_compare.txt`: 3494098A6E17EDF483C4342323092044A2CB34FDA415FF9F00C0AC8B42CCD7FB） |
+
+#### T2 下游交接说明与未决事项（V1 就绪）
+
+- **不触碰封版文件**：全程零修改任何生产源码、S1/S2/E1–E7/T1 封版测试、`ports.py`、`schemas/*`、`mcp_server/*`、`mod/*`、冻结验收原文（SHA-256 保持 `81F4082E...`）及 `data/`。
+- **V1 重点关注事项**：
+  1. **既有 `data/runtime/` 权限受限目录（H1 签收前提）**：`data/runtime/` 下 5 个历史遗留目录（`46a1906340/pytest-of-Chen`、`633762d6c4/pytest-of-Chen`、`8efd17cdff/pytest-of-Chen`、`m4p2-stage5/p2-accept-dcea9deb/pytest-of-Chen`、`m4p2-stage5/p2-accept-f2362b93/pytest-of-Chen`）存在 Windows `Access is denied`（非 T2 产生，T2 未改权限亦未删除）。V1 正式执行冻结验收 §三 C0 与 §四 H1 全量 `data/` 枚举前须先在具备完整读权限的环境处理或协调基线，严禁跳过拒绝访问项。
+  2. **既有 S1 `test_layer0_integration.py` Windows 进程清理竞态（历史观察项）**：C4 首轮 `test_layer2_t2_snapshot_switch_inflight[streamable-http]` 清理阶段再次触发封版 S1 `test_layer0_integration.py` `OpenProcess` WinError 5 竞态（与 E1 三审、T1 离场首轮同类，复跑全量通过，零残留进程），继续留 V1 跟踪。
+  3. **上游历史回归与全仓审计**：T2 未运行 `--with-regression` 上游六套历史回归与全仓联动审计，仍按包计划留 **V1 / S4-B** 执行。下一包 **V1**（硬前置 T1、T2）现已全部就绪。
 
 ### V1 交接窗口
 
