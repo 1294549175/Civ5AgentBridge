@@ -1046,13 +1046,15 @@ T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、�
 
 待认领。承接 T1、T2 通过。交接时附专项全量与历史审计，双 PASS 后回写的实测记录。
 
-#### V1-1 受控升版候审登记（2026-12-17）
+#### V1-1 / V1-2 受控升版 v1.1 双审与再冻结登记（2026-12-17）
 
-- 依据用户书面批准的方案 2B，专项验收要求升版至 v1.1 候审稿，纳入 `P1-CR-02` / `E3-protocol` 与 `P1-CR-03` / `E7-mock-diplo` 的 H1 审计口径。
-- v1.0 冻结 SHA-256 为 `81F4082E9E2E097B9350688F4A77A26C860B506EA02237444489F6A8E0F12527`。
-- v1.1 候审稿 SHA-256 为 `23DC8B72F508E9B5AC73DF285B82128B4FCFF5831AA2D1BC32560C70F7E0A33B`。
+- 依据用户书面批准的方案 2B，专项验收要求受控升版至 **v1.1**，仅纳入已随 E3/E7 签结关闭的 `P1-CR-02` / `E3-protocol`（`2d1c52d`）与 `P1-CR-03` / `E7-mock-diplo`（`eb0386f`）之 H1 精确审计口径，§二（`S3-AC-01`~`S3-AC-10`）与 §三（C0~C4）原文逐字节未变；上位 `M4-Pkg1验收要求.md` 及 `$e0` 六份再冻结文件零改动。
+- v1.0 冻结 SHA-256：`81F4082E9E2E097B9350688F4A77A26C860B506EA02237444489F6A8E0F12527`。
+- **v1.1 正式再冻结 SHA-256**：`23DC8B72F508E9B5AC73DF285B82128B4FCFF5831AA2D1BC32560C70F7E0A33B`（锚点提交 `4a09686`，再冻结时间 `2026-12-17T18:22+08:00`，此后严格只读）。
 - 变更文件限 `M4-Pkg1-S3验收要求.md`（§一、§四）、`M4-Pkg1任务进度.md`（§六特批追溯）、`M4-Pkg1-S3任务进度.md`（§六 V1 交接窗口）。
-- 待 V1-2 两路独立只读复审。
+- **V1-2 两路独立只读复审结论（同版 `@4a09686`）**：
+  - Codex 路（`gpt-6.2-astra high`）：[PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Aed090908-9d92-4675-a36c-e7add659f123%3Adelegate-task%3Am4-pkg1-s3-v1-2-review-codex-01)（0×P0/0×P1/0×P2，核验 §二/§三字节一致、PowerShell 解析 0 错、H1 Git/封版/特批断言全退出 0）
+  - CodeBuddy 路（`deepseek-v4.1-flash`）：[PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3Aed090908-9d92-4675-a36c-e7add659f123%3Adelegate-task%3Am4-pkg1-s3-v1-2-review-cb-01)（0×P0/0×P1/0×P2，核验 §二/§三字节一致、PowerShell 解析 0 错、H1 Git/封版/特批断言全退出 0）
 
 ### V1 专项签收索引
 
