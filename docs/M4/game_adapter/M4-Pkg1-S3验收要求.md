@@ -2,7 +2,7 @@
 
 ## 一、冻结和判定
 
-Plan 候审稿，适用基线 da30e4e。本文描述开发前待批准的标准，不记录运行结果。依[包验收 v1.1](M4-Pkg1验收要求.md)及[详细设计与台账](M4-Pkg1-S3任务进度.md) §三至五执行，获批设计的签名、分类、阻塞、只读清单及参数表按同版快照逐行纳入验收。审批与冻结状态以台账 §六为准。两路全审通过且用户明确批准后，在开发前登记原文 SHA-256 与版本，严禁擅改、放宽、删项或把证据填入本文。遇真实冲突暂停相关项，按包计划 §六提交范围、反例、影响和替代方案，先获书面批准再受控升版，重新双审冻结。
+v1.1 受控升版候审稿，适用基线 `da30e4e`。原 v1.0 冻结 SHA-256 为 `81F4082E9E2E097B9350688F4A77A26C860B506EA02237444489F6A8E0F12527`。依据 2026-12-17 用户书面批准的方案 2B，本次只将两项已获用户书面批准并随各自阶段签结关闭的最小特批纳入 H1 精确审计，分别为 `P1-CR-02` / `E3-protocol` 和 `P1-CR-03` / `E7-mock-diplo`。§二 `S3-AC-01` 至 `S3-AC-10` 与 §三复验命令沿用 v1.0 冻结原文。依[包验收 v1.1](M4-Pkg1验收要求.md)及[详细设计与台账](M4-Pkg1-S3任务进度.md) §三至五执行，获批设计的签名、分类、阻塞、只读清单及参数表按同版快照逐行纳入验收。审批与冻结状态以台账 §六为准。候审稿须经两路独立只读复审和用户明确批准后登记原文 SHA-256 与版本并重新冻结，严禁擅改、放宽、删项或把证据填入本文。遇真实冲突暂停相关项，按包计划 §六提交范围、反例、影响和替代方案，先获书面批准再受控升版，重新双审冻结。
 
 E 包自测，T1 提供离线契约与故障样本，T2 提供真进程与 runner 证据，V1 是唯一 S3 全量判定窗口。下列同号条款分别映射上位 AC-01 至 AC-10。每项均需正例、反例和独立可复验记录。不得靠跳过、预期失败、零收集、仅看总数、模型口头判断或桩替代指定真进程。失败、缺证、环境阻塞任一出现不得 PASS。每项在任务进度记录命令编号、实际参数、退出码、测试节点与样本 ID、预期和实际、脱敏日志位置及哈希、审查意见、整改与复跑。所有路径以仓库根为准。
 
@@ -146,7 +146,8 @@ foreach ($rev in @($base,$e0,$start)) {
 $sealed = @('mod','src/civ5_agent_console/mcp_server','src/civ5_agent_console/llm_gateway',
  'src/civ5_agent_console/orchestrator/foundation','src/civ5_agent_console/schemas',
  'src/civ5_agent_console/orchestrator/__init__.py','src/civ5_agent_console/orchestrator/ports.py',
- 'pyproject.toml','docs/M4/docs/模块4设计说明.md',':(exclude)src/civ5_agent_console/schemas/orchestrator.py')
+ 'pyproject.toml','docs/M4/docs/模块4设计说明.md',':(exclude)src/civ5_agent_console/schemas/orchestrator.py',
+ ':(exclude)src/civ5_agent_console/mcp_server/_mock_v2_diplo.py')
 $frozen = @('src/civ5_agent_console/schemas/orchestrator.py',
  'tests/m4/test_m4c0_orchestrator_schemas.py','tests/m4/foundation/test_media_asset_store.py',
  'docs/M4/docs/模块4内部接口说明.md','docs/M4/docs/模块4设计进度.md',
@@ -161,6 +162,34 @@ function Assert-S3FrozenPaths([string]$anchor,[string[]]$paths) {
 }
 Assert-S3FrozenPaths $base $sealed
 Assert-S3FrozenPaths $e0 $frozen
+
+# 逐文件锁定获批提交和后续状态，避免封版例外变成持续修改许可。
+function Assert-S3ApprovedPath([string]$path,[string]$approved,[string[]]$anchors) {
+    git merge-base --is-ancestor $approved HEAD
+    if ($LASTEXITCODE -ne 0) { throw "特批提交不是 HEAD 祖先或核验失败 $approved" }
+    foreach ($anchor in $anchors) {
+        $changes = @(git log --full-history -m --format='%H' "$anchor..HEAD" -- $path)
+        if ($LASTEXITCODE -ne 0 -or $changes.Count -ne 1 -or $changes[0] -cne $approved) {
+            throw "特批路径历史不符或读取失败 $anchor..HEAD $path"
+        }
+    }
+    $later = @(git log --full-history -m --format='%H' "$approved..HEAD" -- $path)
+    if ($LASTEXITCODE -ne 0 -or $later.Count -ne 0) { throw "特批路径存在后续历史或读取失败 $path" }
+    git diff --exit-code "$approved..HEAD" -- $path
+    if ($LASTEXITCODE -ne 0) { throw "特批路径存在后续净差异或读取失败 $path" }
+    git diff --cached --exit-code $approved -- $path
+    if ($LASTEXITCODE -ne 0) { throw "特批路径存在索引差异或读取失败 $path" }
+    git diff --exit-code $approved -- $path
+    if ($LASTEXITCODE -ne 0) { throw "特批路径存在工作区差异或读取失败 $path" }
+    git show --no-renames $approved -- $path
+    if ($LASTEXITCODE -ne 0) { throw "特批补丁读取失败 $path" }
+}
+$e3Protocol = '2d1c52d501553c88e63ba504456da89c1c953eea'
+$e7MockDiplo = 'eb0386f51931fc4d962b3fa69c21c41da82c8fe3'
+Assert-S3ApprovedPath -path 'src/civ5_agent_console/orchestrator/game_adapter/protocol.py' -approved $e3Protocol -anchors @($start)
+Assert-S3ApprovedPath -path 'src/civ5_agent_console/mcp_server/_mock_v2_diplo.py' -approved $e7MockDiplo -anchors @($base)
+# 实测测试文件在 S3 起点前无变更，因此同时锁定包基线和 S3 基线。
+Assert-S3ApprovedPath -path 'tests/m2/test_m2v2_wpd_diplomacy.py' -approved $e7MockDiplo -anchors @($start,$base)
 git diff --cached --name-status
 if ($LASTEXITCODE -ne 0) { throw '索引读取失败' }
 git diff --name-status
@@ -184,5 +213,8 @@ Get-FileHash -Algorithm SHA256 docs/M4/game_adapter/M4-Pkg1-S3*.md
 ```
 
 - 8ec5f08 起只认包验收 §一白名单。S2-E0 六份例外仅限获批内容，唯一 schema 改动限 ShortCodeEntryDTO.entity_id 及校验注释，禁止排除整个 schemas。六份自 beee221 到 S3 结束均零净差异、零后续历史。S2-V1 既有特批不得沿用。
-- da30e4e 起仅允许新增 src/civ5_agent_console/orchestrator/game_adapter 下 Layer 2 Python 文件及调整该包 __init__.py、tests/m4/game_adapter 下新增专项 Python 测试、tests/run_m4pkg1_tests.py 必要登记、本文和配套台账，V1 另允许同目录 M4-Pkg1任务进度.md 与 M4-Pkg1功能与调用接口说明书.md 阶段稿。逐提交及工作区核对既有 S1/S2 源码、测试、文档不变。计划窗口仅两份新增文档。冻结后逐次复核验收哈希，已批准设计不得随台账更新漂移。
+- 除下列两项已闭环特批，da30e4e 起仅允许新增 src/civ5_agent_console/orchestrator/game_adapter 下 Layer 2 Python 文件及调整该包 __init__.py、tests/m4/game_adapter 下新增专项 Python 测试、tests/run_m4pkg1_tests.py 必要登记、本文和配套台账，V1 另允许同目录 M4-Pkg1任务进度.md 与 M4-Pkg1功能与调用接口说明书.md 阶段稿。逐提交及工作区核对既有 S1/S2 源码、测试、文档不变。计划窗口仅两份新增文档。冻结后逐次复核验收哈希，已批准设计不得随台账更新漂移。
+- `P1-CR-02` / `E3-protocol` 仅限 `src/civ5_agent_console/orchestrator/game_adapter/protocol.py` 在 `da30e4e..HEAD` 中的唯一获批提交 `2d1c52d501553c88e63ba504456da89c1c953eea`。保持 `McpToolCallOutcome` 原 8 个公开字段，仅增 `weakref_slot=True`、框架前拒弱引用凭证注册表及 `is_verified_framework_precheck_outcome` 核验所需最小实现。特批随 E3 签结关闭。
+- `P1-CR-03` / `E7-mock-diplo` 仅限 `src/civ5_agent_console/mcp_server/_mock_v2_diplo.py` 与 `tests/m2/test_m2v2_wpd_diplomacy.py` 的唯一获批提交 `eb0386f51931fc4d962b3fa69c21c41da82c8fe3`。实现仅限 `propose_or_execute_deal` 询价零副作用并返回 `applied=False`，以及对应的回归断言。封版目录仅精确排除上述 MOCK 单文件，其余路径继续执行封版审计。特批随 E7 签结关闭。
+- 两项特批均须核对获批提交的逐文件补丁及其后零历史、零净差异，严禁扩大例外至其他文件、提交或行为。
 - 对照测试前后 data 全量清单及跟踪文件差异，未跟踪和忽略项均不得有测试残留。外置证据不得包含凭据。发现越界、漏审或清理失败均记录阻塞，禁止自行删除用户数据。

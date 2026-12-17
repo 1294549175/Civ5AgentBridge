@@ -258,6 +258,10 @@ flowchart TB
 | 申请编号 | 提出日期 / 会话 | 涉及文档或契约条款 | 变更原因与客观证据 | 建议方案 | 审批状态 |
 | :---: | :---: | :--- | :--- | :--- | :---: |
 | **`P1-CR-01`**<br>（关联 `M4-SYNC-04`） | 2026-12-13 / `S2-Plan`（落地于 `S2-E0`） | `schemas/orchestrator.py`（仅 `ShortCodeEntryDTO.entity_id`）、`tests/m4/test_m4c0_orchestrator_schemas.py`、`tests/m4/foundation/test_media_asset_store.py`、`M4-Pkg1验收要求.md`（升版 `v1.1`）、`模块4设计进度.md`（§4.3）、`模块4内部接口说明.md`（§2.3/§3.2.1） | 纯整数 `entity_id` 无法独立表达实体归属、兵种升级演变、城市/城邦未知人口与城邦类型短码，直接削弱多模态态势与短码表的语义锚定能力；同时 `ports.py` 已有 `resolve_entity(ref: str \| int)` 且 `media_asset_store.py` 已有 Pydantic 校验失败转 `MediaAssetNotFoundError` 链路，无需改动端口或存储实现 | 仅在 `S2-E0` 窗口将 `ShortCodeEntryDTO.entity_id` 改为严格非空无空白 `str`（拒绝 `int`/`bool`/`bytes`/`None`/空串及空白，统一抛 `ValueError`），旧整数 `.meta.json` 触发 `MediaAssetNotFoundError` 且零静默迁移；同步两份单测与四份上位文档，上位验收升版 `v1.1` 并于完工提交 `beee221` 立即重新冻结（`ports.py` 与 `foundation/` 100% 零改动） | ✅ 已批准并落地再冻结（2026-12-13 用户书面批准；`S2-E0` 锚点 `beee221`；`AGY / Gemini 4 Neon medium` 跨 Provider 终审 `PASS`） |
+| **`P1-CR-02`**<br>（关联 `E3-protocol`） | 2026-12-15 / E3 | `src/civ5_agent_console/orchestrator/game_adapter/protocol.py` | 框架前拒长载荷经截断与脱敏后，真实回包与手工伪造回包在 8 个公开字段上可能同构 | 保持 `McpToolCallOutcome` 严格原 8 个公开字段，仅增 `weakref_slot=True`、弱引用凭证注册表及 `is_verified_framework_precheck_outcome` 核验所需最小实现 | ✅ 2026-12-15 用户书面特批，锚点 `2d1c52d`，随 E3 签结关闭 |
+| **`P1-CR-03`**<br>（关联 `E7-mock-diplo`） | 2026-12-16 / E7 | `src/civ5_agent_console/mcp_server/_mock_v2_diplo.py`、`tests/m2/test_m2v2_wpd_diplomacy.py` | MOCK 询价回写外交暂存态并返回 `applied=True`，与 S3 AC-09 冲突 | 仅修复 `propose_or_execute_deal` 询价零副作用并返回 `applied=False`，补齐对应回归断言 | ✅ 2026-12-16 用户书面特批，锚点 `eb0386f`，随 E7 签结关闭 |
+
+2026-12-17，用户书面批准方案 2B，将 `M4-Pkg1-S3验收要求.md` 受控升版至 v1.1 候审稿，在 H1 纳入上述两项已闭环特批的精确审计口径。上位 `M4-Pkg1验收要求.md` 零改动。
 
 ---
 
