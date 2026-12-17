@@ -1099,10 +1099,562 @@ async def execute_command(self, command: AtomicGameCommandDTO) -> CommandExecRec
 - **只读对账不被锁死**：未决隔离只阻断写下行；只读查询（`scan_turn_blockers`、`sync_turn_context`、`get_tactical_candidates`、通道 B 只读工具及快照测试扩展）仍可用于核对游戏态，确认原写是否结算；已确认写之后的后处理/补读故障同样保留真实 `confirmation_sent=True`，不降级为 `False`。
 - **零自动重放与唯一受控恢复**：适配器绝不自动重试、重放未决指令或透明重连复活会话；`FAULTED` 或关闭后调用快速 `ADAPTER_UNAVAILABLE`。唯一恢复路径为外层先依据只读对账结果核实原写是否结算（未决期间禁止带着未决写重发），随后 `aclose()` 回收旧 bundle 并显式 `create_game_adapter(...)` 重建新 bundle，重新 `sync_turn_context(...)` 后方可继续读写（§2.5.6）。适配器不替上游核销或释放任何授权账本，对账结论与后续授权处置由 `agent_graph`/控制面负责。
 
-## 7. 异常矩阵、故障脱敏与面向下游子包的标准调用示例（待 V1-3b 续写）
+---
 
-> 本章为 V1-3b 占位。计划覆盖：`McpToolCallOutcome` 四类受控态（`OK` / `CONFIRM_REQUIRED` / `READ_ONLY_BLOCKED` / `BUSINESS_REJECTED`）与 `INFRA_FAULT_ERROR_CODES` / `RECOVERABLE_BUSINESS_ERROR_CODES` / `ZERO_SIDE_EFFECT_BUSINESS_ERROR_CODES` 速查；完整故障码与脱敏边界；面向 `agent_graph`（`DeterministicGamePort` / `AgentReadOnlyToolsPort` / `ShortCodeResolverPort`）、`control_plane`（装配、关闭、故障重建对账）与 `M6-Lite`（只读媒体看图）的标准调用示例与禁止事项。
+## 7. 通道 B 双角色只读工具目录、局部图、外交询价与隔离语义
 
-## 8. 未决边界、跨包约束与 S4/S5 交接清单（待 V1-3b 续写）
+> 本章覆盖通道 B（`AgentReadOnlyToolsPort`，由 `AgentReadOnlyToolsAdapter` 实现并经 `GameAdapterBundle.readonly_tools_port` 暴露）的 `list_tool_specs`（同步）与 `invoke_tool`（异步）两项方法，以及其背后的 `layer2_read_*` 目录/参数/投影/回执、`layer2_local_map` 局部图扩展与 `layer2_deal_eval*` 外交询价扩展。通道 B 遵循 `P1-D4`：`TIER1_ADVISOR` 与 `TIER2_CHIEF` 共享完全相同的 27 项纯游戏域只读工具（25 项 M2 原生只读 + `inspect_local_map` + `evaluate_diplomatic_deal`），逐次校验角色、工具名、局号/回合号、参数与短码；白名单之外的一切工具名（含全部原生写工具、`end_turn`、快照/切 LIVE 与编排虚拟工具）在进入操作锁与任何 MCP 下行之前即被拒绝。
 
-> 本章为 V1-3b 占位。计划覆盖：已知未决事项与风险（如 `deal_spec.from_them[].city_id` 仅接受当前视野已登记 `ENEMY_CITY`、`evaluate_diplomatic_deal` 询价 `applied` 语义的实机 Lua 侧同步核对留 LIVE 阶段、`ToolCallDTO` 与 `ReadOnlyToolResultDTO` 标识空白校验的跨包边界、既有 `data/runtime/` 权限受限目录与 S1 Windows 进程清理竞态的历史观察项）、特批闭环记录、S4-A / S4-B 复验要点与 S5 定稿回写清单（含本阶段稿标注的移除与上位模块总表更新）。
+### 7.1 共享全量白名单策略、独立副本与角色校验
+
+- **角色白名单**：`layer2_read_tools.ALLOWED_READ_ROLES = ("TIER1_ADVISOR", "TIER2_CHIEF")`。两角色不做差异裁剪，`list_tool_specs(role)` 返回完全相等的 27 项 `ToolSpecDTO`（序 1–25 为原生目录顺序，序 26–27 为扩展，按扩展名升序排列：`evaluate_diplomatic_deal`、`inspect_local_map`）；名称无重复。
+- **封闭 JSON Schema**：每项 `parameters_json_schema` 顶层均为 `type: "object"` 且 `additionalProperties: false`；逐键保留 `required`、可空（`type` 数组含 `"null"`）、类型、`enum`/`const`、范围（`minimum`/`exclusiveMinimum`/`maximum`/`exclusiveMaximum`/`minItems`/`maxItems`/`uniqueItems`）、`default`、`anyOf`/`oneOf`/`if`/`then` 与嵌套 `items` 的封闭对象约束；调用时使用同一套 `ReadParamRule` 规则复验，而非只交 Schema 给模型。
+- **独立深副本**：`list_tool_specs` 每次调用由 `build_native_specs()` 新建 25 份原生规格，并对已注册扩展规格执行 `model_copy(deep=True)`；调用方就地清空或篡改 `parameters_json_schema`、名称、描述或列表顺序，均不影响内部注册表、其他在手副本或另一角色后续列举结果。
+- **纯本地零下行**：列举只读取本地静态目录与构造期冻结的扩展规格，不访问 `AdapterState` 会话、不启动 MCP 进程、不发任何 MCP 请求；在同步之前、会话 `IDLE` 或关闭后仍可正常列举（每次 27 项）。
+- **扩展注册约束**（`_register_extensions`，工厂构造期）：仅允许名称集合 `ALLOWED_EXTENSION_NAMES = {"inspect_local_map", "evaluate_diplomatic_deal"}`，不得与 25 项原生名重名或重复；非空时必须成对注册；扩展规格须为 `ToolSpecDTO` 且 `name` 与声明一致、处理器须为协程函数、Schema 须可 `json.dumps(allow_nan=False)` 且通过 `validator_for(schema).check_schema(schema)`；否则抛 `ValueError`。`create_game_adapter` 固定注册 `InspectLocalMapExtension()` 与 `EvaluateDiplomaticDealExtension()` 两项。
+
+| 方法 | 同步/异步 | 非法角色（`role` 不属于 `TIER1_ADVISOR`/`TIER2_CHIEF`） | 备注 |
+| :--- | :---: | :--- | :--- |
+| `list_tool_specs(role)` | 同步 | 抛 `ValueError("角色无权列举只读工具。")` | 合法角色返回 27 项独立副本，纯本地 |
+| `invoke_tool(role, tool_call, *, game_id, turn_number)` | 异步 | **不抛异常**：返回 `ReadOnlyToolResultDTO(ok=False, is_infra_fault=False, fault=None)`，`content_text="[INVALID_ROLE] 角色无权调用只读工具。\n纠偏建议：请使用一级顾问或二级主策角色。"` | 角色检查之前先做 `tool_call` 标识校验：非 `ToolCallDTO`、或 `call_id`/`tool_name` 为空/含任意空白，抛 `ValueError`（见 §7.5.2、§8.5） |
+
+> 说明：`invoke_tool` 对非法角色的双假自愈回执与 `list_tool_specs` 抛 `ValueError` 形成有意区分（设计 §5.1：「非法角色列举抛 `ValueError`，调用则给自愈回执」）。`list_tool_specs` 的 27 项顺序（实测）：1–25 见 §7.2 表，26 `evaluate_diplomatic_deal`，27 `inspect_local_map`。
+
+### 7.2 25 项 M2 原生只读工具速查表
+
+原生目录位于 `layer2_read_catalog.py`（`NATIVE_READ_TOOL_NAMES`，25 项，顺序固定）；`layer2_read_catalog._check_catalog()` 在导入期断言数量为 25、互不重复且不包含 `end_turn`、`save_turn_snapshot`、`load_turn_snapshot`、`switch_to_live`、`inspect_local_map`、`evaluate_diplomatic_deal`、`get_heartbeat`、`get_end_turn_status`。下表「原样参数」以 `ToolSpecDTO.parameters_json_schema` 实测为准（`*` 表示必填；`entity` 槽位的短码兼容见 §7.2.1）；所有工具顶层均 `additionalProperties: false`，未在表中列出的参数一律报 `UNKNOWN_PARAMETER`。
+
+| 序 | 工具名 | 参数（类型、必填、默认值/约束） | 响应模型 | 用途（目录描述原文）与特化规则 |
+| :---: | :--- | :--- | :--- | :--- |
+| 1 | `get_turn_overview` | 无参数 | `TurnOverviewDTO` | 只读查询当前回合态势、己方单位与城市，以及视野内的敌军。 |
+| 2 | `get_unit_context_and_candidates` | `unit_id*`: integer \| string（实体槽 `OUR_UNIT`）；`radius`: integer = `3` | `UnitTacticalContextDTO` | 查询指定己方单位周边地块、合法行动与战损预估，单位情报受当前视野限制。 |
+| 3 | `get_bridge_status` | `include_end_turn_status`: boolean = `true` | `BridgeStatusDTO` | 仅返回回合序号与按需请求的结束回合阻塞信息，不含路径、运行模式、会话、心跳或运维信息。**白名单裁剪见 §7.2.4**。 |
+| 4 | `wait_for_next_turn` | `timeout_sec`: number = `1.0`（`> 0` 且 `<= 5`）；`after_turn_seq`: integer \| null = `null`（`>= 0`）；`interrupt_on_diplo_prompt`: boolean = `true`（`const: true`） | `NextTurnSyncResultDTO` | 只读等待下一回合或外交来访，最多等待 5 秒。无结束权或确认权，不消费 A 收尾进度。**B 通道限时规格见 §7.2.4**。 |
+| 5 | `get_empire_intel` | `scope`: string = `"ALL"`（枚举 `ALL`、`ECONOMY`、`VISIBILITY`）；`include_details`: boolean = `false` | `EmpireIntelDTO` | 按范围查询己方经济、资源与视野内的敌情，可选财政和资源明细。 |
+| 6 | `get_city_detail` | `city_id*`: integer \| string（实体槽 `OUR_CITY`）；`include_purchasable`: boolean = `true` | `CityDetailDTO` | 查询指定己方城市的产出、建筑、城防炮击目标和可选购买报价。 |
+| 7 | `get_progression_options` | `scope`: string = `"ALL"`（枚举 `ALL`、`RESEARCH`、`POLICY`、`UNIT_PROMOTIONS`）；`unit_id`: integer \| string \| null = `null`（可选实体槽 `OUR_UNIT`）；**条件必填**：`scope == "UNIT_PROMOTIONS"` 时 `unit_id` 必须非 `null`（Schema `if`/`then`） | `ProgressionOptionsDTO` | 只读查询科技、社会政策与己方单位晋升。scope 为 UNIT_PROMOTIONS 时必须传入非空 unit_id。 |
+| 8 | `get_city_production_options` | `city_id*`: integer \| string（实体槽 `OUR_CITY`）；`include_unavailable`: boolean = `true` | `CityProductionOptionsDTO` | 只读查询单座己方城市的生产候选、队列和可选不可用原因。 |
+| 9 | `get_city_citizens` | `city_id*`: integer \| string（实体槽 `OUR_CITY`） | `CityCitizensDTO` | 只读查询单座己方城市的市民、专家与地块分配。 |
+| 10 | `get_pending_city_capture` | 无参数 | `PendingCityCaptureDTO` | 查看当前待决的城市占领与候选处置，无权处置城市。 |
+| 11 | `get_diplomacy_overview` | `include_tradeable`: boolean = `true`；`include_current_deals`: boolean = `true` | `DiplomacyOverviewDTO` | 查看已遇存活主要文明的外交关系与条约，可选报价池和生效交易。 |
+| 12 | `get_pending_diplo_prompt` | 无参数 | `PendingDiploPromptDTO` | 只读查看当前外交来访弹窗与候选回应。 |
+| 13 | `get_city_states_overview` | 无参数 | `CityStatesOverviewDTO` | 只读查看已遇城邦的关系、影响力与已知任务。 |
+| 14 | `get_religion_overview` | 无参数 | `ReligionOverviewDTO` | 只读查看己方信仰、当前宗教状态与可用选项。 |
+| 15 | `get_ideology_and_special_choices` | 无参数 | `IdeologyAndSpecialChoicesDTO` | 只读查看己方意识形态状态与当前待决的特殊选择。 |
+| 16 | `get_trade_routes_overview` | `unit_id`: integer \| string \| null = `null`（可选实体槽 `OUR_UNIT`） | `TradeRoutesOverviewDTO` | 查看己方商路槽位与现行商路。指定己方空闲商队或货船可查看合法路线报价与可换母城。 |
+| 17 | `get_espionage_overview` | 无参数 | `EspionageOverviewDTO` | 只读查看己方间谍及其可见的行动和目标信息。 |
+| 18 | `get_world_congress_overview` | 无参数 | `WorldCongressOverviewDTO` | 只读查看当前世界议会、提案、表决与已知决议。 |
+| 19 | `get_culture_and_tourism_overview` | 无参数 | `CultureTourismOverviewDTO` | 只读查看文化、旅游、巨作及可见的影响力进度。 |
+| 20 | `get_victory_and_demographics` | 无参数 | `VictoryDemographicsDTO` | 只读查看可见的胜利进度和人口统计。 |
+| 21 | `get_game_metadata` | 无参数 | `GameMetadataDTO` | 只读查看地图尺寸、游戏速度等本局基础信息。 |
+| 22 | `get_explored_map` | `page`: integer = `1`（`>= 1`）；`page_size`: integer = `200`（`1..400`）；`x1`、`y1`、`x2`、`y2`: integer \| null = `null`（**四者须全部非空或全部为 `null`**，Schema `anyOf`）；`only_visible`: boolean = `false` | `ExploredMapDTO` | 分页查询已探索地块，可限制为当前可见地块。矩形窗口的四个坐标须全部非空或全部留空。 |
+| 23 | `get_notifications` | 无参数 | `NotificationsDTO` | 只读查看当前玩家收到的游戏通知。 |
+| 24 | `get_tech_tree` | 无参数 | `TechTreeDTO` | 只读查看科技树及依赖，供研究规划使用。 |
+| 25 | `preview_unit_path` | `unit_id*`: integer \| string（实体槽 `OUR_UNIT`）；`targets*`: array（`minItems: 1`、`maxItems: 16`），元素为 `additionalProperties: false` 对象：`target_x*`: integer、`target_y*`: integer、`label`: string \| null = `null`；`ignore_friendly_blocking`: boolean = `true` | `PreviewUnitPathResultDTO` | 只读预估己方单位到 1 至 16 个目标格的路线与到达回合，未探索目标的可达性未知。结果按输入顺序保序、保重复。 |
+
+#### 7.2.1 实体槽短码兼容覆盖（7 个槽位）
+
+M2 原生签名中的 7 个实体 ID 槽在 B 通道规格中放开为「原生整数或短码/语义串」，其余类型与约束保持不变：
+
+| 工具 | 槽位 | 期望类别 | 必填/可空 | 缓存前置 |
+| :--- | :--- | :---: | :---: | :--- |
+| `get_unit_context_and_candidates` | `unit_id` | `OUR_UNIT` | 必填 | 是 |
+| `get_city_detail` | `city_id` | `OUR_CITY` | 必填 | 是 |
+| `get_progression_options` | `unit_id` | `OUR_UNIT` | 可选，可空（默认 `null`） | 仅非空传入时解析 |
+| `get_city_production_options` | `city_id` | `OUR_CITY` | 必填 | 是 |
+| `get_city_citizens` | `city_id` | `OUR_CITY` | 必填 | 是 |
+| `get_trade_routes_overview` | `unit_id` | `OUR_UNIT` | 可选，可空（默认 `null`） | 仅非空传入时解析 |
+| `preview_unit_path` | `unit_id` | `OUR_UNIT` | 必填 | 是 |
+
+- **Schema 类型**：必填实体槽 `type: ["integer", "string"]`；可选实体槽 `type: ["integer", "string", "null"]` 且 `default: null`。
+- **解析规则**（`layer2_read_params._resolve_entity`）：非空字符串或严格整数经 `resolve_target(state, ref, "UNIT"/"CITY", required_kind=OUR_UNIT/OUR_CITY, owner_id=cache.overview.active_player_id)` 解析为**当前有效视野内唯一的我方实体**，并再次核对 `cache.observations` 中存在同 `EntityKey` 且 `visibility == "VISIBLE"` 的观察；接受当前短码（如 `U1`、`C1`，大小写按注册表规则）、当前或旧语义串、M2 复合串及严格非负原生整数。解析成功后**下传原生整数 ID**（`int`），不再下传短码；可选槽为 `null` 时原样下传 `null`，不要求缓存也不解析实体。
+- **拒绝**：空白字符串、未命中、歧义、类别不符（如把 `C1` 传给 `unit_id`）、非当前活跃玩家归属、已阵亡/退入迷雾或非 `VISIBLE` 观察，一律 `INVALID_ENTITY_REFERENCE`；解析所需视野缺失/失效为 `READ_CACHE_REQUIRED`；`bool`/`float`/其他 JSON 类型为 `INVALID_PARAMETER_TYPE`。
+
+#### 7.2.2 参数校验、默认值补齐与错误码
+
+`prepare_native_arguments` 在执行任何 MCP 调用之前按目录规则完成全部本地校验，并返回**补齐默认值后的全新原生参数字典**（例如 `get_explored_map` 未传时下传 `page=1, page_size=200, x1=y1=x2=y2=None, only_visible=False`；`preview_unit_path` 下传 `ignore_friendly_blocking=True`；`get_bridge_status` 下传 `include_end_turn_status=True`；`wait_for_next_turn` 下传 `timeout_sec=1.0, after_turn_seq=None, interrupt_on_diplo_prompt=True`）。校验顺序：外层 `Mapping` 复制 → 纯 JSON 校验（深度/循环/非有限浮点/非原生容器）→ 任意层禁止 `confirm_token` 类键 → 封闭对象字段与未知键 → 必填缺失 → 逐字段严格类型/取值/范围/嵌套目标 → 成组字段与条件必填 → 实体槽解析。
+
+| 错误码（`ReadParamValidationError`，进入 `ReadOnlyToolResultDTO` 自愈拒绝） | 触发条件 |
+| :--- | :--- |
+| `INVALID_PAYLOAD` | 参数非纯 JSON（自定义对象、非字符串键、非有限浮点数、循环引用等） |
+| `FORBIDDEN_CONFIRM_TOKEN` | 参数任意层级出现 `confirm_token` 类键（含大小写/驼峰/空白变体）；只读参数禁止携带确认令牌 |
+| `UNKNOWN_PARAMETER` | 顶层或嵌套目标对象出现工具规格未声明的字段 |
+| `MISSING_PARAMETER` | 缺少必填字段；或条件必填（`scope == "UNIT_PROMOTIONS"` 且 `unit_id is None`）不满足 |
+| `INVALID_PARAMETER_TYPE` | 严格类型不符：`int` 拒绝 `bool`/`float`；`float` 仅接受非布尔 `int`/`float`；`bool` 仅接受纯 `bool`；`str`/`literal` 仅接受 `str`；实体槽仅接受 `int`/`str`；`targets` 仅接受原生 `list` 且逐项为原生 `dict` |
+| `INVALID_PARAMETER_VALUE` | `literal` 不在枚举取值；或 `const` 不满足（`interrupt_on_diplo_prompt` 必须为 `True`，`False` 拒绝） |
+| `OUT_OF_RANGE` | 数值越界（`timeout_sec <= 0` 或 `> 5`、`page < 1`、`page_size` 不在 `1..400`、`after_turn_seq < 0`、`targets` 数量不在 `1..16` 等） |
+| `INCOMPLETE_PARAMETER_GROUP` | `get_explored_map` 的 `x1`、`y1`、`x2`、`y2` 部分非空、部分为空 |
+| `INVALID_ENTITY_REFERENCE` | 实体槽空白、未命中、歧义、类别/归属不符或不在当前可见观察 |
+| `READ_CACHE_REQUIRED` | 解析必填或非空实体槽时当前回合视野不可用/已失效；纠偏提示先调用 `sync_turn_context` |
+
+> 上述错误一律转化为 `ReadOnlyToolResultDTO(ok=False, is_infra_fault=False, fault=None)` 自愈拒绝（含 `[CODE]` 与「纠偏建议」），零 MCP 下行、零状态变更。`arguments` 为空 `None` 或非 `Mapping` 时由 `invoke_tool` 直接以 `INVALID_ARGUMENTS` 拒绝（不进入目录校验）。
+
+#### 7.2.3 回包投影、请求关联与跨回合观察
+
+1. **单次只读调用**：在 `AdapterState.operation()` 共享锁内与回合校验通过后，以 `state.call_tool(name, native_args, expected_model=definition.expected_model, confirmation_sent=False, timeout_sec=timeout)` 发起**恰好一次**下行；仅 `wait_for_next_turn` 显式设置传输超时 `timeout_sec + 2.0`（`_WAIT_TRANSPORT_MARGIN_SEC = 2.0`），其余为默认 `default_call_timeout_sec`（默认 30.0s）。任何只读调用都不携带 `confirm_token`、不触发二次确认。
+2. **受控态分派**（`project_native_result`）：回包工具名必须与请求一致，否则 `MCP_PROTOCOL_PAYLOAD_CORRUPTED` 故障回执；`BUSINESS_REJECTED`/`READ_ONLY_BLOCKED` → 保留业务码与脱敏消息的自愈拒绝（`READ_ONLY_MODE` 取 `blocked_by`）；`CONFIRM_REQUIRED` → **意外索令**，记 `UNEXPECTED_CONFIRM_REQUIRED` 故障回执（令牌仅纳入局部脱敏集，不消费、不回显）；`OK` 但模型类型或原始载荷类型不符、未知受控态 → `MCP_PROTOCOL_PAYLOAD_CORRUPTED`。
+3. **通用投影**：除 §7.2.4 两项特化工具外，成功回执输出 `expected_model.model_dump(mode="json")`（脱敏后 JSON 文本），`new_image_ref=None`、`local_short_codes=[]`；`_check_request` 逐项核对回显与请求关联：`get_unit_context_and_candidates` 核对 `unit.unit_id == 请求 unit_id`；`get_city_detail` 核对 `city.city_id == 请求 city_id`；`get_city_production_options`/`get_city_citizens` 核对 `city_id`；`get_trade_routes_overview` 在请求单位非空时核对 `queried_unit_id == 请求 unit_id`；`preview_unit_path` 核对 `unit_id`、`ignore_friendly_blocking`、`len(results) == len(targets)` 及逐项 `target_x`/`target_y`/`label` 严格相等（类型和值均须一致）。不符即 `MCP_PROTOCOL_PAYLOAD_CORRUPTED`。
+4. **跨回合观察**：回包原始字段（`raw_payload`）仅当值为严格 `int`（非 `bool`）时参与推进判定：
+
+| 类别 | 工具 → 原始字段 | 判定 |
+| :--- | :--- | :--- |
+| 权威回合号（`_AUTHORITATIVE_TURN_FIELDS`） | `get_turn_overview` → `turn_number`；`get_game_metadata` → `current_turn`；`wait_for_next_turn` → `overview.turn_number` | 小于已同步回合号 → 协议故障 `MCP_PROTOCOL_PAYLOAD_CORRUPTED`；大于已同步回合号 → `turn_advanced_observed=True` |
+| 观察回合号（`_OBSERVATION_TURN_FIELDS`） | `get_diplomacy_overview` → `turn`；`get_pending_diplo_prompt` → `turn`；`get_city_states_overview` → `turn`；`get_victory_and_demographics` → `current_turn`；`get_notifications` → `turn_number` | 仅当大于已同步回合号时 `turn_advanced_observed=True`；不因倒退报故障 |
+
+观察到推进时，`invoke_tool` 在该次调用收尾前执行 `state.invalidate()`（仅撤销视野缓存，保留 A 通道 `WAITING` 续等所需的 `TurnIdentity`），并在以 `AdapterState` 为弱键的 `_OBSERVED_STALE_TURNS` 记下旧回合身份；此后以旧身份再次调用 B 通道将返回自愈拒绝 `TURN_STALE_RESYNC_REQUIRED`（提示重新 `sync_turn_context`），同步发布新的回合身份后自动清除过期标记。
+
+#### 7.2.4 两项特化裁剪工具
+
+- **`get_bridge_status`（字段裁剪，`ProjectionKind.BRIDGE_STATUS`）**：
+  - 原始回包必须包含严格非负 `int`（非 `bool`）的 `turn_overview_auto_seq`，否则 `MCP_PROTOCOL_PAYLOAD_CORRUPTED`；投影结果**恒含** `{"turn_overview_auto_seq": seq}`。
+  - 仅当请求 `include_end_turn_status is True` 时附加 `end_turn_status`：原样字段为 `None` 时输出 `null`；为对象时须通过 `EndTurnStatusDTO.model_validate(..., strict=True)` 并递归剔除运维键（`_OPERATIONAL_KEYS`：`runtime_mode`、`connected`、`read_only`、`active_session_id`、`session_id`、`db_path`、`snapshot_path`、`heartbeat`、`ping`），不符即 `MCP_PROTOCOL_PAYLOAD_CORRUPTED`；`include_end_turn_status is False` 时输出恰为 `{"turn_overview_auto_seq": seq}`。
+  - 桥接的路径、运行模式、会话标识、心跳、ping 等一切运维/诊断字段一律不进入回执；该工具不参与跨回合推进观察（`turn_advanced_observed=False`）。
+- **`wait_for_next_turn`（B 通道限时只读规格，`ProjectionKind.WAIT_NEXT_TURN`）**：
+  - B 规格覆盖 M2 默认值：`timeout_sec` 默认 **`1.0`**、开闭区间 **`(0, 5]`**（`> 0` 且 `<= 5`，接受非布尔 `int`/`float`，下传时保持数值）；`after_turn_seq` 可空严格非负整数（默认 `null`）；`interrupt_on_diplo_prompt` 默认 `true` 且 `const: true`，显式 `false` 报 `INVALID_PARAMETER_VALUE`；未知参数与越界在发令前拒绝（零下行）。
+  - 传输超时 `timeout_sec + 2.0`；单次 `call_tool(..., confirmation_sent=False)`；工具描述明确「只读等待下一回合或外交来访，最多等待 5 秒。无结束权或确认权，不消费 A 收尾进度。」——不调用 `end_turn`、不发起/核销确认令牌、不读取或清除 A 通道 `TailSyncOperations` 的 `WAITING`/`READY` 记录，也不以 A 的收尾基线判定合法性。
+  - 回包校验：原始载荷必须含严格 `bool` 的 `synced` 与 `interrupted_by_diplo_prompt`、非负有限数值 `waited_ms`、显式键 `turn_seq`（`None` 或非负严格 `int`）；`synced=True` 时不得同时 `interrupted=True` 或缺少 `overview`；未中断且给出基线/序号时 `synced` 必须等于 `(turn_seq > after_turn_seq)`；任一矛盾/缺失/类型不符 → `MCP_PROTOCOL_PAYLOAD_CORRUPTED` 故障回执（不伪造成合法心跳）。
+  - 投影白名单：仅保留 `synced`、`turn_seq`、`waited_ms`、`interrupted_by_diplo_prompt`，并在原回包存在时附加经严格 DTO 校验并剔除运维键的 `overview`（`TurnOverviewDTO`）与 `pending_diplo_prompt`（`PendingDiploPromptDTO`）；其余运行模式/路径/运维字段丢弃。`overview.turn_number > 已同步回合号` 视为观察到推进（隔离旧视野与旧 B 回合身份，但不破坏 A 的续等身份与基线；A 可用原基线继续 `end_turn_and_wait_sync`）。
+  - 合法未推进（`synced=False`、未被外交中断、序号未前进）是正常成功回执，不是故障；真实传输超时（如 `MCP_CALL_TIMEOUT`）走基础设施故障回执。
+
+### 7.3 扩展只读工具一：`inspect_local_map`（局部态势图）
+
+`InspectLocalMapExtension`（`layer2_local_map.py`）复用 `PerceptionService.inspect_local_map` 与当前回合视野/资产端口/分页逻辑，向两级顾问提供局部缩放与战术高亮看图。
+
+#### 7.3.1 工具规格与全部参数
+
+`description`：「按可见实体或地图坐标查看局部态势图，可选战术图层和地块刷新。」顶层 `additionalProperties: false`。参数如下（Schema 未给字段描述，含义按实现与设计 §5.2）：
+
+| 参数 | Schema 类型 | 默认值 | 约束与语义 |
+| :--- | :--- | :---: | :--- |
+| `anchor_ref` | `["string", "integer"]` | 无 | 以当前回合可见实体为视口中心；与 `center_x`/`center_y` 二选一（见 `oneOf`） |
+| `center_x` | `integer` | 无 | 视口中心横坐标；必须与 `center_y` 同时给出且不与 `anchor_ref` 共存 |
+| `center_y` | `integer` | 无 | 视口中心纵坐标；同上 |
+| `radius` | `integer` | `6` | `minimum: 0`（半径非负；拒绝 `bool`/`float`） |
+| `zoom_scale` | `number` | `1.0` | `exclusiveMinimum: 0`（正有限缩放倍率；NaN/Inf 等非有限值报 `INVALID_MAP_ARGUMENTS`，过大整数溢出或类型/范围非法报 `INVALID_MAP_PARAMETER`） |
+| `overlays` | `array[string]` | `[]` | 元素限于 8 类 `TacticalOverlayEnum`（见 §4.3.3）；`uniqueItems: true` 不得重复 |
+| `refresh_tiles` | `boolean` | `false` | `false` 使用同局同回合缓存重绘（零 MCP 下行）；`true` 按窗口分页刷新地块 |
+| `focus_refs` | `array[string \| integer]` | `[]` | 焦点实体引用列表；逐项按当前可见实体解析并转为短码，映射 `TacticalOverlayInput.focus_short_codes` |
+| `threat_coords` | `[integer, integer][]` | 未提供（`None`） | 每项为恰含 2 个严格整数的数组；映射同名叠加输入 |
+| `range_coords` | `[integer, integer][]` | 未提供（`None`） | 同上 |
+| `reachable_coords` | `[integer, integer][]` | 未提供（`None`） | 同上 |
+| `path_coords` | `[integer, integer][]` | 未提供（`None`） | 同上；**保留输入顺序与重复节点**（有序路径） |
+| `zoc_coords` | `[integer, integer][]` | 未提供（`None`） | 同上 |
+| `focus_coords` | `[integer, integer][]` | 未提供（`None`） | 同上（明示坐标焦点） |
+
+- **`oneOf` 双锚点互斥**：仅提供 `anchor_ref`（不得同时给出 `center_x` 或 `center_y`），或同时提供 `center_x` 与 `center_y`（不得同时给出 `anchor_ref`）；两者都缺、只给一个中心坐标、或两者并传，一律 `INVALID_MAP_ANCHOR`。
+- **8 类 `TacticalOverlayEnum`**（枚举数组顺序）：`SHORT_CODE_BADGES`、`THREAT_AND_RANGE`、`MOVEMENT_AND_PATH`、`ZOC_HIGHLIGHT`、`RESOURCE_MARKERS`、`YIELD_ICONS`、`BORDER_AND_FOG`、`FOCUS_TARGETS`。`overlays=[]` 表示不请求任何图层。
+- **坐标字段**：6 个坐标数组成对校验，每对元素必须均为严格整数（`1.0`、`True` 等拒绝 `INVALID_MAP_PARAMETER`）；字段自身不可为 `null`（未提供即不出现该键，对应 `TacticalOverlayInput` 的 `None`＝「未提供」，显式 `[]`＝「已知空集」）。`path_coords` 原样保序保重复；其余坐标集合由 `TacticalOverlayInput` 排序去重。
+- **视口 DTO**：以中心、`radius`、`zoom_scale`、`overlays` 构造 `MapViewportSpecDTO`（`is_full_overview=False`、`width_px=1280`、`height_px=720`；Schema 不接受 `width_px`/`height_px`/`is_full_overview` 覆盖，传入即 `UNKNOWN_PARAMETER`）。
+
+#### 7.3.2 校验顺序、锚点与可见性
+
+`InspectLocalMapExtension.invoke_in_operation` 在 `invoke_tool` 已持有共享操作锁并通过角色、工名与回合校验后执行；顺序如下（任一步失败均不发 MCP 请求、不渲染、不写资产）：
+
+1. `state.require_operation("inspect_local_map")` 核对操作归属；
+2. 参数净化与 Schema 校验（`_prepare_arguments`）：纯 JSON 与原生 `dict` 检查失败 → `INVALID_MAP_ARGUMENTS`；任意层 `confirm_token` → `FORBIDDEN_CONFIRM_TOKEN`；按严格整数类型检查器运行 JSON Schema：`oneOf` 失败 → `INVALID_MAP_ANCHOR`，未知键 → `UNKNOWN_PARAMETER`，其他类型/枚举/范围/数组约束失败 → `INVALID_MAP_PARAMETER`；补齐默认值并把 `zoom_scale` 归一为 `float`；
+3. 缓存门卫 `_require_current_cache`：要求当前视野缓存有效，且 `(cache.game_id, cache.turn_number, cache.turn_seq)` 与当前回合身份一致、`(resolver.current_game_id, resolver.current_turn)` 与回合一致，否则 `READ_CACHE_REQUIRED`（提示先 `sync_turn_context`）；
+4. 锚点解析：若提供 `anchor_ref`，经 `_visible_entry` 以 `resolve_target(state, ref, "ANY")` 在当前可见注册表中唯一解析（可为任一类别的已登记可见实体：我方/敌军单位与城市、城邦），并要求该条目有坐标、归属非空、在当前 `cache.short_codes` 中、对应地块 `visibility == "VISIBLE"`、且 `cache.observations` 中存在同 `EntityKey` 同坐标的 `VISIBLE` 观察；否则 `INVALID_ENTITY_REFERENCE`（迷雾/历史短码、未知、歧义、无坐标均拒绝）。若提供坐标中心则取 `center_x`/`center_y`；
+5. 坐标范围：视口中心与 6 类坐标数组逐项经 `normalize_coord(coord, geometry) == coord` 校验落在规范地图坐标内（`x∈[0,width-1]`、`y∈[0,height-1]`，不支持卷绕归一化越界值），越界 → `OUT_OF_MAP_BOUNDS`（视口中心消息含「视口中心」，数组项含 `field[index]`）；`focus_refs` 逐项以与 `anchor_ref` 相同的可见性规则解析，失败 → `INVALID_ENTITY_REFERENCE`（消息含字段下标），成功转成短码元组 `focus_short_codes`；
+6. 构造 `MapViewportSpecDTO` 与 `TacticalOverlayInput(focus_short_codes=..., threat_coords=..., range_coords=..., reachable_coords=..., path_coords=..., zoc_coords=..., focus_coords=...)`，委托 `state.perception.inspect_local_map(viewport, refresh_tiles=args["refresh_tiles"], overlay_input=overlay)`。
+
+#### 7.3.3 渲染、刷新分页与回执
+
+- **默认 `refresh_tiles=False`（零往返缓存重绘）**：`PerceptionService.inspect_local_map` 校验视口为局部模式（`is_full_overview=False` 等）后，直接在共享缓存上经 `_picture` 调用 `asyncio.to_thread(render_map, ...)` 纯内存渲染，并 `await asset_store.put_png(game_id, turn_number, png_bytes, viewport, short_codes)` 落盘；不调用任何 MCP 工具（零下行），不改变短码编号，不修改既有资产，每次生成新的 `ImageRefDTO`（新 `image_ref_id`）。
+- **`refresh_tiles=True`（窗口分页刷新）**：在感知层 `_op_lock` 内先 `_fork()` 出候选解析器，按视口中心/半径/缩放计算真实视口并 `split_wrap_rect` 拆出规范矩形窗口（跨卷绕接缝安全）；对每个矩形逐页调用 `get_explored_map`（参数 `page` 从 1 递增、`page_size=PerceptionServiceConfig.page_size`（`1..400`）、`only_visible=False`、`x1`/`y1`/`x2`/`y2` 为窗口闭区间），全部页按 §4.2.2 校验；以刷新地块替换窗口内缓存并保留窗口外已探索地块，刷新城市条目、重建短码候选索引，渲染并落盘；**仅当全部分页、索引与渲染全部成功后原子提交**新缓存与候选注册表。任一页失败/超时/取消（如 `MCP_CALL_TIMEOUT`、`PERCEPTION_INVALID`）不提交新缓存、不替换旧视野，分页失败不产生新资产。
+- **返回回执**（`ReadToolOutput` → `build_success_result`）：`ReadOnlyToolResultDTO(ok=True, is_infra_fault=False, fault=None)`，字段：
+  - `content_text`：`picture.view_description`（`build_dynamic_view_description(rendered.metadata)` 的纯文本动态说明，区分三态图层——已绘制/已请求但空层/未请求，仅回显白名单局部实体与焦点短码）；
+  - `new_image_ref`：本次局部渲染的 `ImageRefDTO`（`game_id`、`turn_number`、局部 `viewport`、`sha256`、`byte_size` 等，与落盘资产一致）；
+  - `local_short_codes`：本次渲染同源 `short_codes` 的 `list[ShortCodeEntryDTO]`（与图中短码徽标一一对应，并与 `asset_store.get_asset_meta(new_image_ref.image_ref_id)` 返回的短码表相等）。
+- **禁止原图字节**：`content_text`、`new_image_ref`、`local_short_codes` 及整个 `ReadOnlyToolResultDTO` 均不含 PNG 字节、Base64 或 `data:` URL；PNG 仅经注入的 `MediaAssetStorePort.put_png` 写入本地受控目录，离屏看图方由 `ModelFactory` / `M6-Lite` 经 `resolve_local_path(image_ref_id)` 按需读取。
+- **故障映射**：视口/渲染/资产引用校验等不可自愈错误抛 `GameAdapterFaultError`（`PERCEPTION_INVALID` 或底层分页故障），经 `invoke_tool` 统一归一为 `ok=False`、`is_infra_fault=True`、`fault` 非空的脱敏故障回执（保留底层可识别故障码，如刷新分页超时为 `MCP_CALL_TIMEOUT`）；参数/缓存/实体/越界类错误为双假自愈拒绝。
+
+### 7.4 扩展只读工具二：`evaluate_diplomatic_deal`（强制询价的外交只读工具）
+
+`EvaluateDiplomaticDealExtension`（`layer2_deal_eval.py` + `layer2_deal_eval_params.py`）以独立只读工具名提供外交报价询价，让两级顾问无需接触签约与确认入口；内部只路由 M2 原生工具 `propose_or_execute_deal`，并强制 `evaluate_only=True`。
+
+#### 7.4.1 工具规格与参数
+
+`description`：「仅询价评估双边外交交易，不提交成交。」Schema 顶层 `additionalProperties: false`，`required: ["target_player_id", "deal_spec"]`；**工具规格不列出 `evaluate_only`，也不列出 `confirm_token`**。
+
+| 参数 | Schema 类型 | 默认值/必填 | 运行时语义 |
+| :--- | :--- | :---: | :--- |
+| `target_player_id` | `oneOf: [integer, string]` | 必填 | 目标玩家：严格非负 `int`（原生玩家域），或当前视野已登记城邦的 `S*` 短码（`player_id` 仅对城邦字符串做可见唯一解析）；主要文明须传原生玩家 ID；`bool`/`float`/空白/未命中/非城邦字符串一律拒绝 |
+| `deal_spec` | `object`（`DealSpecDTO` 封闭 Schema） | 必填 | 双边交易报价单；仅含 `from_us`、`from_them` 两个条目数组（缺省按 `[]`）；非议和时不得两边皆空，`is_peace_negotiation=True` 允许双空；经 `DealSpecDTO` 复验后 `exclude_none` 规范化，下传同时含 `from_us` 与 `from_them`（空侧为 `[]`） |
+| `evaluate_mode` | `string` 枚举 `EQUALIZE`、`WHAT_AI_WANTS`、`WHAT_AI_GIVES`，或 `null` | `null` | 询价模式 |
+| `is_peace_negotiation` | `boolean` | `false` | 是否作为战时议和停战谈判；严格布尔 |
+| `close_after` | `boolean` | `true` | 询价结束后是否关闭静默交易上下文；严格布尔 |
+
+**`deal_spec` 嵌套封闭约束**（`$defs.DealItemSpecDTO`，顶层、`deal_spec` 与条目三层均 `additionalProperties: false`）：
+
+- 条目字段：`type`（枚举 13 值：`GOLD`、`GPT`、`GOLD_PER_TURN`、`RESOURCE`、`OPEN_BORDERS`、`EMBASSY`、`ALLOW_EMBASSY`、`DEFENSIVE_PACT`、`RESEARCH_AGREEMENT`、`PEACE_TREATY`、`CITY`、`THIRD_PARTY_WAR`、`THIRD_PARTY_PEACE`）、`amount`（`integer | null`）、`duration`（`integer >= 1 | null`）、`resource`（`string | integer | null`）、`x`/`y`（`integer | null`）、`city_id`（`integer | string | null`）、`third_party_player_id`（`integer | string | null`）、`third_party_team`（`integer | null`）；并接受与 E4 相同的键别名：`item_type`→`type`、`gold`/`gpt`/`gold_per_turn`→`amount`、`resource_type`/`resource_id`→`resource`、`city_x`→`x`、`city_y`→`y`；条目 Schema 以 `anyOf: [{"required": ["type"]}, {"required": ["item_type"]}]` 要求给出类型。
+- 运行时规范化（复用 `layer2_write_params_domains.normalize_deal_spec`）：空值别名视作缺失，多个非空别名须类型与值一致（否则「包含冲突别名」拒绝）；`type` 严格枚举；`amount`/`x`/`y` 严格 `int`（拒绝 `bool`）；`duration` 正整数；`resource` 非负 `int` 或非空 `str`；`third_party_team` 非负 `int`；**嵌套实体槽**：`from_us[].city_id` 须为当前活跃玩家当前视野可见的 `OUR_CITY`，`from_them[].city_id` 须为目标玩家 `target_player_id` 当前视野可见的 `ENEMY_CITY`（城市短码或原生整数经可见注册表唯一解析，且须在当前缓存的 `VISIBLE` 观察中；若同时给出 `x`/`y` 须与该城坐标一致）；`third_party_player_id` 按玩家域解析；任何无法解析/不可见/冲突/非法字段均拒绝。
+
+#### 7.4.2 参数净化：剥离任意层令牌与伪造控制值
+
+每次调用只基于传入 `ToolCallDTO.arguments` 的 `deepcopy(dict(arguments))` 副本净化并重建请求，**不修改调用方入参**；`ToolCallDTO.raw_arguments_json` **完全不参与解析或合并**（即使其中的 `target_player_id`、`deal_spec`、`evaluate_only`、`confirm_token` 与 `arguments` 冲突也不影响下发）。
+
+1. **原生容器强校验**（`_strip_untrusted_controls`）：仅接受 `str`/`int`/`float`/`bool`/`None` 与原生 `dict`/`list`/`tuple`；拒绝自定义映射/序列/对象、非字符串键与循环引用（不触发不受信任对象的魔术方法）。
+2. **递归剥离控制键**：对任意深度的字典键做规范化 `re.sub(r"[^a-z0-9]", "", key.casefold())`，若等于 `confirmtoken` 或 `evaluateonly` 即**剥离该键**（含 `confirm_token`、`ConfirmToken`、`confirm-token`、`evaluate_only`、`EvaluateOnly` 等变体，覆盖顶层、`deal_spec` 内、各交易条目内任意层级）；`evaluate_diplomatic_deal` 入参中这些字段被静默丢弃而非报错。
+3. **顶层白名单重建**：剥离后仅允许 `target_player_id`、`deal_spec`、`evaluate_mode`、`is_peace_negotiation`、`close_after` 五个键；其他未知键拒绝。随后校验必填、类型、枚举并调用 `normalize_deal_spec(...)` 规范化交易单。
+4. **强制 `evaluate_only=True`**：`prepared` 以固定白名单重建：`{"target_player_id": 解析后玩家 ID, "deal_spec": 规范化交易单, "evaluate_mode": ..., "is_peace_negotiation": ..., "close_after": ...}`，最后**强制写入 `"evaluate_only": True`**；再经 `_assert_no_confirm_token(prepared)` 断言不含任何确认令牌键。
+5. **异常脱敏**：上述任一步失败一律在异常块外抛 `ReadToolRejected("INVALID_DEAL_EVALUATION_ARGUMENTS", "外交询价参数无效或实体引用无法解析。", "请先同步当前回合，并检查玩家短码和交易双方实体引用后重试。") from None`（自愈拒绝，`ok=False`、`is_infra_fault=False`、`fault=None`），不保留原始异常文本或令牌值，零 MCP 下行。
+
+#### 7.4.3 单次路由、强制 `evaluate_only=True` 与询价回包双重核验
+
+- **独立工具名路由**：对外工具名仅 `evaluate_diplomatic_deal`；在共享操作锁与回合校验通过后，至多发起**一次** `state.call_tool("propose_or_execute_deal", prepared, expected_model=ProposeDealResultDTO, confirmation_sent=False)`。下传参数恰为净化重建后的 6 个字段（含强制 `evaluate_only=True`、规范化 `deal_spec`，无任何 `confirm_token`）；不发送任何确认调用，不重发、不降级为签约调用。
+- **回包核验与受控态分流**（`_checked_evaluation`）：
+  - 回包非 `McpToolCallOutcome` 或 `tool_name != "propose_or_execute_deal"` → 故障 `MCP_PROTOCOL_PAYLOAD_CORRUPTED`；
+  - `kind is CONFIRM_REQUIRED` 或 `confirm_required is not None` → 故障 **`UNEXPECTED_CONFIRM_REQUIRED`**（意外索令，不核销、不发起二次调用、不回显令牌）；
+  - `kind is READ_ONLY_BLOCKED` → 自愈拒绝 `READ_ONLY_MODE`（消息「当前只读服务拦截了外交询价。」，纠偏建议「请改用外交概览查看可交易项目，不要提交交易或确认令牌。」）；
+  - `kind is BUSINESS_REJECTED` → 自愈拒绝，错误码取 `tool_error.code` 且仅当其属于 `RECOVERABLE_BUSINESS_ERROR_CODES` 时保留，否则统一 `BUSINESS_REJECTED`；消息固定「外交询价被拒绝。」与固定纠偏建议（不透传服务端错误原文）；
+  - `kind is OK`：要求 `tool_error is None`、`read_only_blocked is None`、`type(model) is ProposeDealResultDTO`、`type(raw_payload) is dict`，否则 `MCP_PROTOCOL_PAYLOAD_CORRUPTED`；原始字典若含 `requires_confirmation is True`、`status == "CONFIRMATION_REQUIRED"` 或键 `"confirm_token"` → `UNEXPECTED_CONFIRM_REQUIRED`；若含 `blocked_by == "READ_ONLY_MODE"` 或 `ok is False` → `MCP_PROTOCOL_PAYLOAD_CORRUPTED`；
+  - **只接受明确询价且未成交的报价**：对原始字典与 `ProposeDealResultDTO` 模型**两侧**逐项按严格类型与值核对 `settlement_kind == "DIPLO_DEAL"`、`target_player_id == 请求目标玩家 ID`、**`evaluate_only is True`**、**`applied is False`**、`timed_out is False`；任一字段缺失、类型漂移（如用 `0`/`1` 冒充布尔）或值冲突（包括服务端返回 `applied=True` 的已成交回包）即判 `MCP_PROTOCOL_PAYLOAD_CORRUPTED` 故障（fail-closed，**绝不当作成功报价，也绝不核销令牌或签约**）。
+- **故障归一**：传输异常/超时/断连/协议故障仅保留白名单诊断码映射：`TimeoutError` → `MCP_CALL_TIMEOUT`；`ConnectionError`/`EOFError` → `MCP_TRANSPORT_DISCONNECTED`；`GameAdapterFaultError` 仅当原码属于 `{MCP_CALL_TIMEOUT, MCP_CONNECT_TIMEOUT, MCP_TRANSPORT_DISCONNECTED, MCP_TRANSPORT_EOF, MCP_PROTOCOL_PAYLOAD_CORRUPTED, MCP_RESPONSE_SCHEMA_INVALID}` 时保留，否则归一为 `READ_TOOL_FAILED`；其他异常 `READ_TOOL_FAILED`；固定消息（如「外交询价调用失败。」「外交询价调用超时。」「外交询价连接中断。」），`tool_name="propose_or_execute_deal"`、`retryable=False`、`confirmation_sent=False`，离开捕获块后 `raise fault from None`。`asyncio.CancelledError` 原样透传。最终由 `invoke_tool` 归为 `ok=False`、`is_infra_fault=True`、`fault` 非空回执。
+- **成功报价输出**（`_quote_output`）：仅取模型字段 `settlement_kind`、`target_player_id`、`evaluate_only`、`applied`、`timed_out`、`evaluate_mode`、`deal_snapshot`（`exclude_none=True`），附加 `"summary": f"已完成对玩家 {target} 的外交询价，未签约。"`；以会话凭据 + 原始入参中敏感键值 + 服务端原始载荷 + 输出载荷汇总脱敏集，经 `redact_write_data` 递归脱敏后 `json.dumps(ensure_ascii=False, allow_nan=False)` 作为 `content_text`；序列化失败时抛 `MCP_PROTOCOL_PAYLOAD_CORRUPTED`（「外交询价的报价明细无法安全展示。」）。成功回执 `new_image_ref=None`、`local_short_codes=[]`。
+
+#### 7.4.4 `--read-only` 守卫先于询价
+
+- M2 服务端 `runtime_propose_or_execute_deal` 入口第一件事是调用 `runtime._guard_write_action(tool_name="propose_or_execute_deal", risk_category=None, ...)`，其内部先执行 `WriteSafetyGuard.assert_writable(tool_name)`；在 `--read-only` 模式下**先于参数校验与询价评估**直接返回 `ReadOnlyBlockedDTO(executed=False, blocked_by="READ_ONLY_MODE", tool_name="propose_or_execute_deal", error_reason=...)`（即使扩展已强制 `evaluate_only=True` 亦被拦截）。
+- 适配器将 `READ_ONLY_BLOCKED` 转为自愈拒绝回执 `ok=False`、`is_infra_fault=False`、`fault=None`，`content_text` 以 `[READ_ONLY_MODE] 当前只读服务拦截了外交询价。` 开头并附「请改用外交概览查看可交易项目…」纠偏建议；对局态零变更。真 `--read-only` MOCK 上两角色均已实证只读守卫先行拦截且无任何金币、交易、外交、战争或序号变更。
+- 可写 MOCK 上（含特批 `E7-mock-diplo` 修复后的 `evaluate_only=True` 零副作用、`applied=False`）两角色逐次经透明管道抓包实证：每次询价恰一条无令牌 `propose_or_execute_deal` 下行（`evaluate_only=True`），令牌零泄漏，回执 `evaluate_only=True`、`applied=False`、`timed_out=False`，同局同回合金币、交易、外交关系、战争状态与回合序号前后一致；服务端返回索令或已成交 `applied=True` 时不核销、零二次调用并回故障回执。询价不计入 25 项原生只读覆盖，也不得以只读拦截代替可写 MOCK 的询价实证。
+
+### 7.5 物理写隔离、禁入集合与拒绝/故障回执语义
+
+#### 7.5.1 禁入集合（白名单之外一律拒绝）
+
+`invoke_tool` 每个请求只按名称精确匹配 25 项原生目录或 2 项已注册扩展，**无通配转发、无动态放权、无前缀放行**。以下名称与任何未列入白名单的名称一律返回自愈拒绝 `TOOL_NOT_ALLOWED`（`content_text` 以 `[TOOL_NOT_ALLOWED] 工具未在只读白名单中注册。` 开头，附「请从当前角色的只读清单选择工具。」），发生在进入操作锁与任何 MCP 请求之前，**零下行、零启动**：
+
+| 禁入类别 | 具体名称 | 说明 |
+| :--- | :--- | :--- |
+| 26 项原生写工具（13 类 `WRITE_COMMAND_ROUTES`） | `execute_unit_step`、`promote_unit`、`execute_unit_mission`、`set_city_production`、`purchase_city_asset`、`execute_city_attack`、`manage_city_status`、`manage_city_citizens`、`manage_city_queue_and_buildings`、`resolve_city_capture`、`set_research_tech`、`adopt_policy`、`found_pantheon`、`found_or_enhance_religion`、`set_faith_purchase_preference`、`choose_ideology`、`choose_free_great_person`、`choose_archaeology_action`、`propose_or_execute_deal`、`execute_diplomacy_action`、`respond_to_diplo_prompt`、`execute_city_state_action`、`manage_trade_unit`、`manage_espionage`、`execute_world_congress_action`、`manage_great_works` | M2 注册写入口；`propose_or_execute_deal` 仅可由扩展 `evaluate_diplomatic_deal` 在内部以强制 `evaluate_only=True` 间接路由，**不可由调用方直接指名** |
+| 4 项会话/快照/切换控制工具 | `end_turn`、`save_turn_snapshot`、`load_turn_snapshot`、`switch_to_live` | `end_turn` 仅属通道 A `end_turn_and_wait_sync`；快照仅属 `DeterministicGameAdapter` 测试扩展；`switch_to_live` 不属任何端口 |
+| 编排虚拟工具（`submit_*`） | `submit_command`、`submit_plan`、`submit_advisor_directive`、`submit_diplo_response`、`submit_tactical_plan`、`submit_turn_plan` | 适配器不提供任何编排侧虚拟工具 |
+| 编排虚拟工具（`request_*`） | `request_handoff`、`request_review`、`request_human_input`、`request_grant_escalation`、`request_human_approval` | 同上 |
+| 历史/交接读取 | `read_handoff_history` | 不向通道 B 暴露 |
+| 其他未注册/未列入白名单名称 | `get_heartbeat`、`get_end_turn_status` 及任何其他名称 | 目录导入期禁止清单已排除；运行时按未在只读白名单注册拒绝 |
+
+> M2 服务端注册表共 55 项工具（26 写 + 25 原生只读 + 4 控制）；通道 B 仅开放 25 项原生只读与 2 项扩展，合计 27 项。物理隔离由三重保证：① 白名单名称精确匹配；② `evaluate_diplomatic_deal` 内部强制 `evaluate_only=True` 且剥离任意层 `confirm_token`；③ `--read-only` 服务端守卫先于任何写/询价逻辑。
+
+#### 7.5.2 调用校验顺序与短路语义
+
+`ReadOnlyToolOperations.invoke_tool` 按下列顺序逐层校验，前层失败即短路（`ValueError` 与 `CancelledError` 之外的失败全部结晶为回执）：
+
+1. `_call_identity(tool_call)`：非 `ToolCallDTO` → 抛 `ValueError("tool_call 必须为 ToolCallDTO。")`；`call_id`/`tool_name` 非 `str`、为空或含任意空白 → 抛 `ValueError("call_id 和 tool_name 必须为不含空白的非空字符串。")`（在构造回执前拦截，避免伪造或修剪标识）；
+2. 角色合法性：`role not in ALLOWED_READ_ROLES` → `INVALID_ROLE` 自愈拒绝；
+3. 工具白名单：精确匹配 25 项原生定义或已注册扩展规格，否则 `TOOL_NOT_ALLOWED`；
+4. 调用上下文：`game_id` 须为非空白 `str`，`turn_number` 须为严格 `int`（拒绝 `bool`）且 `>= 0`，否则 `INVALID_CONTEXT`；
+5. 参数容器：`tool_call.arguments` 须为 `Mapping`，否则 `INVALID_ARGUMENTS`；否则 `deepcopy(dict(arguments))`，并在进入操作前收集嵌套敏感键明文加入本次脱敏集；
+6. 进入共享操作锁 `state.operation()`：关闭/故障 → `ADAPTER_UNAVAILABLE` 故障回执（`ok=False, is_infra_fault=True`）；排队期间分支已切换 → `STALE_BRANCH` **自愈拒绝**（不标基础设施故障）；
+7. 回合门卫 `_require_turn(game_id, turn_number)`：尚未同步或已失效 → `TURN_SYNC_REQUIRED`；命中已观察推进的旧回合身份 → `TURN_STALE_RESYNC_REQUIRED`；与已同步局号或回合号不一致 → `TURN_CONTEXT_MISMATCH`；
+8. 执行：扩展工具走 `extension.invoke_in_operation(state, turn, args)`（`inspect_local_map` / `evaluate_diplomatic_deal`），原生工具走 `prepare_native_arguments` + 单次 `call_tool` + `project_native_result`；
+9. 观察推进时 `state.invalidate()` 并记过期回合标记；
+10. 统一构造脱敏 `ReadOnlyToolResultDTO`。
+
+#### 7.5.3 `ReadOnlyToolResultDTO` 三类回执对照
+
+`ReadOnlyToolResultDTO` 字段：`call_id`、`tool_name`（非空且不含内部空白；回显入参标识）、`ok: bool`、`content_text: str = ""`、`new_image_ref: ImageRefDTO | None = None`、`local_short_codes: list[ShortCodeEntryDTO] = []`、`is_infra_fault: bool = False`、`fault: GameAdapterFaultDTO | None = None`；模型校验器强制 `is_infra_fault is True` 时 `fault` 必须非空。
+
+| 类别 | `ok` | `is_infra_fault` | `fault` | `content_text` | `new_image_ref` / `local_short_codes` | 触发示例 |
+| :--- | :---: | :---: | :---: | :--- | :--- | :--- |
+| 成功 | `true` | `false` | `None` | 原生/询价为脱敏 JSON；局部图为 `view_description` | 仅 `inspect_local_map` 返回新引用与局部短码；其余 `None` / `[]` | 白名单内合法调用且回包通过严格核验 |
+| 业务自愈拒绝（双假） | `false` | `false` | `None` | `"[CODE] message\n纠偏建议：…"` | `None` / `[]` | 非法角色 `INVALID_ROLE`、禁入工具 `TOOL_NOT_ALLOWED`、上下文/参数/实体/缓存/锚点/询价参数错误、`STALE_BRANCH`、服务端 `BUSINESS_REJECTED`、只读拦截 `READ_ONLY_MODE` 等 |
+| 基础设施故障 | `false` | `true` | 非空 `GameAdapterFaultDTO`（脱敏，`confirmation_sent` 恒为 `false`） | `"[CODE] message"` | `None` / `[]` | 会话关闭/故障 `ADAPTER_UNAVAILABLE`、协议载荷损坏 `MCP_PROTOCOL_PAYLOAD_CORRUPTED`、意外索令 `UNEXPECTED_CONFIRM_REQUIRED`、超时 `MCP_CALL_TIMEOUT`、断连 `MCP_TRANSPORT_DISCONNECTED` / `MCP_TRANSPORT_EOF`、建连失败/HTTP 传输故障、服务端基础设施码（`BRIDGE_UNAVAILABLE`、`RPC_TIMEOUT`、`INVALID_LUA_PAYLOAD`、`INTERNAL_ERROR`、`CONFIG_INVALID`、`SNAPSHOT_INVALID`）及通用兜底 `READ_TOOL_FAILED` |
+
+- **通道 B 永不抛未捕获异常**（除 `_call_identity` 的 `ValueError` 与 `asyncio.CancelledError` 原样透传）：连 `ADAPTER_UNAVAILABLE`、传输异常、超时、`TimeoutError`、未知异常都被捕获并转换为第三类故障回执；`TimeoutError` 在兜底分支归一为 `MCP_CALL_TIMEOUT`，其余兜底 `READ_TOOL_FAILED`。
+- **`fault` 形态**：`GameAdapterFaultDTO`（`code` 非空无内部空白、`message` 非空脱敏、`tool_name`、`retryable`、`confirmation_sent=False`、`details` 脱敏字典）；由 `build_adapter_fault_error` 构造，`GameAdapterFaultError` 来源时保留其脱敏 `code`/`message`/`retryable` 与 `details`，通用异常仅使用固定诊断文案，不携带底层异常原文或回包内容。
+- **脱敏**：成功内容、拒绝文本、故障消息/详情与日志统一按 `collect_state_secrets`（传输配置静态凭据清单）+ 入参嵌套敏感键值 + 服务端回包嵌套敏感键值遮蔽；回显 `call_id`/`tool_name` 原样保留。
+
+#### 7.5.4 通道 B 业务拒绝码与基础设施故障码速查
+
+| 类别 | 错误码 | 来源/触发 |
+| :--- | :--- | :--- |
+| 角色/权限/上下文 | `INVALID_ROLE`、`TOOL_NOT_ALLOWED`、`INVALID_CONTEXT`、`INVALID_ARGUMENTS`、`TURN_SYNC_REQUIRED`、`TURN_STALE_RESYNC_REQUIRED`、`TURN_CONTEXT_MISMATCH`、`STALE_BRANCH` | `layer2_read_tools` |
+| 原生参数 | `INVALID_PAYLOAD`、`FORBIDDEN_CONFIRM_TOKEN`、`UNKNOWN_PARAMETER`、`MISSING_PARAMETER`、`INVALID_PARAMETER_TYPE`、`INVALID_PARAMETER_VALUE`、`OUT_OF_RANGE`、`INCOMPLETE_PARAMETER_GROUP`、`INVALID_ENTITY_REFERENCE`、`READ_CACHE_REQUIRED` | `layer2_read_params` |
+| 局部图 | `INVALID_MAP_ARGUMENTS`、`FORBIDDEN_CONFIRM_TOKEN`、`INVALID_MAP_ANCHOR`、`UNKNOWN_PARAMETER`、`INVALID_MAP_PARAMETER`、`READ_CACHE_REQUIRED`、`INVALID_ENTITY_REFERENCE`、`OUT_OF_MAP_BOUNDS` | `layer2_local_map` |
+| 外交询价（自愈） | `INVALID_DEAL_EVALUATION_ARGUMENTS`、`READ_ONLY_MODE`、`RECOVERABLE_BUSINESS_ERROR_CODES` 内业务码（`INVALID_PARAMS`、`LUA_RPC_ERROR`、`LUA_EXECUTION_ERROR`、`UNIT_NOT_FOUND`、`CITY_NOT_FOUND`、`NO_MOVES_LEFT`、`INSUFFICIENT_GOLD`、`CANNOT_UPGRADE`、`INVALID_TARGET`、`UNKNOWN_TOOL`）或 `BUSINESS_REJECTED` | `layer2_deal_eval*` |
+| 服务端只读/业务拒绝 | `READ_ONLY_MODE`（原生读 `READ_ONLY_BLOCKED` 取 `blocked_by`）、服务端 `ToolErrorDTO.code`/`message`（脱敏后作为拒绝码与消息） | `layer2_read_payloads._reject_outcome` |
+| 协议/基础设施故障 | `MCP_PROTOCOL_PAYLOAD_CORRUPTED`、`UNEXPECTED_CONFIRM_REQUIRED`、`ADAPTER_UNAVAILABLE`、`MCP_CALL_TIMEOUT`、`MCP_TRANSPORT_DISCONNECTED`、`MCP_TRANSPORT_EOF`、`MCP_CONNECT_TIMEOUT`、`MCP_CONNECT_FAILED`、`MCP_CONNECT_CANCELLED`、`MCP_HTTP_TRANSPORT_ERROR`、`MCP_REQUEST_QUEUE_FULL`、`MCP_RESPONSE_SCHEMA_INVALID`、`BRIDGE_UNAVAILABLE`、`RPC_TIMEOUT`、`INVALID_LUA_PAYLOAD`、`INTERNAL_ERROR`、`CONFIG_INVALID`、`SNAPSHOT_INVALID`、`READ_TOOL_FAILED` | `protocol`、`mcp_session`、`layer2_state`、`layer2_read_*`、`layer2_deal_eval` |
+
+> `RECOVERABLE_BUSINESS_ERROR_CODES`（10 项，含 `LUA_RPC_ERROR`/`LUA_EXECUTION_ERROR`）与 `INFRA_FAULT_ERROR_CODES`（6 项）在 `protocol.py` 为冻结常量：`ToolErrorDTO` 命中前者转 `BUSINESS_REJECTED` 自愈业务态，命中后者或未登记码（Fail-Closed）抛 `GameAdapterFaultError`；通道 B 外层再将其统一转为 `is_infra_fault=True` 的故障回执。通道 A 写通道的零副作用证明子集 `ZERO_SIDE_EFFECT_BUSINESS_ERROR_CODES`（8 项，剔除 `LUA_RPC_ERROR` 与 `LUA_EXECUTION_ERROR`）仅用于写确认内核的本地三假回执判定（见 §6.3.2、§6.4.2）。
+
+---
+
+## 8. 下游集成调用示例、异常体系、未决边界与 S4/S5 交接说明
+
+> 本章面向 `agent_graph`（`Tier1Subgraph`/`Tier2Subgraph`/`Tier3ExecutorNode`/`PlanAuditNode`/`HumanGateNode`）、`control_plane`（装配、会话生命周期、故障重建与对账调度）与 `M6-Lite`（只读媒体看图 HUD）给出最小可运行风格的集成范例、统一异常速查与交接清单。示例均为调用风格示意，常量（短码、玩家 ID、科技名等）须按实际对局快照替换；适配器不生成决策，所有写内容与回应动作由上层决定。
+
+### 8.1 集成总则与导入边界
+
+- **只经公开入口导入**：工厂与三端口类型从 `civ5_agent_console.orchestrator.game_adapter` 导入（`create_game_adapter`、`GameAdapterBundle`、`DeterministicGameAdapter`、`AgentReadOnlyToolsAdapter` 及配置/状态导出；Layer 1 的 `PerceptionServiceConfig` 等经包级 `__getattr__` 惰性可用）；跨包异常与端口 Protocol 从 `civ5_agent_console.orchestrator.ports` 导入；DTO 从 `civ5_agent_console.schemas.*` 导入。**禁止**导入 `game_adapter.layer2_*` 等内部模块或访问 `_state`、`_kernel`、`_session`、`_operations` 等私有属性构造旁路，也不得绕过 `create_game_adapter` 直接调用 MCP。
+- **单事件循环与共享实例**：每个 bundle 绑定创建时的事件循环，三端口必须来自同一 bundle（共享唯一会话、感知缓存、短码注册表与写确认内核），不可跨线程/跨事件循环共享或跨 bundle 混用；`control_plane` 负责创建并注入 `MediaAssetStorePort`（如 `foundation.MediaAssetStore`），同一实例供适配器落盘与 `M6-Lite` 只读看图共享。
+- **端口分工**：`game_port: DeterministicGamePort` 只交确定性父节点/`Tier3ExecutorNode`（严禁暴露给 LLM 工具循环）；`readonly_tools_port: AgentReadOnlyToolsPort` 交 `Tier1Subgraph`/`Tier2Subgraph` 模型工具循环；`shortcode_port: ShortCodeResolverPort` 供 `PlanAuditNode`/`Tier3ExecutorNode` 校验实体短码（纯同步，关闭/故障/失效后返回 `None`/空串）；`save_turn_snapshot`/`load_turn_snapshot` 仅测试扩展，生产图不依赖。
+- **回合节奏**：回合初先 `await game_port.sync_turn_context()`；写成功或 `end_turn` 推进后感知缓存/可见索引会失效，继续使用依赖缓存的接口前必须重新同步；所有通道 B 调用必须传当前已同步的 `game_id` 与 `turn_number`；通道 A 写指令零授权形参，高危审批授权核销完全由 `agent_graph` 负责（适配器只做协议级自动 `confirm_token` 核销）。
+
+### 8.2 示例一：通道 A 标准异步生命周期（`agent_graph` / `control_plane`）
+
+```python
+import asyncio
+
+from civ5_agent_console.orchestrator.foundation import MediaAssetStore
+from civ5_agent_console.orchestrator.game_adapter import (
+    GameAdapterBundle,
+    GameAdapterTransportConfig,
+    PerceptionServiceConfig,
+    StdioTransportConfig,
+    create_game_adapter,
+)
+from civ5_agent_console.orchestrator.ports import GameAdapterFaultError, OrchestratorConfigError
+from civ5_agent_console.schemas.orchestrator import (
+    AtomicCommandCategoryEnum,
+    AtomicGameCommandDTO,
+    TailSyncStatusEnum,
+)
+
+
+def assemble(config: GameAdapterTransportConfig, asset_store: MediaAssetStore) -> GameAdapterBundle:
+    """control_plane 装配侧：非法配置在启动期快速失败，不创建半装配资源。"""
+    try:
+        return create_game_adapter(
+            config=config,
+            asset_store=asset_store,
+            perception_config=PerceptionServiceConfig(page_size=200),
+        )
+    except OrchestratorConfigError:
+        raise  # 修正配置/依赖后再装配，禁止带病重试
+
+
+async def run_turn(bundle: GameAdapterBundle, *, wait_timeout_sec: float = 60.0) -> None:
+    game = bundle.game_port
+    try:
+        # 1) 回合初同步：发布全景引用、标量摘要、短码表与存活快照。
+        context = await game.sync_turn_context()
+
+        # 2) 战术候选：unit_ref 取当前同步的短码或原生 ID；目标坐标 0..16 个严格 (int, int)。
+        alive = next((unit for unit in context.survival_snapshot if unit.alive), None)
+        if alive is not None:
+            ref = alive.short_code or alive.unit_id
+            targets = ((alive.x, alive.y),) if alive.x is not None and alive.y is not None else ()
+            snapshot = await game.get_tactical_candidates(ref, target_coords=targets)
+            # 是否行动、如何行动由上层 Tier3ExecutorNode 决策，适配器只返回确定性候选与计数。
+            _ = snapshot.visible_enemy_count
+
+        # 3) 原子写指令：零授权形参；本地前拒 / 业务拒绝返回三假回执，不抛异常。
+        command = AtomicGameCommandDTO(
+            command_id="turn-plan-001",
+            category=AtomicCommandCategoryEnum.TECH_AND_POLICY,
+            mcp_tool_name="set_research_tech",
+            params={"tech": "TECH_PHILOSOPHY"},
+        )
+        receipt = await game.execute_command(command)
+        if receipt.ok and receipt.side_effect_committed:
+            # 写成功（confirm_token_auto_consumed 仅二次确认成功时为 True）；缓存已撤销，重同步后再读缓存接口。
+            context = await game.sync_turn_context()
+        elif not receipt.ok and not receipt.side_effect_committed:
+            # 可证明零副作用拒绝：释放上游授权，交由上层按 error_code/error_message 纠偏。
+            _ = (receipt.error_code, receipt.error_message)
+
+        # 4) 回合末零写阻塞扫描（0..2 项；requires_human_or_tier1 仅为路由建议）。
+        blockers = await game.scan_turn_blockers()
+        if blockers:
+            _ = blockers  # 交上层逐项清障；适配器不自动清障
+            return
+
+        # 5) 结束回合并等待：预算耗尽可原基线重入续等；推进/外交/阻塞均按四态处理。
+        outcome = await game.end_turn_and_wait_sync(context.turn_seq, wait_timeout_sec=wait_timeout_sec)
+        if outcome.status is TailSyncStatusEnum.WAIT_HEARTBEAT_TIMEOUT:
+            # WAITING 记录仍在：以原基线重入仅续等，绝不重发 end_turn。
+            outcome = await game.end_turn_and_wait_sync(context.turn_seq, wait_timeout_sec=wait_timeout_sec)
+        if outcome.status is TailSyncStatusEnum.DIPLO_PROMPT_INTERRUPTED:
+            prompt = outcome.diplo_prompt  # 非空 DiploPromptContextDTO；prompt_id 稳定可用于去重
+            _ = prompt.prompt_id
+            # 上层选择回应动作后，经 execute_command(respond_to_diplo_prompt) 应答；
+            # 随后以原 context.turn_seq 或 None 重入 end_turn_and_wait_sync，只续等不二次结束。
+        elif outcome.status is TailSyncStatusEnum.BLOCKED_NOT_ENDED:
+            _ = outcome.remaining_blockers  # 非空；清障并核实后才可重入
+        elif outcome.status is TailSyncStatusEnum.NEXT_TURN_READY:
+            context = await game.sync_turn_context()  # 新回合重新同步后才可读写
+    finally:
+        try:
+            await game.aclose()
+        except GameAdapterFaultError as exc:
+            if exc.fault.code == "ADAPTER_CLOSE_TIMEOUT":
+                await game.aclose()  # retryable=True：后台回收继续，幂等续收
+            else:
+                raise
+```
+
+> 装配配置示例（`control_plane`）：`config = GameAdapterTransportConfig(stdio=StdioTransportConfig.for_civ5_mcp(mock_snapshot_path=snapshot_path, snapshots_dir=snapshots_dir, read_only=True))`（测试/只读环境）；真实进程配置须遵守 `StdioTransportConfig.for_civ5_mcp` / `StreamableHttpTransportConfig` 字段校验，凭据只放配置对象并由适配器自动纳入脱敏清单，不得写入日志或事件。`end_turn_and_wait_sync` 的阻塞/外交/故障分流详见 §5.4；`execute_command` 的 26 路写路由与三态回执详见第 6 章。
+
+### 8.3 示例二：通道 B 双角色只读调用与 `is_infra_fault` 分流（`agent_graph` / `control_plane` / `M6-Lite`）
+
+```python
+import asyncio
+from pathlib import Path
+
+from civ5_agent_console.orchestrator.ports import (
+    GameAdapterFaultError,
+    MediaAssetNotFoundError,
+    MediaAssetStorePort,
+)
+from civ5_agent_console.schemas.llm import ToolCallDTO
+
+
+async def advisor_round(bundle: GameAdapterBundle, *, role: str, context) -> dict:
+    """Tier1/Tier2 工具循环的一轮调用：列举、原生读、局部图、外交询价。"""
+    tools = bundle.readonly_tools_port
+    specs = tools.list_tool_specs(role)  # 同步、本地、零下行；两角色均为 27 项独立副本
+    allowed = {spec.name for spec in specs}
+    assert "inspect_local_map" in allowed and "evaluate_diplomatic_deal" in allowed
+
+    async def call(call_id: str, name: str, arguments: dict):
+        result = await tools.invoke_tool(
+            role,
+            ToolCallDTO(call_id=call_id, tool_name=name, arguments=arguments),
+            game_id=context.game_id,
+            turn_number=context.turn_number,
+        )
+        if result.is_infra_fault:
+            # 不可自愈故障：fault 非空且已脱敏（confirmation_sent 恒为 False）。
+            # 不得回灌模型重试；路由 HumanGateNode（INFRA_FAULT_RECOVERY 事件/条件边）。
+            assert result.fault is not None
+            raise GameAdapterFaultError(result.fault)
+        if not result.ok:
+            # 自愈拒绝：ok=False、is_infra_fault=False、fault=None；content_text 含纠偏建议，回灌模型。
+            return {"ok": False, "content_text": result.content_text}
+        return {"ok": True, "result": result}
+
+    native = await call(
+        "advisor-001", "get_empire_intel", {"scope": "ECONOMY", "include_details": True},
+    )
+    local_map = await call(
+        "advisor-002",
+        "inspect_local_map",
+        {
+            "anchor_ref": "U1",
+            "radius": 4,
+            "overlays": ["SHORT_CODE_BADGES", "MOVEMENT_AND_PATH", "FOCUS_TARGETS"],
+            "path_coords": [[3, 2], [3, 3], [3, 2]],
+            "focus_refs": ["U1"],
+        },
+    )
+    quote = await call(
+        "advisor-003",
+        "evaluate_diplomatic_deal",
+        {
+            "target_player_id": 1,
+            "deal_spec": {"from_us": [{"type": "GOLD", "amount": 15}]},
+            "evaluate_mode": "WHAT_AI_WANTS",
+        },
+    )
+    # 原生工具与询价成功的 content_text 为脱敏 JSON 文本；局部图为 view_description，
+    # 其图像引用在 result.new_image_ref（ImageRefDTO），短码表在 result.local_short_codes。
+    return {"native": native, "local_map": local_map, "quote": quote}
+
+
+async def read_asset_for_hud(asset_store: MediaAssetStorePort, image_ref_id: str) -> tuple[Path, list]:
+    """M6-Lite/control_plane 只读看图：经资产端口取引用、短码与本地 PNG 路径。"""
+    try:
+        _ref, short_codes = await asset_store.get_asset_meta(image_ref_id)
+        local_path = await asyncio.to_thread(asset_store.resolve_local_path, image_ref_id)
+    except MediaAssetNotFoundError:
+        # 资产缺失或旧版 .meta.json 损坏（含旧整数 entity_id）：不迁移改写、不拼路径，
+        # 交 control_plane 触发新一次 sync_turn_context / 局部图重新生成引用。
+        raise
+    return local_path, short_codes
+```
+
+> 说明：`ToolCallDTO.call_id` 与 `tool_name` 必须非空且不含任何空白（含内部空白）；违反会在 `invoke_tool` 入口抛 `ValueError`（非回执）。`is_infra_fault=True` 的回执必须分流至 `HumanGateNode`（`INFRA_FAULT_RECOVERY`），不得作为模型可自愈错误回灌；`ok=False, is_infra_fault=False` 才交模型依据 `content_text` 纠偏。`M6-Lite` 只持有 `MediaAssetStorePort`（或经 `control_plane` 事件拿 `ImageRefDTO` 后只读查询），不直接接触 MCP 会话或写端口；`ImageRefDTO` 是唯一图像载体，禁止在消息/State 中夹带 PNG 字节或 Base64。
+
+### 8.4 示例三：`FAULTED` 显式关闭重建与未决写先对账范式（`control_plane`）
+
+```python
+from civ5_agent_console.schemas.orchestrator import TurnSyncContextDTO
+
+
+async def recover_after_fault(
+    old_bundle: GameAdapterBundle,
+    *,
+    make_config,
+    asset_store: MediaAssetStore,
+    game_id_override: str | None = None,
+) -> tuple[GameAdapterBundle, TurnSyncContextDTO]:
+    """旧 bundle 故障/隔离后唯一受控恢复路径：关闭 → 显式重建 → 同步 → 只读对账。"""
+    # 1) 有界回收旧会话（ADAPTER_CLOSE_TIMEOUT 为 retryable，后台继续回收，幂等续收）。
+    try:
+        await old_bundle.game_port.aclose()
+    except GameAdapterFaultError as exc:
+        if exc.fault.code != "ADAPTER_CLOSE_TIMEOUT":
+            raise
+        await old_bundle.game_port.aclose()
+
+    # 2) 显式重建新 bundle（新会话、新写确认内核与全新未决台账）；未同步前不得读写。
+    new_bundle = create_game_adapter(
+        config=make_config(),
+        asset_store=asset_store,
+        perception_config=PerceptionServiceConfig(),
+    )
+    try:
+        # 读档回放分支须传独立 game_id_override；普通故障重建传 None。
+        context = await new_bundle.game_port.sync_turn_context(game_id_override)
+        # 3) 只读对账：scan_turn_blockers 与通道 B get_* 均可核对原写是否已结算；
+        #    对账结论与授权账本处置由 agent_graph / control_plane 负责，
+        #    确认前禁止以新 command_id 盲重放，适配器不替上游核销或释放授权。
+        _ = await new_bundle.game_port.scan_turn_blockers()
+        return new_bundle, context
+    except BaseException:
+        await new_bundle.game_port.aclose()
+        raise
+```
+
+未决写先对账铁律的调用侧要点（与 §2.5.6、§6.4.3、§5.4.5 一致）：
+
+1. **捕获与冻结**：`execute_command` 或 `end_turn_and_wait_sync` 抛出 `GameAdapterFaultError` 时，记录 `fault.code`、`fault.tool_name`、`fault.confirmation_sent`（`fault` 为脱敏独立拷贝）；禁止自动重试、重放原指令或透明重连。
+   ```python
+   try:
+       receipt = await game.execute_command(command)
+   except GameAdapterFaultError as exc:
+       fault = exc.fault
+       # confirmation_sent=False：仅表示二次确认未发出，不能据此断言未写；
+       # confirmation_sent=True：确认调用已发出，结果未知，必须冻结对应授权先对账。
+       pending_write = (fault.tool_name, fault.code, exc.confirmation_sent)
+       # 禁止重试/重放旧 command；转只读对账与受控重建流程。
+   ```
+2. **隔离期内只读对账**：若会话仍 `READY` 但写内核存在未决写（如 `UNRESOLVED_WRITE_ISOLATED`，其 `confirmation_sent` 取台账中是否曾有已发确认），所有实际写入口（26 路 `execute_command` 与 `end_turn`）均被隔离阻断，但只读查询（`scan_turn_blockers`、`sync_turn_context`、`get_tactical_candidates`、通道 B 只读工具及快照测试扩展）仍可用；若会话已 `FAULTED` 或已关闭，任何远程调用快速返回 `ADAPTER_UNAVAILABLE`，须先按上例重建新 bundle 再同步并只读核对。
+3. **显式重建与授权处置**：旧 `bundle` 执行 `aclose()` 后显式 `create_game_adapter(...)` 得新 bundle，`sync_turn_context(...)` 成功后新会话才开放读写；旧 bundle 永久不可复活。对账结论（原写已结算/未结算）、授权核销或释放、是否重新授权新命令均由 `agent_graph` / `control_plane` 决定，适配器不持有也不核销授权账本。
+4. **取消**：`asyncio.CancelledError` 原样透传；写调用期间取消同样登记未决事实（`cancelled=True`，确认位按当时阶段）且不自动重放；`end_turn` 已提交处于 `WAITING` 的等待阶段取消不进入未决台账，可原基线续等。
+
+### 8.5 统一异常与错误码速查表
+
+| 异常 | 定义位置/基类 | 关键字段与属性 | 触发边界 | 调用方处置建议 |
+| :--- | :--- | :--- | :--- | :--- |
+| `OrchestratorConfigError` | `orchestrator/ports.py`；`Civ5OrchestratorError` | `code`（默认 `ORCHESTRATOR_CONFIG_INVALID`，只读）、`message`、`retryable=False`、`details`（脱敏深拷贝）、`to_dict()`；构造签名 `(message, *, code=..., retryable=False, details=None, secret_values=())` | 配置构造期非法：`GameAdapterTransportConfig`/`StdioTransportConfig`（空命令、NUL、`args` 禁止令牌等）/`StreamableHttpTransportConfig`（坏 URL、非法 Header、非正/非有限超时、SSE 上限等）/`PerceptionServiceConfig`（`page_size` 非 `1..400`、全景视口非法等）/`DigestLimits` 非法；`create_game_adapter` 依赖校验失败（`config`/`asset_store`/`perception_config` 缺失或类型/协程属性非法，按 §2.1 顺序短路）；`sync_turn_context(game_id_override=...)` 局标识非法（空白、控制字符、`data:` 前缀等）；`PerceptionService.inspect_local_map` 视口或 `refresh_tiles` 非法（B 扩展前验通常先行拦截为自愈拒绝）；内部 `mcp_session.call_tool` 非法调用参数 | **启动/装配期快速失败**：修正配置、依赖或局标识后再运行；不要重试同一非法配置，不要当作基础设施故障路由 `HumanGateNode`；`details` 可安全记录（已脱敏） |
+| `GameAdapterFaultError` | `orchestrator/ports.py`；`Civ5OrchestratorError` | `fault: GameAdapterFaultDTO`（只读属性返回脱敏深拷贝：`code` 非空无内部空白、`message` 非空、`tool_name: str \| None`、`retryable: bool = True`、`confirmation_sent: bool = False`、`details: dict[str, Any]` 默认空字典）、`confirmation_sent: bool`、继承 `code`/`message`/`retryable`/`details`/`to_dict()`（`to_dict()` 额外含 `confirmation_sent` 与 `fault`）；构造签名 `(fault, *, message=None, details=None, secret_values=())`；`details` 恒含 `confirmation_sent`，`tool_name` 非空时含 `tool_name` | 通道 A 全部不可自愈故障：传输断连/EOF/超时、协议损坏、意外索令、感知/分页/渲染校验失败、写确认首发/二次阶段故障、`UNRESOLVED_WRITE_ISOLATED`、`UPGRADE_EVIDENCE_CONFLICT`、收尾 `END_TURN_*`/`TAIL_*`/`DIPLO_PROMPT_*` 等、`ADAPTER_UNAVAILABLE`、`ADAPTER_CLOSE_TIMEOUT`（`retryable=True`）、`STALE_BRANCH`、`STALE_TAIL_TURN`、`SYNC_MISMATCH`、`UNEXPECTED_CONFIRM_REQUIRED`、`MCP_*` 会话/传输码等。通道 B **不抛出**，而是转换为 `ReadOnlyToolResultDTO(is_infra_fault=True, fault=...)` | 图节点统一捕获并路由 `HumanGateNode`（`INFRA_FAULT_RECOVERY`）。**按 `confirmation_sent` 二分**：`False` 表示二次确认未发出（首发阶段故障；**不能据此断言未写**），`True` 表示确认调用已发出或之后出错（结果未知，必须冻结授权防双花）。**禁止自动重试/重放**；先只读对账，再按 §8.4 `aclose()` + 显式重建 + 重新同步。`ADAPTER_CLOSE_TIMEOUT` 可直接再次 `await aclose()` 续收；`retryable=True` 不代表可重放写，仅提示生命周期/队列类可恢复等待或重建后处理 |
+| `MediaAssetNotFoundError` | `orchestrator/ports.py`；`Civ5OrchestratorError` | `image_ref_id`（只读脱敏）、`code`（默认 `MEDIA_ASSET_NOT_FOUND`）、`message`、`retryable=False`、`details`（合入 `image_ref_id` 及 `reason` 等）、`to_dict()`（额外含 `image_ref_id`）、`__cause__`；构造签名 `(image_ref_id, message=None, *, code=..., retryable=False, details=None, secret_values=())` | 由 `MediaAssetStorePort` 实现（如 `foundation.MediaAssetStore`）在 `get_asset_meta(image_ref_id)` / `resolve_local_path(image_ref_id)` 找不到资产或 `.meta.json` 损坏时抛出（含旧版 `ShortCodeEntryDTO.entity_id` 为整数的遗留 `.meta.json`，`details["reason"]=="meta_file_corrupted"`、`__cause__` 为 `ValidationError`）；`list_turn_assets` 枚举时跳过损坏/旧版项；**不是 `game_adapter` 端口自身抛出的异常**（适配器只调用 `put_png`） | 视为「资产引用失效/缺失」，不按路径猜测、不迁移改写旧资产、不静默换引用重试；`M6-Lite` 显示资产缺失提示，`control_plane` 触发该 `image_ref_id` 所属回合重新 `sync_turn_context` 或重新生成局部图获取新 `ImageRefDTO`；可安全记录脱敏后的 `image_ref_id`/`details` |
+| 内置 `ValueError` | Python 内置；`ReadParamValidationError` 为内部子类但不外抛 | —（`ReadParamValidationError` 内部字段 `error_code`/`message`/`remediation` 均在 `invoke_tool` 内转为回执） | **通道 A 本地参数/前置违约**（零 MCP 下行）：`get_tactical_candidates` 的非法 `unit_ref`/`target_coords`/缓存未同步或已失效/非当前视野唯一存活己方单位/目标坐标非法；`end_turn_and_wait_sync` 的非法 `after_turn_seq`/`auto_skip_ready_units`/`wait_timeout_sec` 或未同步；`execute_command` 非 `AtomicGameCommandDTO`；`save_turn_snapshot` 非字符串/空白 `tag`；`load_turn_snapshot` 非字符串/空白 `snapshot_path`。**通道 B**：`list_tool_specs` 非法角色；`invoke_tool` 的 `tool_call` 非 `ToolCallDTO`、或 `call_id`/`tool_name` 为空/含任意空白（含内部空白） | 属编程错误或调用前置条件不满足：修正调用参数/角色/标识后再调用，**不要**路由 `HumanGateNode` 或当作基础设施故障；零副作用、零下行（`invoke_tool` 标识类除外）可直接在测试断言 `pytest.raises(ValueError)`；生产中由类型与白名单校验在调用前规避 |
+
+> 另：`asyncio.CancelledError`（`BaseException`）在所有端口一律原样透传、不吞取消（写/确认阶段取消按 §6.4.3 登记未决事实且不自动重放）；`GateInterruptMismatchError` 属 `control_plane` 人类闸门批复契约，与本包无关；`Civ5OrchestratorError` 系全部跨包领域异常基类，其 `code`/`message`/`details`/`to_dict()` 构造期与出口双重脱敏。
+
+### 8.6 未决边界、阶段稿声明与 S4/S5 交接
+
+#### 8.6.1 已记录的未决边界与风险
+
+| 序 | 未决边界/风险 | 现状与来源 | 影响与交接窗口 |
+| :---: | :--- | :--- | :--- |
+| 1 | **`E7-mock-diplo` 仅修复 M2 MOCK 的询价 `applied=False`；实机 Lua 侧询价 `applied` 语义同步留待 LIVE 实机联调前对齐** | 特批 `P1-CR-03` / `E7-mock-diplo`（`eb0386f` 签结）仅最小修复 `mcp_server/_mock_v2_diplo.py` 与 `tests/m2/test_m2v2_wpd_diplomacy.py`：`propose_or_execute_deal(..., evaluate_only=True)` 在 MOCK 上零副作用且返回 `applied=False`。实机 Lua 侧询价此前同样置 `applied=true`，尚未修改；B 扩展 `evaluate_diplomatic_deal` 对原始回包与 `ProposeDealResultDTO` 两侧严格核对 `evaluate_only is True` 且 `applied is False`，实机返回 `applied=true` 时会被 fail-closed 判为 `MCP_PROTOCOL_PAYLOAD_CORRUPTED` 故障回执 | 当前询价工具仅在 MOCK（只读与可写）实证；接 LIVE 实机前须将 Lua 侧 `evaluate_only` 询价契约对齐为 `applied=false` 并完成实机联调；归属后续 LIVE 集成阶段，不在 S3/S4 内改 `mod/` |
+| 2 | **既有 S1 `test_layer0_integration.py` Windows `OpenProcess` WinError 5 PID 复用竞态（历史观察项，零残留进程）** | 封版 S1 测试 `tests/m4/game_adapter/test_layer0_integration.py` 进程树清理/查询在 Windows 高频子进程创建下偶发 `OpenProcess` WinError 5（PID 退出/复用竞态），在 E1 三审、T1 离场首轮及 T2 C4 首轮（`test_layer2_t2_snapshot_switch_inflight[streamable-http]` 清理阶段）复现；每次复跑均通过且清理后零残留 `civ5_agent_console.mcp_server` 进程 | 非 `game_adapter` 生产缺陷、未改封版 S1 测试；S4-A/S4-B 全量运行（尤其 `pytest -W error tests/m4/game_adapter`）时按台账纪律如实记录并按复跑核实，不得静默跳过 |
+| 3 | **`deal_spec.from_them[].city_id` 仅接受当前视野已登记 `ENEMY_CITY`** | E4 交接登记：`normalize_deal_spec` / `_deal_city` 要求 `from_us[].city_id` 为当前活跃玩家可见 `OUR_CITY`、`from_them[].city_id` 为目标玩家当前视野可见 `ENEMY_CITY`（且处于当前缓存 `VISIBLE` 观察，拒绝迷雾/未探索城市），防止迷雾或未知实体误写；`evaluate_diplomatic_deal` 询价复用同一规范化因而同边界 | 如后续实机需要支持未探索 `tradeable_cities` 的整数 ID 交易，须按包计划另行显式重规划与审批，不得在未审批下放宽；当前边界为有意安全设计 |
+| 4 | **跨包 Schema 标识空白边界（`ToolCallDTO` 与 `ReadOnlyToolResultDTO`）** | E6 交接登记：封版 `ToolCallDTO` 仅对 `call_id`/`tool_name` 做去首尾空白校验，而封版 `ReadOnlyToolResultDTO` 额外禁止内部空白；`invoke_tool` 在入口将含内部空白或空白的 `call_id`/`tool_name` 明确作为前置参数违约抛 `ValueError`（不伪造标识、不用 `model_construct` 绕过）；无内部空白标识（含所有合法与非法工具名）均严格返回 `ReadOnlyToolResultDTO` | 暂按现状（入口 `ValueError`）执行；若上游需放开或统一收紧两份 DTO 约束，须走后续跨包契约审批，本包不单方修改 `schemas/*` |
+| 5 | **既有 `data/runtime/` 权限受限历史目录（H1 签收前提）** | T2 交接登记：`data/runtime/` 下 5 个历史遗留 `pytest-of-Chen` 目录（`46a1906340`、`633762d6c4`、`8efd17cdff`、`m4p2-stage5/p2-accept-dcea9deb`、`m4p2-stage5/p2-accept-f2362b93` 下）存在 Windows `Access is denied`，非本包测试产生，未改权限亦未删除 | S4-A/S4-B 正式执行冻结验收 C0/H1 全量 `data/` 枚举前须在具备完整读权限的环境处理或协调基线，严禁跳过拒绝访问项；本阶段稿不含任何运行证据与 data 清单 |
+
+#### 8.6.2 本稿性质与 S4/S5 交接清单
+
+1. **阶段稿声明**：本文件当前为 **`M4-Pkg1-S3 V1` 阶段稿**（V1-3a 完成第 1–4 章、V1-3b-1 续写第 5–6 章、V1-3b-2 续写第 7–8 章完成全本阶段稿）。它供 S4-A 专项复验、S4-B 全仓审计与 S5 定稿使用，**尚未经 S4/S5 签收，不得视为最终封版接口文档**；按台账纪律，本文档不承载测试运行日志、哈希指纹等运行证据（运行证据见 `M4-Pkg1-S3任务进度.md` §六）。
+2. **本次范围边界**：V1-3b-2 仅填充第 7、8 章并替换原 V1-3b 占位；第 1–6 章保持原样。文首与文档控制信息（WARNING 标注「第 1–4 章」、`编写窗口`、`章节范围` 中「第 5–8 章（V1-3b 续写占位）」）因白名单限制未改，留 **S5 定稿**统一更新为全本（第 1–8 章）并移除阶段稿与占位措辞。
+3. **留 S4-A / S4-B 的验证事项**：
+   - **S4-A（专项全量验收）**：`tests/run_m4pkg1_tests.py` 默认、`--strict-all`、`-k layer2` 及负向无匹配 `--filter`（按契约非零退出码）；`pytest -v -W error tests/m4/game_adapter`；对照 `M4-Pkg1验收要求.md` 与 `M4-Pkg1-S3验收要求.md`（v1.1 再冻结）核验 AC-01~AC-10（并回归 S1/S2 已签收项），包括三端口 `inspect.signature` 逐符号对账、100% 中文 docstring 审计、27 项只读规格对账与双角色副本隔离。
+   - **S4-B（全仓零回归与基线审计）**：全仓 6 套上游回归（`--with-regression`）、根目录 `pytest`、以及基于 `8ec5f08` 的逐提交历史与净差异审计（封版目录零改动、`data/` 无残留、S2-E0 六文件零净差异、已闭环特批范围核对）。
+   - 上述两项均未在本阶段稿内执行或记录；本稿不代替 S4 验收证据。
+4. **留 S5 的定稿与回写事项**：
+   - 本说明书正式定稿（更新文档控制信息与 WARNING 标注为正式版、移除阶段稿声明、按 S4 复验结论修正任何差异、完成跨模型复审 `PASS`）；
+   - 包验收签收表（`M4-Pkg1验收要求.md` 等）与上位 `docs/M4/docs/模块4设计进度.md` 总表及会话日志回写（`M4-Pkg1` 状态、S3/S4 结论）；S3 不提前签 AC-11/12、包验收表、模块总表或 S5 结项。
+5. **特批闭环记录（引用）**：`P1-CR-02` / `E3-protocol`（`protocol.py` 保持 8 公开字段、仅增 `weakref_slot=True` 与框架前拒弱引用凭证注册表/只读校验函数 `is_verified_framework_precheck_outcome`）与 `P1-CR-03` / `E7-mock-diplo`（M2 MOCK 询价零副作用并返回 `applied=False`）均已随 E3/E7 签结关闭并经验收要求 v1.1 纳入 H1 精确审计；完整审批与证据见 `M4-Pkg1-S3任务进度.md` §六，本稿仅作接口语义引用，不重复承载证据。
