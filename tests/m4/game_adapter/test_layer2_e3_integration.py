@@ -62,12 +62,15 @@ from civ5_agent_console.schemas import (
     TurnOverviewDTO,
 )
 
+from ._layer2_process_guard import (
+    ProcessIdentity,
+    assert_process_tree_identities_exited,
+    capture_process_tree_identities,
+)
 from .test_layer0_integration import (
     MOCK,
     PYTHON_ENV,
     ROOT,
-    assert_process_tree_exited,
-    capture_process_tree,
     stdio_processes,
 )
 from .test_layer1_perception_unit import DiskStore
@@ -325,36 +328,37 @@ def _purchase_plot_evaluator():
     )
 
 
-def _record_process_pids(processes: list[Any], seen_pids: set[int]) -> None:
-    """从 fixture 记录的真实子进程实时采样并累积关联进程树 PID。"""
+def _record_process_pids(
+    processes: list[Any], seen_identities: set[ProcessIdentity]
+) -> None:
+    """在进程存活期间累积 PID 和创建时间，避免退出后将复用的 PID 误认作原进程。"""
     for process in list(processes):
-        seen_pids.add(process.pid)
-        seen_pids.update(capture_process_tree(process))
+        seen_identities.update(capture_process_tree_identities(process))
 
 
 async def _close_and_verify_processes(
-    state: AdapterState, processes: list[Any], seen_pids: set[int]
+    state: AdapterState, processes: list[Any], seen_identities: set[ProcessIdentity]
 ) -> None:
     """关闭适配器、等待托管子进程退出并断言全部关联进程树已从内核彻底退出。"""
-    _record_process_pids(processes, seen_pids)
+    _record_process_pids(processes, seen_identities)
     errors: list[BaseException] = []
     try:
         await asyncio.wait_for(state.aclose(), 15)
     except BaseException as exc:
         errors.append(exc)
-    _record_process_pids(processes, seen_pids)
+    _record_process_pids(processes, seen_identities)
     for process in list(processes):
         if getattr(process, "returncode", None) is None:
             try:
                 await asyncio.wait_for(process.wait(), 10)
             except BaseException as exc:
                 errors.append(exc)
-    _record_process_pids(processes, seen_pids)
+    _record_process_pids(processes, seen_identities)
     for process in list(processes):
         if process.returncode is None:
             errors.append(AssertionError("MCP 子进程关闭后缺少退出码"))
     try:
-        await assert_process_tree_exited(seen_pids)
+        await asyncio.to_thread(assert_process_tree_identities_exited, seen_identities)
     except BaseException as exc:
         errors.append(exc)
     if errors:
@@ -471,7 +475,7 @@ async def test_layer2_e3_integration_writable_mock_direct_write_zero_token(
     )
     kernel = WriteConfirmationKernel(state)
     calls: list[dict[str, Any]] = []
-    seen_pids: set[int] = set()
+    seen_identities: set[ProcessIdentity] = set()
     original_call = state.call_tool
 
     async def record_call(name, args, **options):
@@ -483,11 +487,11 @@ async def test_layer2_e3_integration_writable_mock_direct_write_zero_token(
                 "confirmation_sent": options.get("confirmation_sent", False),
             }
         )
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
         try:
             return await original_call(name, args, **options)
         finally:
-            _record_process_pids(stdio_processes, seen_pids)
+            _record_process_pids(stdio_processes, seen_identities)
 
     monkeypatch.setattr(state, "call_tool", record_call)
     body_exc: BaseException | None = None
@@ -498,7 +502,7 @@ async def test_layer2_e3_integration_writable_mock_direct_write_zero_token(
         assert context.game_id == "e3-mock-direct-write"
         assert context.turn_number == 45
         assert len(stdio_processes) == 1
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
         before_cache = state.require_cache()
         assert before_cache.game_id == "e3-mock-direct-write"
         assert before_cache.turn_number == 45
@@ -578,7 +582,7 @@ async def test_layer2_e3_integration_writable_mock_direct_write_zero_token(
     finally:
         cleanup_exc: BaseException | None = None
         try:
-            await _close_and_verify_processes(state, stdio_processes, seen_pids)
+            await _close_and_verify_processes(state, stdio_processes, seen_identities)
         except BaseException as exc:
             cleanup_exc = exc
         if body_exc is not None:
@@ -608,7 +612,7 @@ async def test_layer2_e3_integration_writable_mock_confirm_token_auto_consumed(
     kernel = WriteConfirmationKernel(state)
     calls: list[dict[str, Any]] = []
     issued_tokens: list[str] = []
-    seen_pids: set[int] = set()
+    seen_identities: set[ProcessIdentity] = set()
     original_call = state.call_tool
 
     async def record_call(name, args, **options):
@@ -620,11 +624,11 @@ async def test_layer2_e3_integration_writable_mock_confirm_token_auto_consumed(
                 "confirmation_sent": options.get("confirmation_sent", False),
             }
         )
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
         try:
             outcome = await original_call(name, args, **options)
         finally:
-            _record_process_pids(stdio_processes, seen_pids)
+            _record_process_pids(stdio_processes, seen_identities)
         confirm = getattr(outcome, "confirm_required", None)
         if getattr(outcome, "kind", None) is McpOutcomeKind.CONFIRM_REQUIRED and confirm is not None:
             issued_tokens.append(confirm.confirm_token)
@@ -639,7 +643,7 @@ async def test_layer2_e3_integration_writable_mock_confirm_token_auto_consumed(
         assert context.game_id == "e3-mock-confirm-write"
         assert context.turn_number == 45
         assert len(stdio_processes) == 1
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
         before_cache = state.require_cache()
         assert before_cache.intel.economy is not None
         assert before_cache.intel.economy.gold == _INITIAL_GOLD
@@ -750,7 +754,7 @@ async def test_layer2_e3_integration_writable_mock_confirm_token_auto_consumed(
     finally:
         cleanup_exc: BaseException | None = None
         try:
-            await _close_and_verify_processes(state, stdio_processes, seen_pids)
+            await _close_and_verify_processes(state, stdio_processes, seen_identities)
         except BaseException as exc:
             cleanup_exc = exc
         if body_exc is not None:
@@ -777,7 +781,7 @@ async def test_layer2_e3_integration_readonly_mock_intercepts_write(
     )
     kernel = WriteConfirmationKernel(state)
     calls: list[dict[str, Any]] = []
-    seen_pids: set[int] = set()
+    seen_identities: set[ProcessIdentity] = set()
     original_call = state.call_tool
 
     async def record_call(name, args, **options):
@@ -789,11 +793,11 @@ async def test_layer2_e3_integration_readonly_mock_intercepts_write(
                 "confirmation_sent": options.get("confirmation_sent", False),
             }
         )
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
         try:
             return await original_call(name, args, **options)
         finally:
-            _record_process_pids(stdio_processes, seen_pids)
+            _record_process_pids(stdio_processes, seen_identities)
 
     monkeypatch.setattr(state, "call_tool", record_call)
     body_exc: BaseException | None = None
@@ -804,7 +808,7 @@ async def test_layer2_e3_integration_readonly_mock_intercepts_write(
         assert context.game_id == "e3-mock-readonly"
         assert context.turn_number == 45
         assert len(stdio_processes) == 1
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
         before_cache = state.require_cache()
         generation_before = state.perception._generation
         resolved_before = state.resolve_entity(101, "UNIT")
@@ -902,7 +906,7 @@ async def test_layer2_e3_integration_readonly_mock_intercepts_write(
     finally:
         cleanup_exc: BaseException | None = None
         try:
-            await _close_and_verify_processes(state, stdio_processes, seen_pids)
+            await _close_and_verify_processes(state, stdio_processes, seen_identities)
         except BaseException as exc:
             cleanup_exc = exc
         if body_exc is not None:
@@ -935,7 +939,7 @@ async def test_layer2_e3_integration_fault_mid_confirm_process_kill_isolates(
     kernel = WriteConfirmationKernel(state)
     calls: list[dict[str, Any]] = []
     issued_tokens: list[str] = []
-    seen_pids: set[int] = set()
+    seen_identities: set[ProcessIdentity] = set()
     original_call = state.call_tool
 
     async def record_call(name, args, **options):
@@ -947,11 +951,11 @@ async def test_layer2_e3_integration_fault_mid_confirm_process_kill_isolates(
                 "confirmation_sent": options.get("confirmation_sent", False),
             }
         )
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
         try:
             outcome = await original_call(name, args, **options)
         finally:
-            _record_process_pids(stdio_processes, seen_pids)
+            _record_process_pids(stdio_processes, seen_identities)
         confirm = getattr(outcome, "confirm_required", None)
         if getattr(outcome, "kind", None) is McpOutcomeKind.CONFIRM_REQUIRED and confirm is not None:
             issued_tokens.append(confirm.confirm_token)
@@ -966,15 +970,16 @@ async def test_layer2_e3_integration_fault_mid_confirm_process_kill_isolates(
         assert context.game_id == "e3-mock-fault-mid-confirm"
         assert context.turn_number == 45
         assert len(stdio_processes) == 1
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
         assert pid_path.is_file(), "stdio 包装器未记录内层 MCP 子进程 PID"
         pid_payload = json.loads(pid_path.read_text(encoding="utf-8"))
         wrapper_pid = pid_payload["wrapper_pid"]
         child_pid = pid_payload["child_pid"]
         assert wrapper_pid == stdio_processes[0].pid
         assert type(child_pid) is int and child_pid != wrapper_pid
-        assert child_pid in capture_process_tree(stdio_processes[0])
-        seen_pids.update((wrapper_pid, child_pid))
+        tree = capture_process_tree_identities(stdio_processes[0])
+        seen_identities.update(tree)
+        assert child_pid in {item.pid for item in tree}
         assert state._session.state is McpSessionStateEnum.READY
         assert not evidence_path.exists()
 
@@ -1102,10 +1107,12 @@ async def test_layer2_e3_integration_fault_mid_confirm_process_kill_isolates(
         assert blocked_exc.value.retryable is False
         assert state._session.state is McpSessionStateEnum.FAULTED
         assert kernel.is_isolated is True
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
     except BaseException as exc:
         body_exc = exc
     finally:
+        # 证据文件只有 PID，退出后不能据此重新采样，否则可能绑定到复用该 PID 的进程。
+        recorded_pids: set[int] = set()
         if pid_path.is_file():
             try:
                 pid_payload = json.loads(pid_path.read_text(encoding="utf-8"))
@@ -1115,10 +1122,11 @@ async def test_layer2_e3_integration_fault_mid_confirm_process_kill_isolates(
                 for key in ("wrapper_pid", "child_pid"):
                     value = pid_payload.get(key)
                     if type(value) is int:
-                        seen_pids.add(value)
+                        recorded_pids.add(value)
         cleanup_exc: BaseException | None = None
         try:
-            await _close_and_verify_processes(state, stdio_processes, seen_pids)
+            await _close_and_verify_processes(state, stdio_processes, seen_identities)
+            assert recorded_pids <= {item.pid for item in seen_identities}
         except BaseException as exc:
             cleanup_exc = exc
         if body_exc is not None:
@@ -1149,7 +1157,7 @@ async def test_layer2_e3_integration_live_session_unresolved_write_blocks_execut
     calls: list[dict[str, Any]] = []
     issued_tokens: list[str] = []
     hook_invocations: list[dict[str, Any]] = []
-    seen_pids: set[int] = set()
+    seen_identities: set[ProcessIdentity] = set()
     original_call = state.call_tool
 
     async def record_call(name, args, **options):
@@ -1161,11 +1169,11 @@ async def test_layer2_e3_integration_live_session_unresolved_write_blocks_execut
                 "confirmation_sent": options.get("confirmation_sent", False),
             }
         )
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
         try:
             outcome = await original_call(name, args, **options)
         finally:
-            _record_process_pids(stdio_processes, seen_pids)
+            _record_process_pids(stdio_processes, seen_identities)
         confirm = getattr(outcome, "confirm_required", None)
         if getattr(outcome, "kind", None) is McpOutcomeKind.CONFIRM_REQUIRED and confirm is not None:
             issued_tokens.append(confirm.confirm_token)
@@ -1196,7 +1204,7 @@ async def test_layer2_e3_integration_live_session_unresolved_write_blocks_execut
         assert context.game_id == "e3-mock-live-isolation"
         assert context.turn_number == 45
         assert len(stdio_processes) == 1
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
         assert state._session.state is McpSessionStateEnum.READY
         before_cache = state.require_cache()
         assert before_cache.intel.economy is not None
@@ -1295,7 +1303,7 @@ async def test_layer2_e3_integration_live_session_unresolved_write_blocks_execut
             state.require_cache()
         assert state._session.state is McpSessionStateEnum.READY
         assert len(stdio_processes) == 1
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
 
         resync = await asyncio.wait_for(
             state.synchronize("e3-mock-live-isolation"), 30
@@ -1367,7 +1375,7 @@ async def test_layer2_e3_integration_live_session_unresolved_write_blocks_execut
     finally:
         cleanup_exc: BaseException | None = None
         try:
-            await _close_and_verify_processes(state, stdio_processes, seen_pids)
+            await _close_and_verify_processes(state, stdio_processes, seen_identities)
         except BaseException as exc:
             cleanup_exc = exc
         if body_exc is not None:

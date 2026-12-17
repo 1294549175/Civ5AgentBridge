@@ -42,7 +42,8 @@ from civ5_agent_console.schemas.orchestrator import (
     TurnSyncContextDTO,
 )
 
-from .test_layer0_integration import PYTHON_ENV, ROOT, capture_process_tree, stdio_processes
+from ._layer2_process_guard import ProcessIdentity, capture_process_tree_identities
+from .test_layer0_integration import PYTHON_ENV, ROOT, stdio_processes
 from .test_layer1_perception_unit import DiskStore
 from .test_layer2_e3_integration import (
     _assert_no_token_leak,
@@ -199,6 +200,7 @@ class _LiveTail:
     commands: CommandExecutionOperations
     calls: list[_ToolCall] = field(default_factory=list)
     end_tokens: list[str] = field(default_factory=list, repr=False)
+    identities: set[ProcessIdentity] = field(default_factory=set)
 
     async def synchronize(self) -> TurnSyncContextDTO:
         """用固定局标识获取服务进程的真实回合和索引。"""
@@ -245,7 +247,6 @@ async def _live_tail(
     kernel = WriteConfirmationKernel(state)
     live = _LiveTail(state, kernel, TailSyncOperations(state, kernel), CommandExecutionOperations(state, kernel))
     original_call = state._session.call_tool
-    seen_pids: set[int] = set()
 
     async def record_call(name, arguments, **options):
         """原样透传调用，保留参数副本及首发令牌供零泄漏核验。"""
@@ -262,7 +263,7 @@ async def _live_tail(
     try:
         monkeypatch.setattr(state._session, "call_tool", record_call)
         before = await live.synchronize()
-        _record_process_pids(processes, seen_pids)
+        _record_process_pids(processes, live.identities)
         assert len(processes) == 1
         assert processes[0].returncode is None
         assert state._session.state is McpSessionStateEnum.READY
@@ -270,12 +271,11 @@ async def _live_tail(
         assert before.turn_number == _TURN
         yield live, before
     finally:
-        # 即使内层在进程树采样前已退出，也从包装器的记录补齐两个 PID。
-        try:
-            if kill_on_confirm and pid_path.exists():
-                seen_pids.update(json.loads(pid_path.read_text(encoding="utf-8")).values())
-        finally:
-            await _close_and_verify_processes(state, processes, seen_pids)
+        await _close_and_verify_processes(state, processes, live.identities)
+        if kill_on_confirm and pid_path.exists():
+            # 只用包装器记录核对采样覆盖范围，避免按旧 PID 重新绑定进程身份。
+            recorded_pids = json.loads(pid_path.read_text(encoding="utf-8")).values()
+            assert set(recorded_pids) <= {item.pid for item in live.identities}
 
 
 def _assert_end_turn_confirmation(live: _LiveTail, *, auto_skip: bool) -> str:
@@ -427,7 +427,9 @@ async def test_layer2_e5_integration_disconnect_after_confirmation(
         wrapper, = stdio_processes
         assert pids["wrapper_pid"] == wrapper.pid
         assert pids["child_pid"] != wrapper.pid
-        assert pids["child_pid"] in capture_process_tree(wrapper)
+        tree = capture_process_tree_identities(wrapper)
+        live.identities.update(tree)
+        assert pids["child_pid"] in {item.pid for item in tree}
         evidence_path = tmp_path / "evidence.json"
         assert not evidence_path.exists()
 

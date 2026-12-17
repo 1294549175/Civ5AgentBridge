@@ -36,7 +36,8 @@ from civ5_agent_console.orchestrator.ports import (
 from civ5_agent_console.schemas.llm import ToolCallDTO
 from civ5_agent_console.schemas.orchestrator import ReadOnlyToolResultDTO, TurnSyncContextDTO
 
-from .test_layer0_integration import assert_process_tree_exited, stdio_processes
+from ._layer2_process_guard import ProcessIdentity, assert_process_tree_identities_exited
+from .test_layer0_integration import stdio_processes
 from .test_layer1_perception_unit import DiskStore
 from .test_layer2_e3_integration import (
     _assert_no_token_leak,
@@ -119,12 +120,12 @@ class _Live:
     store: DiskStore
     wire: _Wire
     processes: list[Any]
-    pids: set[int] = field(default_factory=set)
+    identities: set[ProcessIdentity] = field(default_factory=set)
 
     async def sync(self) -> TurnSyncContextDTO:
         """仅经公开 A 端口同步，并在进程尚存活时采集其后代。"""
         turn = await asyncio.wait_for(self.bundle.game_port.sync_turn_context(_GAME), 30)
-        _record_process_pids(self.processes, self.pids)
+        _record_process_pids(self.processes, self.identities)
         assert len(self.processes) == 1 and self.processes[0].returncode is None
         assert (turn.game_id, turn.turn_number) == (_GAME, _TURN)
         return turn
@@ -173,13 +174,15 @@ async def live(tmp_path, readonly_stdio, stdio_processes, monkeypatch, request):
     try:
         yield instance
     finally:
-        # 先验证公开关闭路径，失败时仍通过共享状态兜底，并核对已采样的全部 PID。
-        _record_process_pids(stdio_processes, instance.pids)
+        # 先验证公开关闭路径，失败时仍通过共享状态兜底，并核对已采样的全部进程身份。
+        _record_process_pids(stdio_processes, instance.identities)
         try:
             await asyncio.wait_for(bundle.game_port.aclose(), 15)
             assert bundle.game_port._state._session.state is McpSessionStateEnum.CLOSED
         finally:
-            await _close_and_verify_processes(bundle.game_port._state, stdio_processes, instance.pids)
+            await _close_and_verify_processes(
+                bundle.game_port._state, stdio_processes, instance.identities
+            )
         assert len(stdio_processes) == 1
 
 
@@ -261,7 +264,7 @@ async def test_layer2_e7_integration_factory_lifecycle(live):
     assert len(live.processes) == 1 and live.processes[0].returncode is None
 
     await asyncio.wait_for(game.aclose(), 15)
-    await assert_process_tree_exited(live.pids)
+    await asyncio.to_thread(assert_process_tree_identities_exited, live.identities)
     closed_at = len(live.wire.calls)
     assert codes.resolve_entity("U1") is None and codes.format_index_markdown() == ""
     with pytest.raises(GameAdapterFaultError) as fault:

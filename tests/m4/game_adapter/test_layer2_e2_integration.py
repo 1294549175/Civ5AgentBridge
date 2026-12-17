@@ -31,11 +31,14 @@ from civ5_agent_console.schemas.orchestrator import (
     TurnSyncContextDTO,
 )
 
+from ._layer2_process_guard import (
+    ProcessIdentity,
+    assert_process_tree_identities_exited,
+    capture_process_tree_identities,
+)
 from .test_layer0_integration import (
     MOCK,
     ROOT,
-    assert_process_tree_exited,
-    capture_process_tree,
     stdio_config,
     stdio_processes,
 )
@@ -398,34 +401,37 @@ def _variant_stdio_config(snapshot_path: Path, tmp_path: Path) -> GameAdapterTra
     )
 
 
-def _record_process_pids(processes: list[Any], seen_pids: set[int]) -> None:
-    """从 fixture 记录的真实子进程实时采样并累积关联进程树 PID。"""
+def _record_process_pids(
+    processes: list[Any], seen_identities: set[ProcessIdentity]
+) -> None:
+    """在进程存活期间累积 PID 和创建时间，避免退出后将复用的 PID 误认作原进程。"""
     for process in list(processes):
-        seen_pids.update(capture_process_tree(process))
+        seen_identities.update(capture_process_tree_identities(process))
 
 
 async def _close_and_verify_processes(
-    state: AdapterState, processes: list[Any], seen_pids: set[int]
+    state: AdapterState, processes: list[Any], seen_identities: set[ProcessIdentity]
 ) -> None:
     """无论前置步骤结果如何，先关闭适配器，再等待并断言全部关联进程已退出。"""
+    _record_process_pids(processes, seen_identities)
     errors: list[BaseException] = []
     try:
         await asyncio.wait_for(state.aclose(), 15)
     except BaseException as exc:
         errors.append(exc)
-    _record_process_pids(processes, seen_pids)
+    _record_process_pids(processes, seen_identities)
     for process in list(processes):
         if getattr(process, "returncode", None) is None:
             try:
                 await asyncio.wait_for(process.wait(), 10)
             except BaseException as exc:
                 errors.append(exc)
-    _record_process_pids(processes, seen_pids)
+    _record_process_pids(processes, seen_identities)
     for process in list(processes):
         if process.returncode is None:
             errors.append(AssertionError("MCP 子进程关闭后缺少退出码"))
     try:
-        await assert_process_tree_exited(seen_pids)
+        await asyncio.to_thread(assert_process_tree_identities_exited, seen_identities)
     except BaseException as exc:
         errors.append(exc)
     if errors:
@@ -460,17 +466,17 @@ async def test_layer2_e2_mock_sync_and_tactical_alignment(tmp_path, stdio_proces
     blocker_operations = BlockerScanOperations(state)
     assert isinstance(blocker_operations, BlockerScanOperations)
     tool_trace: list[str] = []
-    seen_pids: set[int] = set()
+    seen_identities: set[ProcessIdentity] = set()
     original_call = state.call_tool
 
     async def record_call(name, args, **options):
         """仅追加工具名并原样转发真实协议请求，每次调用前后实时采样子进程树。"""
         tool_trace.append(name)
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
         try:
             return await original_call(name, args, **options)
         finally:
-            _record_process_pids(stdio_processes, seen_pids)
+            _record_process_pids(stdio_processes, seen_identities)
 
     monkeypatch.setattr(state, "call_tool", record_call)
     body_exc: BaseException | None = None
@@ -484,8 +490,8 @@ async def test_layer2_e2_mock_sync_and_tactical_alignment(tmp_path, stdio_proces
         assert context.turn_number == 45
         assert context.turn_seq >= 0
         assert len(stdio_processes) == 1
-        _record_process_pids(stdio_processes, seen_pids)
-        assert seen_pids and stdio_processes[0].pid in seen_pids
+        _record_process_pids(stdio_processes, seen_identities)
+        assert stdio_processes[0].pid in {item.pid for item in seen_identities}
 
         image_ref = context.overview_image_ref
         image_path = store.resolve_local_path(image_ref.image_ref_id)
@@ -690,7 +696,7 @@ async def test_layer2_e2_mock_sync_and_tactical_alignment(tmp_path, stdio_proces
     finally:
         cleanup_exc: BaseException | None = None
         try:
-            await _close_and_verify_processes(state, stdio_processes, seen_pids)
+            await _close_and_verify_processes(state, stdio_processes, seen_identities)
         except BaseException as exc:
             cleanup_exc = exc
         trace_exc: BaseException | None = None
@@ -724,17 +730,17 @@ async def test_layer2_e2_mock_blockers_and_cleanup(tmp_path, stdio_processes, mo
     tactical = TacticalQueryOperations(state)
     blocker_operations = BlockerScanOperations(state)
     tool_trace: list[str] = []
-    seen_pids: set[int] = set()
+    seen_identities: set[ProcessIdentity] = set()
     original_call = state.call_tool
 
     async def record_call(name, args, **options):
         """从进程启动前起记录全部工具名，并在每次调用前后实时采样子进程树。"""
         tool_trace.append(name)
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
         try:
             return await original_call(name, args, **options)
         finally:
-            _record_process_pids(stdio_processes, seen_pids)
+            _record_process_pids(stdio_processes, seen_identities)
 
     monkeypatch.setattr(state, "call_tool", record_call)
     body_exc: BaseException | None = None
@@ -754,8 +760,8 @@ async def test_layer2_e2_mock_blockers_and_cleanup(tmp_path, stdio_processes, mo
         assert context.game_id == "e2-mock-blockers"
         assert context.turn_number == 45
         assert len(stdio_processes) == 1
-        _record_process_pids(stdio_processes, seen_pids)
-        assert seen_pids and stdio_processes[0].pid in seen_pids
+        _record_process_pids(stdio_processes, seen_identities)
+        assert stdio_processes[0].pid in {item.pid for item in seen_identities}
         resolved_unit = state.resolve_entity(101, "UNIT")
         assert resolved_unit is not None and resolved_unit.short_code == "U1"
 
@@ -839,10 +845,10 @@ async def test_layer2_e2_mock_blockers_and_cleanup(tmp_path, stdio_processes, mo
         assert len(tool_trace) == pre_close_trace_len, (
             f"首次 aclose 期间出现新增工具调用: {tool_trace[pre_close_trace_len:]}"
         )
-        _record_process_pids(stdio_processes, seen_pids)
+        _record_process_pids(stdio_processes, seen_identities)
         await asyncio.wait_for(stdio_processes[0].wait(), 10)
         assert stdio_processes[0].returncode is not None
-        await assert_process_tree_exited(seen_pids)
+        await asyncio.to_thread(assert_process_tree_identities_exited, seen_identities)
 
         closed_operations = (
             lambda: tactical.sync_turn_context(game_id_override="e2-mock-after-close"),
@@ -873,7 +879,7 @@ async def test_layer2_e2_mock_blockers_and_cleanup(tmp_path, stdio_processes, mo
     finally:
         cleanup_exc: BaseException | None = None
         try:
-            await _close_and_verify_processes(state, stdio_processes, seen_pids)
+            await _close_and_verify_processes(state, stdio_processes, seen_identities)
         except BaseException as exc:
             cleanup_exc = exc
         trace_exc: BaseException | None = None
