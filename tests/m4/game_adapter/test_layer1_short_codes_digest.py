@@ -948,3 +948,90 @@ def test_main_short_circuit(
         stage_three.assert_not_called()
     else:
         stage_three.assert_called_once_with()
+
+
+class TestShortCodeContractIncremental:
+    def test_ShortCode_namespaces_stay_sticky_across_kinds_and_reset_per_game(self) -> None:
+        """组合核对五类实体的独立号段、同原始 ID 消歧、退场不复用及换局重置。"""
+        resolver = StickyShortCodeResolver()
+        first_turn = [
+            _unit(10),
+            _unit(10, owner=3),
+            EntityObservation(EntityKey(Kind.OUR_CITY, 0, 10), population=0, population_measured=True),
+            EntityObservation(EntityKey(Kind.ENEMY_CITY, 7, 10)),
+            EntityObservation(EntityKey(Kind.CITY_STATE, 10, 10), city_state_trait="UNKNOWN"),
+        ]
+        resolver.update("game-a", 1, first_turn)
+
+        initial = resolver.list_active_entries()
+        assert _codes(resolver) == [
+            ("U1", "0:10:ARCHER"), ("E1", "3:10:ARCHER"), ("C1", "0:10(0)"),
+            ("X1", "7:10(?)"), ("S1", "UNK:10(?)"),
+        ]
+        assert [parse_entity_raw_id(entry) for entry in initial] == [10, 10, 10, 10, 10]
+        assert resolver.resolve_entity(10) is None
+        assert resolver.resolve_entity(10, "UNIT") is None
+        assert resolver.resolve_entity(10, "CITY") is None
+        assert resolver.resolve_entity(10, "PLAYER") == initial[-1]
+
+        fresh_batch = [
+            _unit(11),
+            _unit(11, owner=3),
+            EntityObservation(EntityKey(Kind.OUR_CITY, 0, 11), population=5, population_measured=True),
+            EntityObservation(EntityKey(Kind.ENEMY_CITY, 8, 11)),
+            EntityObservation(EntityKey(Kind.CITY_STATE, 11, 11), city_state_trait="NO_TRAIT"),
+        ]
+        # 已登记的城邦即使本回合未出现，也继续阻止同归属敌城占号。
+        resolver.update("game-a", 2, [*fresh_batch, EntityObservation(EntityKey(Kind.ENEMY_CITY, 10, 11))])
+        assert _codes(resolver) == [
+            ("U2", "0:11:ARCHER"), ("E2", "3:11:ARCHER"), ("C2", "0:11(5)"),
+            ("X2", "8:11(?)"), ("S2", "UNK:11(?)"),
+        ]
+        assert resolver.resolve_entity("U1") is None
+        assert resolver.resolve_entity("S1") is None
+        assert resolver.resolve_entity("10:11", "CITY") is None
+
+        resolver.update("game-b", 0, fresh_batch)
+        assert (resolver.current_game_id, resolver.current_turn) == ("game-b", 0)
+        assert _codes(resolver) == [
+            ("U1", "0:11:ARCHER"), ("E1", "3:11:ARCHER"), ("C1", "0:11(5)"),
+            ("X1", "8:11(?)"), ("S1", "UNK:11(?)"),
+        ]
+        for stale_ref in ("U2", "E2", "C2", "X2", "S2", "0:10:ARCHER", "UNK:10(?)"):
+            assert resolver.resolve_entity(stale_ref) is None
+
+    def test_ShortCode_fog_blocks_all_live_aliases_and_keeps_old_snapshot_independent(self) -> None:
+        """雾中单位的全部当前解析入口失效，且此前发布的 DTO 不被后续快照写入修改。"""
+        resolver = StickyShortCodeResolver()
+        visible = _unit(44, display_name="曾可见的侦察兵")
+        resolver.update("game", 1, [visible])
+        published, = resolver.list_active_entries()
+        published_before = published.model_dump()
+        assert parse_entity_raw_id(published) == 44
+
+        resolver.update("game", 2, [replace(visible, visibility="REVEALED_FOG")])
+        assert resolver.list_active_entries() == []
+        for hidden_ref in (44, "0:44", "U1", "0:44:ARCHER"):
+            assert resolver.resolve_entity(hidden_ref, "UNIT") is None
+        assert parse_entity_raw_id(published) == 44
+        assert published.model_dump() == published_before
+        index = resolver.format_index_markdown()
+        assert "当前无活跃实体" in index
+        assert not any(value in index for value in ("U1", "侦察兵", "ARCHER", "3,5"))
+
+    def test_ShortCode_legacy_integer_asset_rejection_preserves_input(self) -> None:
+        """拒绝旧格式整数 entity_id 时保留调用方原始资产的字段、类型和值。"""
+        legacy_asset = {
+            "short_code": "U1",
+            "entity_id": 44,
+            "entity_kind": Kind.OUR_UNIT,
+            "owner_player_id": 0,
+        }
+        before = legacy_asset.copy()
+
+        with pytest.raises(ValidationError) as exc:
+            ShortCodeEntryDTO.model_validate(legacy_asset)
+
+        assert [error["loc"] for error in exc.value.errors()] == [("entity_id",)]
+        assert legacy_asset == before
+        assert type(legacy_asset["entity_id"]) is int
