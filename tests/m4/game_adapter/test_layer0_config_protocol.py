@@ -1666,3 +1666,33 @@ def test_audit_reports_missing_package_directory(audit_runner: Any, tmp_path: Pa
     assert passed == 0
     assert failed == len(audit_runner.AUDIT_CHECKS)
     assert violations and "缺少 game_adapter 子包目录" in violations[0]
+
+
+def test_unsynced_without_diplo_interrupt_validates_against_real_dto() -> None:
+    """验证无外交中断的合法未推进样本按 `OK` 无损解包，满足 `S4A-D2` 补证需要。
+
+    该样本显式区分 `synced=False` 与外交弹窗中断，并经真实 DTO 序列化后送入 Layer 0，
+    以确认合法的未推进业务结果不会被误归为业务错误或基础设施故障。
+    """
+    sample = NextTurnSyncResultDTO(
+        synced=False,
+        interrupted_by_diplo_prompt=False,
+        pending_diplo_prompt=None,
+        runtime_mode="MOCK",
+    )
+    payload = sample.model_dump(mode="json")
+
+    outcome = unpack_mcp_tool_result(
+        "wait_for_next_turn",
+        make_call_result(payload=payload),
+        expected_model=NextTurnSyncResultDTO,
+    )
+
+    assert outcome.kind is McpOutcomeKind.OK
+    assert outcome.raw_payload == payload
+    assert outcome.tool_error is None
+    assert isinstance(outcome.model, NextTurnSyncResultDTO)
+    assert outcome.model.synced is False
+    assert outcome.model.interrupted_by_diplo_prompt is False
+    assert outcome.model.pending_diplo_prompt is None
+    assert outcome.model.runtime_mode == "MOCK"
