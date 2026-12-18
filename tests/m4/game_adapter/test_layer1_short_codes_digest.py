@@ -1035,3 +1035,170 @@ class TestShortCodeContractIncremental:
         assert [error["loc"] for error in exc.value.errors()] == [("entity_id",)]
         assert legacy_asset == before
         assert type(legacy_asset["entity_id"]) is int
+
+
+class TestRunnerWithRegressionMocked:
+    """通过子进程替身核验 S4A-D3③ / S4A-AC-11 约定的回归编排。"""
+
+    _SCRIPTS = (
+        ("run_m2_tests.py", ()),
+        ("run_m3_tests.py", ()),
+        ("run_m4p1_tests.py", ()),
+        ("run_m4p2_tests.py", ()),
+        ("run_m4c0_tests.py", ("--strict-all",)),
+        ("run_m4pkg4_tests.py", ("--strict-all",)),
+    )
+
+    @pytest.fixture
+    def regression_run(self, runner: ModuleType, monkeypatch: pytest.MonkeyPatch) -> Mock:
+        """拦截被测运行器的子进程调用，使所有回归结果只来自替身。"""
+        run = Mock(return_value=SimpleNamespace(returncode=0))
+        monkeypatch.setattr(runner, "subprocess", SimpleNamespace(run=run))
+        return run
+
+    @staticmethod
+    def _prepare_main(
+        runner: ModuleType,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        audit_failures: int = 0,
+        pytest_code: int = 0,
+    ) -> tuple[Mock, Mock]:
+        """隔离虚拟环境自举和前两阶段，保留主入口与阶段 3 的真实编排。"""
+        stage_one = Mock(return_value=(10, audit_failures))
+        stage_two = Mock(return_value=(pytest_code, 0.0))
+        monkeypatch.setattr(runner, "_configure_stdio", Mock())
+        monkeypatch.setattr(runner, "_in_target_venv", Mock(return_value=True))
+        monkeypatch.setattr(runner, "_run_stage1_static_and_subprocess_audit", stage_one)
+        monkeypatch.setattr(runner, "_run_stage2_pytest", stage_two)
+        return stage_one, stage_two
+
+    def test_stage_three_launches_six_in_order(
+        self, runner: ModuleType, regression_run: Mock, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """按 S4A-D3③ / S4A-AC-11 核对六套脚本的顺序、完整命令、工作目录、环境与全绿退出码。"""
+        import os
+        import sys
+
+        tests_dir = Path(__file__).resolve().parents[2]
+        monkeypatch.setenv("PYTHONUTF8", "0")
+        monkeypatch.setenv("PYTHONIOENCODING", "ascii")
+        monkeypatch.setenv("PYTHONPATH", "inherited-test-path")
+        parent_env = dict(os.environ)
+        expected_env = {**parent_env, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+
+        code, _ = runner._run_stage3_regression()
+
+        assert code == 0
+        assert [invocation.args for invocation in regression_run.call_args_list] == [
+            ([sys.executable, str(tests_dir / name), *flags],) for name, flags in self._SCRIPTS
+        ]
+        for invocation in regression_run.call_args_list:
+            assert invocation.kwargs == {"cwd": str(tests_dir.parent), "env": expected_env}
+        assert dict(os.environ) == parent_env
+
+    def test_main_summarizes_regression_success(
+        self, runner: ModuleType, regression_run: Mock, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """按 S4A-D3③ / S4A-AC-11 验证主入口启用六套回归，全绿时汇总并返回 0。"""
+        stage_one, stage_two = self._prepare_main(runner, monkeypatch)
+
+        assert runner.main(["--with-regression"]) == 0
+
+        stage_one.assert_called_once_with()
+        stage_two.assert_called_once_with(None, [], False)
+        assert regression_run.call_count == len(self._SCRIPTS)
+        captured = capsys.readouterr()
+        assert "阶段 3（上游全量历史回归）：exit=0 (" in captured.out
+        assert captured.err == ""
+
+    def test_failed_child_is_reported_and_later_scripts_run(
+        self, runner: ModuleType, regression_run: Mock, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """按 S4A-D3③ / S4A-AC-11 验证子进程失败后继续执行，报告失败套件并将阶段 3 归为 1。"""
+        self._prepare_main(runner, monkeypatch)
+        regression_run.side_effect = [
+            SimpleNamespace(returncode=code) for code in (0, 7, 0, 0, 0, 0)
+        ]
+
+        assert runner.main(["--with-regression"]) == 1
+
+        assert [Path(invocation.args[0][1]).name for invocation in regression_run.call_args_list] == [
+            name for name, _ in self._SCRIPTS
+        ]
+        captured = capsys.readouterr()
+        assert [line for line in captured.out.splitlines() if "[失败]" in line] == [
+            "<<< 上游回归 M3 (LLM Gateway) [失败]（exit=7）"
+        ]
+        assert "阶段 3（上游全量历史回归）：exit=1 (" in captured.out
+        assert captured.err == ""
+
+    def test_missing_script_is_reported_and_later_scripts_run(
+        self, runner: ModuleType, regression_run: Mock, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """按 S4A-D3③ / S4A-AC-11 验证缺失脚本被跳过并报错，阶段 3 汇总为 2，主入口返回 1。"""
+        self._prepare_main(runner, monkeypatch)
+        missing_path = Path(__file__).resolve().parents[2] / "run_m4p2_tests.py"
+        real_is_file = Path.is_file
+
+        def is_file(path: Path) -> bool:
+            """仅模拟指定回归脚本缺失，保留其他路径的真实文件检查。"""
+            return path != missing_path and real_is_file(path)
+
+        with monkeypatch.context() as path_patch:
+            path_patch.setattr(Path, "is_file", is_file)
+            assert runner.main(["--with-regression"]) == 1
+
+        assert [Path(invocation.args[0][1]).name for invocation in regression_run.call_args_list] == [
+            name for name, _ in self._SCRIPTS if name != missing_path.name
+        ]
+        captured = capsys.readouterr()
+        assert captured.err.splitlines() == [f"  [错误] 回归脚本不存在: {missing_path}"]
+        assert "阶段 3（上游全量历史回归）：exit=2 (" in captured.out
+
+    @pytest.mark.parametrize(
+        "audit_failures,pytest_code,expected_exit,skip_reason",
+        [
+            pytest.param(1, 0, 1, "阶段 1 失败即短路", id="stage_one_failure"),
+            pytest.param(0, 4, 2, "阶段 2 pytest 用法错误 exit=4", id="stage_two_usage_error"),
+        ],
+    )
+    def test_main_short_circuits_before_regression(
+        self, runner: ModuleType, regression_run: Mock, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str], audit_failures: int, pytest_code: int,
+        expected_exit: int, skip_reason: str,
+    ) -> None:
+        """按 S4A-D3③ / S4A-AC-11 验证审计失败和 pytest 用法错误均在回归调用前短路。"""
+        stage_one, stage_two = self._prepare_main(
+            runner, monkeypatch, audit_failures=audit_failures, pytest_code=pytest_code,
+        )
+        stage_three = Mock(wraps=runner._run_stage3_regression)
+        monkeypatch.setattr(runner, "_run_stage3_regression", stage_three)
+
+        assert runner.main(["--with-regression"]) == expected_exit
+
+        stage_one.assert_called_once_with()
+        if audit_failures:
+            stage_two.assert_not_called()
+        else:
+            stage_two.assert_called_once_with(None, [], False)
+        stage_three.assert_not_called()
+        regression_run.assert_not_called()
+        assert f"阶段 3（上游全量历史回归）：已跳过（{skip_reason}）" in capsys.readouterr().out
+
+    def test_main_runs_regression_after_stage_two_test_failure(
+        self, runner: ModuleType, regression_run: Mock, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """按 S4A-D3③ / S4A-AC-11 验证阶段 2 普通测试失败后仍汇总六套回归，主入口保留失败码 1。"""
+        self._prepare_main(runner, monkeypatch, pytest_code=1)
+
+        assert runner.main(["--with-regression"]) == 1
+
+        assert regression_run.call_count == len(self._SCRIPTS)
+        output = capsys.readouterr().out
+        assert "阶段 2（game_adapter pytest 套件）：exit=1 (" in output
+        assert "阶段 3（上游全量历史回归）：exit=0 (" in output
