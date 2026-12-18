@@ -2,7 +2,7 @@
 
 ## 一、审批边界
 
-2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，2026-12-16 E4 已完成四段双路联合异构验收、E5 已完成四段独立异构验收、E6 已完成五段独立异构验收、E7 已完成七段独立异构验收，2026-12-17 T1 已完成九个子段验收（T1-1 至 T1-5 双路联合异构验收 PASS，T1-6a/6b 与 T1-7a/7b 经用户确认由 Codex 独立验收 PASS）与离场全量门禁，T2 已完成五段双模式真 MOCK 集成实现、跨厂商独立异构验收（Claude Opus 5.5）与离场全量门禁，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭；2026-12-16 针对 E7 阶段 M2 MOCK 文件 `_mock_v2_diplo.py` 询价分支硬编码返回 `applied=True` 及回写外交暂存态与冻结 AC-09 冲突获用户书面特批 `E7-mock-diplo`（最小修复 `propose_or_execute_deal` 询价零副作用并返回 `applied=False` 及补齐 `test_m2v2_wpd_diplomacy.py` 回归断言，详见 §六 E7 交接窗口），本特批仅限上述范围并随 E7 签结关闭。
+2026-12-14，Plan 已获批准并冻结，2026-12-15 E1 已完成双路验收、E2 与 E3 已分别完成三段异构验收，2026-12-16 E4 已完成四段双路联合异构验收、E5 已完成四段独立异构验收、E6 已完成五段独立异构验收、E7 已完成七段独立异构验收，2026-12-17 T1 已完成九个子段验收（T1-1 至 T1-5 双路联合异构验收 PASS，T1-6a/6b 与 T1-7a/7b 经用户确认由 Codex 独立验收 PASS）与离场全量门禁，T2 已完成五段双模式真 MOCK 集成实现、跨厂商独立异构验收（Claude Opus 5.5）与离场全量门禁。2026-12-18，V1 已完成专项验收要求受控升版至 v1.1 并重新冻结，完成接口说明书阶段稿与 V1-7-fix 进程守卫整改。V1-7 R2 两路联合独立全量终审均为 PASS，S3 十项已签结，签收记录见 §六。基线 da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6。按[模块进度](../docs/模块4设计进度.md)的依赖与 M4-SYNC-04、[包计划](M4-Pkg1任务进度.md) §四 4.3 和 Session 3、[S2 交接](M4-Pkg1-S2任务进度.md) Session 8 承接已完成的 S1/S2。总表仍列待启动，仅 S5 校正。[包验收 v1.1](M4-Pkg1验收要求.md)优先，[专项验收](M4-Pkg1-S3验收要求.md)细化其 AC-01 至 AC-10。S2-E0 六文件和 S2-V1 四文件特批均已关闭；2026-12-15 针对 E3 阶段 S1 封版文件 `protocol.py` 框架前拒同构冲突获用户书面特批 `E3-protocol`（方案 C 最小增量：保持 `McpToolCallOutcome` 严格原 8 公开字段、仅增 `weakref_slot=True` 与弱引用凭证注册表及只读校验函数 `is_verified_framework_precheck_outcome`，详见 §六 E3 交接窗口），本特批仅限上述范围并随 E3 签结关闭；2026-12-16 针对 E7 阶段 M2 MOCK 文件 `_mock_v2_diplo.py` 询价分支硬编码返回 `applied=True` 及回写外交暂存态与冻结 AC-09 冲突获用户书面特批 `E7-mock-diplo`（最小修复 `propose_or_execute_deal` 询价零副作用并返回 `applied=False` 及补齐 `test_m2v2_wpd_diplomacy.py` 回归断言，详见 §六 E7 交接窗口），本特批仅限上述范围并随 E7 签结关闭。
 
 执行会话自主安排包内步骤、验证及必要拆分，不规定包内 L1/L2、私有文件、类或锁实现。每包聚焦一组交付，按依赖就绪调度，共享文件串行交接。
 
@@ -22,7 +22,7 @@
 | E7 | E4、E5、E6 | 局部图、询价、公开工厂与惰性导出，不接编排工具 | 十方法反射、图像引用、恶意询价及共享实例 | 已完成，七段独立异构验收 PASS |
 | T1 | E1 至 E7 | 补齐离线契约、故障和反例矩阵，不以桩替代实机协议 | 逐条关联测试节点和调用轨迹，缺口退回责任包 | 已完成，九子段验收 PASS（含 E1/E2/E3 脱敏闭环） |
 | T2 | T1 | 真实双模式 MOCK、runner 完整登记与清理，不接 LIVE | 两进程证据、严格模式和正负筛选 | 已完成，五段异构验收 PASS 与离场全量门禁通过 |
-| V1 | T1、T2 通过 | 唯一 S3 全量验收、双审、结论及交接，不代签 S4/S5 | 专项全量与历史审计，双 PASS 后回写 | 待启动 |
+| V1 | T1、T2 通过 | 唯一 S3 全量验收、双审、结论及交接，不代签 S4/S5 | 专项全量与历史审计，双 PASS 后回写 | 已完成，R2 双路联合独立终审 PASS（Codex gpt-6.3-astra + Claude Opus 5.5） |
 
 E 包随实现提供最小可运行测试，每新增模块同步登记 runner。T1/T2 补齐矩阵与实证，V1 集中判定。未通过保留失败记录，退回原包修复后重跑受影响测试和全量门禁。V1 先拟包级进度差异及《M4-Pkg1功能与调用接口说明书》阶段稿，纳入双审。通过后在包计划看板、阶段行、清单、§七同步 S3 结论、审查索引与 S4 待启动，说明书标明阶段稿，覆盖配置、签名、异常、短码、视口、写与查询表、调用示例及未决边界。S4-A 重验专项，S4-B 负责全仓及选定基线审计，S5 定稿与模块回写。S3 不填包验收签收表。
 
@@ -1044,7 +1044,7 @@ T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、�
 
 ### V1 交接窗口
 
-T1、T2 已通过。当前待 V1-7 R2 双审，实测以 V1-5 R3b 为准，前轮记录保留供追溯。
+2026-12-18，V1 已签结。V1-7 R2 两路独立全量终审均通过 `ef8af26`，S3-AC-01 至 S3-AC-10 全部 PASS，已交接至 S4-A（待启动）。执行侧实测以 V1-5 R3b 为准，前轮记录保留供追溯。
 
 #### V1-1 / V1-2 受控升版 v1.1 双审与再冻结登记（2026-12-17）
 
@@ -1078,7 +1078,7 @@ T1、T2 已通过。当前待 V1-7 R2 双审，实测以 V1-5 R3b 为准，前�
 | S3-AC-10 可维护性与门禁 | C1–C4、H1 | `tests/run_m4pkg1_tests.py` 的 `docstring_coverage` / `runner_docstring` 与 T1-2 `test_layer2_t1_boundaries_factory.py` 的 `registry_test_order_matches_disk_exactly`。复核包计划 §七 Plan/S1/S2、S3 Plan 批准和冻结先于编码，按 H1 对三锚点与两项已关闭特批逐提交审计。 | T2 五文件在 runner 完整登记。正式复验核对 C2/C4 覆盖、C3+ 命中 Layer 2 及 C3− 仅因无匹配退出。参照 T2 离场记录复核真双模式节点、前后清单及进程清理。 | 门禁与双审。附 docstring AST 分母/分子/遗漏名单及职责与原因抽查、C2/C4 节点差集、C3− 退出原因、H1 封版与例外补丁、C0/H1 全仓及 data 清单。 |
 
 - 《[M4-Pkg1功能与调用接口说明书](M4-Pkg1功能与调用接口说明书.md)》为 1660 行阶段稿，V1-3a / V1-3b 异构验收已通过。编制提交 `1186217`，SHA-256 `720DE11ED95F90CCC990D7C18DFE145EE4E3B10EA5C2EE3984F9194791A84B07`。
-- 仓外包级进度差异草案位于 `C:\Users\Chen\AppData\Local\Temp\cab-v1-4-draft\pkg1_progress_diff.md`，SHA-256 `C5488561A2CDAEBD292F5FF024D1CA371DD60B3F6C4FBFCD13A3FC0007451EA9`。V1-7 双 PASS 后用实际证据替换 `TBD_V1_FINAL` 再回写。
+- 仓外包级进度差异草案位于 `C:\Users\Chen\AppData\Local\Temp\cab-v1-4-draft\pkg1_progress_diff.md`，SHA-256 `C5488561A2CDAEBD292F5FF024D1CA371DD60B3F6C4FBFCD13A3FC0007451EA9`。V1-8 已按下方 R2 候审锚点所列新版草案核销占位符并回写。
 
 #### V1-5 / V1-6 全量实测、失败复跑与 H1 审计证据（待双审）
 
@@ -1196,21 +1196,32 @@ Codex 路（`gpt-6.2-astra high`）对 `@e77335d` 给出 [Codex R1 REJECT](t3-th
 | 接口说明书阶段稿 | `M4-Pkg1功能与调用接口说明书.md`（1660 行，`1186217`） | `720DE11ED95F90CCC990D7C18DFE145EE4E3B10EA5C2EE3984F9194791A84B07` |
 | 仓外包级进度差异草案 | `C:/Users/Chen/AppData/Local/Temp/cab-v1-4-draft/pkg1_progress_diff.md` | `F74FE895102C239909F08CE98D35C28821BB8A24DF4996E83A6B45094BD22475` |
 
-待 `Claude_JBB / claude-opus-5-5` 与 `Claude_DeepSeek / deepseek-v4.1-flash-1214` 错峰独立执行 V1-7 R2 全量只读终审，逐项登记证据、异议、结论、日期和评审链接。十项均待双审，两路均通过后方可核销草案占位符并回写包级进度。
+#### V1-7 R2 最终联合全量双审双 PASS 签结与 S4-A 交接（2026-12-18）
+
+经用户 2026-12-18 书面授权，联合验收组合调整为 `Codex / gpt-6.3-astra high` 与 `Claude_JBB / claude-opus-5-5`。两路均以 `ai/m4-s3-v1` 的 `ef8af26` 为共同受审提交，各自在同一 PowerShell 会话内独立跑完 `C0 → C1 → C2 → C3+ → C3− → C4 → H1`，并逐项复核 S3-AC-01 至 S3-AC-10。与 R3b 实测提交 `d8a2558` 相比，`ef8af26` 仅更新本台账。双审结论登记于 `0d9533d`。
+
+两路各自的 C0、C1、C2、C3+、C4、H1 均退出 0。C1、C2、C4 各通过 3745/3745 项，零告警，C2 与 C4 节点双向差集为 0。C3+ 通过 2741 项，C3− 仅因零匹配退出 1。两路全仓及 `data/` 前后清单差集均为 0，MCP 进程残留均为 0。
+
+| 独立终审与线程 | 十项复核结论与异议 | 独立证据目录及核验结果 | SHA-256 |
+|---|---|---|---|
+| `codex / gpt-6.3-astra high` · [Codex R2 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A440220d9-9e1c-441c-b7ac-17198bedd43f%3Adelegate-task%3Am4-pkg1-s3-v1-7-r2-review-codex-01) | `VERDICT: PASS @ef8af26`，10/10 PASS，0×P0/0×P1/0×P2 | `C:/Users/Chen/AppData/Local/Temp/cab-v1-7-r2-codex/`，全仓 13479 项、`data/` 620 项，64 份证据未发现凭据泄漏 | `SHA256SUMS.txt` 全值 `6F043A0F7C4CC72FADB75976CC8F853BFB773430D2ACAC027834F21C4686CE5C` |
+| `Claude_JBB / claude-opus-5-5` · [Opus 5.5 R2 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A5ca23e81-041c-4d7d-a989-cddbbc92f3c2%3Adelegate-task%3Am4-pkg1-s3-v1-7-r2-review-opus-03) | `VERDICT: PASS @ef8af26`，10/10 PASS，0×P0/0×P1/0×P2 | `C:/Users/Chen/AppData/Local/Temp/cab-v1-7-r2-opus3/`，9 份日志未发现凭据泄漏 | `SUMMARY` 前缀 `fd67d120...` |
+
+**S4-A 已就绪，待启动。** [包级进度 §七](M4-Pkg1任务进度.md) 已登记 S3 结项，S4-A 按包验收 v1.1 复核专项和契约。本次仅签结 S3，未代签 S4/S5，未填写包验收签收表或回写模块总表，接口说明书保留阶段稿。
 
 ### V1 专项签收索引
 
-下列证据编号对应上方 V1-5 R3b 日志表（全量 3745 节点）。两路结论与日期待 V1-7 R2 回填。
+下列证据编号对应上方 V1-5 R3b 日志表（全量 3745 节点）。各项两路结论与日期列于第三列，独立终审报告及指纹见上节。
 
 | 条款 | 状态 | 测试节点、证据、反例、两路结论与日期 |
 |---|---|---|
-| S3-AC-01 | 待双审 | `test_layer2_t1_boundaries_factory.py` 的模块/测试登记、合规包及漏登记/反向依赖/动态禁导反例，`test_layer0_config_protocol.py` 的边界反例，`test_layer2_e7_exports.py` 惰性导入和 `test_layer2_t2_dual_factory.py` 真实工厂惰性。`R3b-C1`、`R3b-C2`、`R3b-C4`、`R3b-H1`。待 V1-7 R2 双审 |
-| S3-AC-02 | 待双审 | `test_layer2_e7_factory.py` 与 `test_layer2_t1_boundaries_factory.py` 的公开签名、三端口和快照扩展、依赖注入与 `factory_rejects_*_before_state`，`test_layer2_t2_dual_factory.py` 的 `identity` / `parity`。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。待 V1-7 R2 双审 |
-| S3-AC-03 | 待双审 | `test_layer2_shared.py`、`test_layer2_t1_bundle_lifecycle.py` 的惰性启动、并发、关闭及故障锁存，`test_layer0_integration.py` 的真实快照和回收，T2 `dual_factory` / `fault_rebuild` / `snapshot_switch` 的真实关闭、故障显式重建与在途隔离。`test_layer2_process_guard.py` 的 6 项守卫单测及 `R3b-C0`、`R3b-C1`、`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`、`R3b-H1`（进程清理）。待 V1-7 R2 双审 |
-| S3-AC-04 | 待双审 | `test_layer0_config_protocol.py` 的业务 DTO 和损坏/错型反例，T1 `e2_redaction` / `public_write_confirmation` / `public_tail` 的递归脱敏与超时注入，T2 `fault_rebuild` / `write_tail` 的真断连、超时、确认和守卫。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`、R3b 凭据扫描（`credential_scan.json`）。待 V1-7 R2 双审 |
-| S3-AC-05 | 待双审 | `test_layer2_t1_bundle_entities.py` 的五类实体、跨回合重扫、下行原值、升级继承与冲突/非法实体/旧资产拒绝，T2 `dual_factory` / `snapshot_switch` 的双轨同构与旧视图隔离。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。待 V1-7 R2 双审 |
-| S3-AC-06 | 待双审 | S2 视觉回归与 `test_layer2_t1_bundle_visual.py` 的全景、局部、分页、河流与叠加像素、分页/跨缝失败回滚、迷雾及无 HUD，T2 `dual_factory` / `read_isolation` 的真分页与地图解码。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。待 V1-7 R2 双审 |
-| S3-AC-07 | 待双审 | T1 `public_queries` / `public_tail` / `bundle_snapshots` 的战术查询、24 类阻塞、四态续等、超时和异常回执隔离，T2 `dual_factory` / `write_tail` / `snapshot_switch` 的同步、路径预览、清障、外交与快照 A/B 正反例。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。待 V1-7 R2 双审 |
-| S3-AC-08 | 待双审 | T1 `public_write_routes` / `public_write_confirmation` / `public_tail` 的注册范围、八域确认、分类与参数前拒、取消及零重放，T2 `write_tail`（含 `test_layer2_t2_write_tail_guard[stdio]`）/ `fault_rebuild` 的直接写、二次购地确认、零下行守卫、首发/二发故障和重建。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。待 V1-7 R2 双审 |
-| S3-AC-09 | 待双审 | T1 `public_read_catalog` / `public_read_invoke` 的 27 项规格、合法下行、非法角色/上下文/参数、A 进度隔离与恶意询价，T2 `read_isolation` / `fault_rebuild` 的真目录、双角色只读、地图、强制询价及 B 端断连脱敏。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。待 V1-7 R2 双审 |
-| S3-AC-10 | 待双审 | runner 的 `docstring_coverage` / `runner_docstring`、`test_layer2_t1_boundaries_factory.py` 的测试登记对账，Layer 2 正筛选与零匹配反例、全量节点双向对账（`c2_vs_c4_nodes.json`）、历史范围/特批及前后清单。`R3b-C0`、`R3b-C1`、`R3b-C2`、`R3b-C3+`、`R3b-C3-`、`R3b-C4`、`R3b-H1`。待 V1-7 R2 双审 |
+| S3-AC-01 | PASS | `test_layer2_t1_boundaries_factory.py` 的模块/测试登记、合规包及漏登记/反向依赖/动态禁导反例，`test_layer0_config_protocol.py` 的边界反例，`test_layer2_e7_exports.py` 惰性导入和 `test_layer2_t2_dual_factory.py` 真实工厂惰性。`R3b-C1`、`R3b-C2`、`R3b-C4`、`R3b-H1`。Codex gpt-6.3-astra PASS + Claude Opus 5.5 PASS（@ef8af26，2026-12-18） |
+| S3-AC-02 | PASS | `test_layer2_e7_factory.py` 与 `test_layer2_t1_boundaries_factory.py` 的公开签名、三端口和快照扩展、依赖注入与 `factory_rejects_*_before_state`，`test_layer2_t2_dual_factory.py` 的 `identity` / `parity`。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。Codex gpt-6.3-astra PASS + Claude Opus 5.5 PASS（@ef8af26，2026-12-18） |
+| S3-AC-03 | PASS | `test_layer2_shared.py`、`test_layer2_t1_bundle_lifecycle.py` 的惰性启动、并发、关闭及故障锁存，`test_layer0_integration.py` 的真实快照和回收，T2 `dual_factory` / `fault_rebuild` / `snapshot_switch` 的真实关闭、故障显式重建与在途隔离。`test_layer2_process_guard.py` 的 6 项守卫单测及 `R3b-C0`、`R3b-C1`、`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`、`R3b-H1`（进程清理）。Codex gpt-6.3-astra PASS + Claude Opus 5.5 PASS（@ef8af26，2026-12-18） |
+| S3-AC-04 | PASS | `test_layer0_config_protocol.py` 的业务 DTO 和损坏/错型反例，T1 `e2_redaction` / `public_write_confirmation` / `public_tail` 的递归脱敏与超时注入，T2 `fault_rebuild` / `write_tail` 的真断连、超时、确认和守卫。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`、R3b 凭据扫描（`credential_scan.json`）。Codex gpt-6.3-astra PASS + Claude Opus 5.5 PASS（@ef8af26，2026-12-18） |
+| S3-AC-05 | PASS | `test_layer2_t1_bundle_entities.py` 的五类实体、跨回合重扫、下行原值、升级继承与冲突/非法实体/旧资产拒绝，T2 `dual_factory` / `snapshot_switch` 的双轨同构与旧视图隔离。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。Codex gpt-6.3-astra PASS + Claude Opus 5.5 PASS（@ef8af26，2026-12-18） |
+| S3-AC-06 | PASS | S2 视觉回归与 `test_layer2_t1_bundle_visual.py` 的全景、局部、分页、河流与叠加像素、分页/跨缝失败回滚、迷雾及无 HUD，T2 `dual_factory` / `read_isolation` 的真分页与地图解码。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。Codex gpt-6.3-astra PASS + Claude Opus 5.5 PASS（@ef8af26，2026-12-18） |
+| S3-AC-07 | PASS | T1 `public_queries` / `public_tail` / `bundle_snapshots` 的战术查询、24 类阻塞、四态续等、超时和异常回执隔离，T2 `dual_factory` / `write_tail` / `snapshot_switch` 的同步、路径预览、清障、外交与快照 A/B 正反例。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。Codex gpt-6.3-astra PASS + Claude Opus 5.5 PASS（@ef8af26，2026-12-18） |
+| S3-AC-08 | PASS | T1 `public_write_routes` / `public_write_confirmation` / `public_tail` 的注册范围、八域确认、分类与参数前拒、取消及零重放，T2 `write_tail`（含 `test_layer2_t2_write_tail_guard[stdio]`）/ `fault_rebuild` 的直接写、二次购地确认、零下行守卫、首发/二发故障和重建。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。Codex gpt-6.3-astra PASS + Claude Opus 5.5 PASS（@ef8af26，2026-12-18） |
+| S3-AC-09 | PASS | T1 `public_read_catalog` / `public_read_invoke` 的 27 项规格、合法下行、非法角色/上下文/参数、A 进度隔离与恶意询价，T2 `read_isolation` / `fault_rebuild` 的真目录、双角色只读、地图、强制询价及 B 端断连脱敏。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。Codex gpt-6.3-astra PASS + Claude Opus 5.5 PASS（@ef8af26，2026-12-18） |
+| S3-AC-10 | PASS | runner 的 `docstring_coverage` / `runner_docstring`、`test_layer2_t1_boundaries_factory.py` 的测试登记对账，Layer 2 正筛选与零匹配反例、全量节点双向对账（`c2_vs_c4_nodes.json`）、历史范围/特批及前后清单。`R3b-C0`、`R3b-C1`、`R3b-C2`、`R3b-C3+`、`R3b-C3-`、`R3b-C4`、`R3b-H1`。Codex gpt-6.3-astra PASS + Claude Opus 5.5 PASS（@ef8af26，2026-12-18） |
