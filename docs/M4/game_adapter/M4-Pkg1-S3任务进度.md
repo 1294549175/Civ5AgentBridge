@@ -1044,7 +1044,7 @@ T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、�
 
 ### V1 交接窗口
 
-待认领。承接 T1、T2 通过。交接时附专项全量与历史审计，双 PASS 后回写的实测记录。
+T1、T2 已通过。当前待 V1-7 R2 双审，实测以 V1-5 R3b 为准，前轮记录保留供追溯。
 
 #### V1-1 / V1-2 受控升版 v1.1 双审与再冻结登记（2026-12-17）
 
@@ -1141,7 +1141,7 @@ T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、�
 | `summary.json` | `8A651CAD676AF650CFD61858ADA6D37B55B5E0FBAAFA3B61EAA6B424ED6D117D` |
 | `summary.md` | `EF42C89C1F89B6DB00FBC2D4FB2E253384CD2AA9538E00D5B9B01F5DE9D46280` |
 
-**V1-7 两路独立只读复审候审锚点**
+**V1-7 R1 两路独立只读复审候审锚点（历史）**
 
 | 候审对象 | 版本或路径 | SHA-256 |
 |---|---|---|
@@ -1151,17 +1151,66 @@ T2 仍须完成双模式实证。V1 复核既有受限目录、忽略缓存、�
 
 V1-7 由 Codex 与 CodeBuddy 分别基于同一 V1-6 归档提交、上表三项锚点和 R1/R2 证据独立复审。逐条证据、异议、结论及日期待两路回填。
 
+#### V1-7 R1 打回整改（V1-7-fix）与 V1-5 R3b 全量复跑证据（2026-12-17 ~ 2026-12-18，待 R2 双审）
+
+**V1-7 R1 审查记录**
+
+Codex 路（`gpt-6.2-astra high`）对 `@e77335d` 给出 [Codex R1 REJECT](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A63449c7f-6b55-495f-b6b0-dd07edcfa7df%3Adelegate-task%3Am4-pkg1-s3-v1-7-review-codex-01)，共 0×P0、1×P1、0×P2。唯一 P1 出现在 C2 的 `test_layer2_t2_write_tail_guard[stdio]`。该节点触发 Windows 进程退出断言，T2 清理还复用了 S1 仅按 PID 终止进程的函数，Windows 复用 PID 时可能误报残留或误杀无关进程。
+
+**V1-7-fix 整改与联合验收 PASS**
+
+- `5be90d8` 新增 `tests/m4/game_adapter/_layer2_process_guard.py`。守卫在同一句柄上用 `GetProcessTimes` 核对 `creation_time_100ns` 并执行终止，消除本次检查与终止之间的竞态（TOCTOU）。广度优先遍历（BFS）只沿 `child_creation >= parent_creation` 的父子关系展开，排除父 PID 复用前已存在的进程，消除该路径的误杀与误报。同目录新增 `test_layer2_process_guard.py`，6 项单测已登记到 `tests/run_m4pkg1_tests.py`。
+- `c9a86ab` 迁移全部 5 个 T2 测试文件，`2f0f501` 迁移 4 个 E 系列集成测试文件。Layer 2 对旧进程清理接口的引用清零，封版 S1 与 `src/` 均无改动。
+- 因额度限制，用户书面指定后续执行器为 `codex / gpt-6.3-astra`，联合验收器为 `Claude_JBB / claude-opus-5-5` 与 `Claude_DeepSeek / deepseek-v4.1-flash-1214`。两路对 `@2f0f501` 独立验收整改，首轮均通过，见 [Opus 5.5 PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A2f00ae93-ce7e-4f2d-919f-fce19157c422%3Adelegate-task%3Am4-pkg1-s3-v1-7-fix-review-opus-01) 与 [DeepSeek PASS](t3-thread://v2/aa69c521-be69-425e-97df-ce27c452e8d8/thread:delegated-task:command%3Amcp%3A2f00ae93-ce7e-4f2d-919f-fce19157c422%3Adelegate-task%3Am4-pkg1-s3-v1-7-fix-review-ds-01)。该结论仅覆盖 V1-7-fix。
+
+**V1-5 R3b 全量实测证据**
+
+2026-12-18 08:40:26 至 09:03:32（UTC+08:00），同一 PowerShell 7.6.9 会话（PID `4168`）使用 Python 3.14.6 执行 C0 至 H1，耗时 1385.507 秒。实测 HEAD 为 `d8a25586220e213c39ce0ceff56cf6dbd49d97d1`（`d8a2558`）。下表及汇总文件均位于 `C:/Users/Chen/AppData/Local/Temp/cab-v1-5-r3b-evidence/`，命令见 V1-4 矩阵。
+
+| 证据编号 | 退出码 | 耗时（秒） | 收集 | 通过 | 取消选中 | 告警 | 日志 | SHA-256 |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| `R3b-C0` | 0 | 0.74 | — | — | — | — | `c0_baseline.log` | `861AB53E54272B3E0E88D48D5DC610BD04BEF9E1908EB5EB390A5F3FD03302A6` |
+| `R3b-C1` | 0 | 353.341 | 3745 | 3745 | 0 | 0 | `c1_default.log` | `8B5C0C9C29A2524297C1A2B030FE65BBFDD14ECE2357EAAEB0977EDD4C9C455F` |
+| `R3b-C2` | 0 | 356.314 | 3745 | 3745 | 0 | 0 | `c2_strict_all.log` | `8F285C142C580C8C066C43A5D6380436446BC92CDAEF9144C9E8819A633F95C9` |
+| `R3b-C3+` | 0 | 316.696 | 3745 | 2741 | 1004 | 0 | `c3_pos_layer2.log` | `9186EE68D00D0F9DAFDC295337E0BC93982901827F36CD2EEE33F607C62B47A0` |
+| `R3b-C3-` | 1 | 6.99 | 3745 | 0 | 3745 | 0 | `c3_neg_nonexistent.log` | `9BD946AE7EDA57CE6AC9F2200531097FCC97CD5479D1C5E74B7B62768C9451C8` |
+| `R3b-C4` | 0 | 349.416 | 3745 | 3745 | 0 | 0 | `c4_pytest.log` | `B152ED04196AD276E1C30FCCBEFD78D1CD5398EA2A2DC32A3D8CAD08395EC70C` |
+| `R3b-H1` | 0 | 1.941 | — | — | — | — | `h1_audit.log` | `F8FE1AF664F00A37601ED187E3A63BBC628DA80AB2422115D6BDEB46F06B4A20` |
+
+- C1、C2、C4 各通过 3745 个节点。C1 与 C2 对称差集为 0，C2 与 C4 双向差集均为 0（`c2_vs_c4_nodes.json`）。按 C2 节点名筛选 `layer2` 得到 2741 项，与 C3+ 实跑数一致。C3− 仅因 `__s3_nonexistent_case__` 零匹配退出 1，符合预期。
+- C0 与 H1 对账时，全仓清单前后各 13,479 行，`data/` 清单前后各 620 行，两组差集均为 0。H1 逐提交核验包级 50 个、S3 级 32 个提交，按已签结的整改范围纳入专项测试辅助文件 `_layer2_process_guard.py`，无越界，待核查项为空。
+- C0 与 H1 独立查询的 MCP 服务进程均为 0。运行中按 450 ms 抽样，可能漏采短时进程。对 21 份取证文件使用通用规则及 148 个合成值扫描，凭据泄漏命中 0 处。
+
+| R3b 汇总文件 | SHA-256 |
+|---|---|
+| `summary.json` | `CCA843B15E9B885FEAB6BE2604EBD16CEE244556A9B85BB2773C6BE5529B77BA` |
+| `summary.md` | `928AF14CBA1DCE7B952ED08171F2D429E666CE7327EDA9609A080B186C1D825A` |
+
+**V1-7 R2 候审锚点**
+
+以本次 V1-6 R2 归档提交为两路共同候审版本。其父提交 `7d03e28` 与实测提交 `d8a2558` 文件树一致，本次仓内仅更新本台账 §六。下表草案哈希取代 V1-4 与 V1-7 R1 记录中的历史值。
+
+| 候审对象 | 版本或路径 | SHA-256 |
+|---|---|---|
+| 冻结验收要求 | `M4-Pkg1-S3验收要求.md` v1.1（`4a09686`） | `23DC8B72F508E9B5AC73DF285B82128B4FCFF5831AA2D1BC32560C70F7E0A33B` |
+| 接口说明书阶段稿 | `M4-Pkg1功能与调用接口说明书.md`（1660 行，`1186217`） | `720DE11ED95F90CCC990D7C18DFE145EE4E3B10EA5C2EE3984F9194791A84B07` |
+| 仓外包级进度差异草案 | `C:/Users/Chen/AppData/Local/Temp/cab-v1-4-draft/pkg1_progress_diff.md` | `F74FE895102C239909F08CE98D35C28821BB8A24DF4996E83A6B45094BD22475` |
+
+待 `Claude_JBB / claude-opus-5-5` 与 `Claude_DeepSeek / deepseek-v4.1-flash-1214` 错峰独立执行 V1-7 R2 全量只读终审，逐项登记证据、异议、结论、日期和评审链接。十项均待双审，两路均通过后方可核销草案占位符并回写包级进度。
+
 ### V1 专项签收索引
+
+下列证据编号对应上方 V1-5 R3b 日志表（全量 3745 节点）。两路结论与日期待 V1-7 R2 回填。
 
 | 条款 | 状态 | 测试节点、证据、反例、两路结论与日期 |
 |---|---|---|
-| S3-AC-01 | 待双审 | `test_layer2_t1_boundaries_factory.py` 的模块/测试登记、合规包及漏登记/反向依赖/动态禁导反例，`test_layer0_config_protocol.py` 的边界反例，`test_layer2_e7_exports.py` 惰性导入和 `test_layer2_t2_dual_factory.py` 真实工厂惰性。`R2-C1`、`R2-C2`、`R2-C4`、`R2-H1`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
-| S3-AC-02 | 待双审 | `test_layer2_e7_factory.py` 与 `test_layer2_t1_boundaries_factory.py` 的公开签名、三端口和快照扩展、依赖注入与 `factory_rejects_*_before_state`，`test_layer2_t2_dual_factory.py` 的 `identity` / `parity`。`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
-| S3-AC-03 | 待双审 | `test_layer2_shared.py`、`test_layer2_t1_bundle_lifecycle.py` 的惰性启动、并发、关闭及故障锁存，`test_layer0_integration.py` 的真实快照和回收，T2 `dual_factory` / `fault_rebuild` / `snapshot_switch` 的真实关闭、故障显式重建与在途隔离。`R2-NODE`、`R2-C1`、`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`、`R2-H1`（进程清理）。待 V1-7 Codex + CodeBuddy 两路复审结论 |
-| S3-AC-04 | 待双审 | `test_layer0_config_protocol.py` 的业务 DTO 和损坏/错型反例，T1 `e2_redaction` / `public_write_confirmation` / `public_tail` 的递归脱敏与超时注入，T2 `fault_rebuild` / `write_tail` 的真断连、超时、确认和守卫。`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`、R2 凭据扫描（`summary.json`）。待 V1-7 Codex + CodeBuddy 两路复审结论 |
-| S3-AC-05 | 待双审 | `test_layer2_t1_bundle_entities.py` 的五类实体、跨回合重扫、下行原值、升级继承与冲突/非法实体/旧资产拒绝，T2 `dual_factory` / `snapshot_switch` 的双轨同构与旧视图隔离。`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
-| S3-AC-06 | 待双审 | S2 视觉回归与 `test_layer2_t1_bundle_visual.py` 的全景、局部、分页、河流与叠加像素、分页/跨缝失败回滚、迷雾及无 HUD，T2 `dual_factory` / `read_isolation` 的真分页与地图解码。`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
-| S3-AC-07 | 待双审 | T1 `public_queries` / `public_tail` / `bundle_snapshots` 的战术查询、24 类阻塞、四态续等、超时和异常回执隔离，T2 `dual_factory` / `write_tail` / `snapshot_switch` 的同步、路径预览、清障、外交与快照 A/B 正反例。`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
-| S3-AC-08 | 待双审 | T1 `public_write_routes` / `public_write_confirmation` / `public_tail` 的注册范围、八域确认、分类与参数前拒、取消及零重放，T2 `write_tail` / `fault_rebuild` 的直接写、二次购地确认、零下行守卫、首发/二发故障和重建。`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
-| S3-AC-09 | 待双审 | T1 `public_read_catalog` / `public_read_invoke` 的 27 项规格、合法下行、非法角色/上下文/参数、A 进度隔离与恶意询价，T2 `read_isolation` / `fault_rebuild` 的真目录、双角色只读、地图、强制询价及 B 端断连脱敏。`R2-C2`、`R2-C3+`、`R2-C3-`（筛选零匹配）、`R2-C4`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
-| S3-AC-10 | 待双审 | runner 的 `docstring_coverage` / `runner_docstring`、`test_layer2_t1_boundaries_factory.py` 的测试登记对账，Layer 2 正筛选与零匹配反例、全量节点双向对账、历史范围/特批及前后清单。`R2-C0`、`R2-C1`、`R2-C2`、`R2-C3+`、`R2-C3-`、`R2-C4`、`R2-H1`。待 V1-7 Codex + CodeBuddy 两路复审结论 |
+| S3-AC-01 | 待双审 | `test_layer2_t1_boundaries_factory.py` 的模块/测试登记、合规包及漏登记/反向依赖/动态禁导反例，`test_layer0_config_protocol.py` 的边界反例，`test_layer2_e7_exports.py` 惰性导入和 `test_layer2_t2_dual_factory.py` 真实工厂惰性。`R3b-C1`、`R3b-C2`、`R3b-C4`、`R3b-H1`。待 V1-7 R2 双审 |
+| S3-AC-02 | 待双审 | `test_layer2_e7_factory.py` 与 `test_layer2_t1_boundaries_factory.py` 的公开签名、三端口和快照扩展、依赖注入与 `factory_rejects_*_before_state`，`test_layer2_t2_dual_factory.py` 的 `identity` / `parity`。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。待 V1-7 R2 双审 |
+| S3-AC-03 | 待双审 | `test_layer2_shared.py`、`test_layer2_t1_bundle_lifecycle.py` 的惰性启动、并发、关闭及故障锁存，`test_layer0_integration.py` 的真实快照和回收，T2 `dual_factory` / `fault_rebuild` / `snapshot_switch` 的真实关闭、故障显式重建与在途隔离。`test_layer2_process_guard.py` 的 6 项守卫单测及 `R3b-C0`、`R3b-C1`、`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`、`R3b-H1`（进程清理）。待 V1-7 R2 双审 |
+| S3-AC-04 | 待双审 | `test_layer0_config_protocol.py` 的业务 DTO 和损坏/错型反例，T1 `e2_redaction` / `public_write_confirmation` / `public_tail` 的递归脱敏与超时注入，T2 `fault_rebuild` / `write_tail` 的真断连、超时、确认和守卫。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`、R3b 凭据扫描（`credential_scan.json`）。待 V1-7 R2 双审 |
+| S3-AC-05 | 待双审 | `test_layer2_t1_bundle_entities.py` 的五类实体、跨回合重扫、下行原值、升级继承与冲突/非法实体/旧资产拒绝，T2 `dual_factory` / `snapshot_switch` 的双轨同构与旧视图隔离。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。待 V1-7 R2 双审 |
+| S3-AC-06 | 待双审 | S2 视觉回归与 `test_layer2_t1_bundle_visual.py` 的全景、局部、分页、河流与叠加像素、分页/跨缝失败回滚、迷雾及无 HUD，T2 `dual_factory` / `read_isolation` 的真分页与地图解码。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。待 V1-7 R2 双审 |
+| S3-AC-07 | 待双审 | T1 `public_queries` / `public_tail` / `bundle_snapshots` 的战术查询、24 类阻塞、四态续等、超时和异常回执隔离，T2 `dual_factory` / `write_tail` / `snapshot_switch` 的同步、路径预览、清障、外交与快照 A/B 正反例。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。待 V1-7 R2 双审 |
+| S3-AC-08 | 待双审 | T1 `public_write_routes` / `public_write_confirmation` / `public_tail` 的注册范围、八域确认、分类与参数前拒、取消及零重放，T2 `write_tail`（含 `test_layer2_t2_write_tail_guard[stdio]`）/ `fault_rebuild` 的直接写、二次购地确认、零下行守卫、首发/二发故障和重建。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。待 V1-7 R2 双审 |
+| S3-AC-09 | 待双审 | T1 `public_read_catalog` / `public_read_invoke` 的 27 项规格、合法下行、非法角色/上下文/参数、A 进度隔离与恶意询价，T2 `read_isolation` / `fault_rebuild` 的真目录、双角色只读、地图、强制询价及 B 端断连脱敏。`R3b-C2`、`R3b-C3+`、`R3b-C3-`（筛选零匹配）、`R3b-C4`。待 V1-7 R2 双审 |
+| S3-AC-10 | 待双审 | runner 的 `docstring_coverage` / `runner_docstring`、`test_layer2_t1_boundaries_factory.py` 的测试登记对账，Layer 2 正筛选与零匹配反例、全量节点双向对账（`c2_vs_c4_nodes.json`）、历史范围/特批及前后清单。`R3b-C0`、`R3b-C1`、`R3b-C2`、`R3b-C3+`、`R3b-C3-`、`R3b-C4`、`R3b-H1`。待 V1-7 R2 双审 |
