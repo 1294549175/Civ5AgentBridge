@@ -122,7 +122,7 @@
   | 1 | `ConfirmRequiredDTO` | 识别并无损解包为 `CONFIRM_REQUIRED`，绝不判基础设施故障 | 归 `S4A-AC-04`（Layer 0） |
   | 2 | `ReadOnlyBlockedDTO` | 识别并无损解包为 `READ_ONLY_BLOCKED`，绝不判基础设施故障 | 归 `S4A-AC-04`（Layer 0） |
   | 3 | `EndTurnResultDTO(status="BLOCKED")` | 按业务 DTO 无损解包（`OK`），保留完整阻塞详情，绝不判崩溃 | 归 `S4A-AC-04`（Layer 0） |
-  | 4 | 包级原文 `NextTurnSyncResultDTO(timed_out=True)` 对应真实等价三样本（缺一不可） | ① `NextTurnSyncResultDTO(synced=False, interrupted_by_diplo_prompt=False)`（无外交中断合法未推进样本，`S4A-D3` ② 补证）；<br>② `NextTurnSyncResultDTO(synced=False, interrupted_by_diplo_prompt=True, pending_diplo_prompt=...)`（外交弹窗中断唤醒样本）；<br>③ 真实含 `timed_out=True` 的合法业务结算结果 DTO（如 `ActionExecutionResultDTO(executed=True, timed_out=True)`）在 **Layer 0** 按 `McpOutcomeKind.OK` 无损解包透传，严禁为 `NextTurnSyncResultDTO` 虚构 `timed_out` 字段 | Layer 0 透传归 `S4A-AC-04`；<br>Layer 2 写确认链路上 `execute_command` 二次确认后出现 `ActionExecutionResultDTO(executed=True, timed_out=True)` 判结算不明故障（`confirmation_sent=True`）迁入 **`S4A-AC-08`**；<br>Layer 2 跨回合 `end_turn_and_wait_sync` 等待心跳超时收敛为 `WAIT_HEARTBEAT_TIMEOUT` 归 **`S4A-AC-07`** |
+  | 4 | 包级原文 `NextTurnSyncResultDTO(timed_out=True)` 对应真实等价三样本（缺一不可） | ① `NextTurnSyncResultDTO(synced=False, interrupted_by_diplo_prompt=False, runtime_mode='MOCK')`（无外交中断合法未推进样本，`S4A-D3` ② 补证）；<br>② `NextTurnSyncResultDTO(synced=False, interrupted_by_diplo_prompt=True, pending_diplo_prompt=...)`（外交弹窗中断唤醒样本）；<br>③ `ActionExecutionResultDTO(executed=False, timed_out=True)` 在 **Layer 0** 按 `McpOutcomeKind.OK` 无损解包透传，严禁为 `NextTurnSyncResultDTO` 虚构 `timed_out` 字段 | Layer 0 透传归 `S4A-AC-04`；<br>Layer 2 写确认链路上 `execute_command` 二次确认后出现 `ActionExecutionResultDTO(executed=True, timed_out=True)` 判结算不明故障（`confirmation_sent=True`）迁入 **`S4A-AC-08`**；<br>Layer 2 跨回合 `end_turn_and_wait_sync` 等待心跳超时收敛为 `WAIT_HEARTBEAT_TIMEOUT` 归 **`S4A-AC-07`** |
 
   2. **业务自愈与基础设施故障严格分层**：`INVALID_PARAMS` 与明确游戏规则前置拒绝归类为可自愈业务错误结果并附可读中文纠偏提示；子进程意外强杀、管道 EOF、`BRIDGE_UNAVAILABLE`、`RPC_TIMEOUT`、损坏 JSON 或错型协议载荷统一转化为结构化 `GameAdapterFaultDTO` / `GameAdapterFaultError`（未知错误码 Fail-Closed）；
   3. **100% 凭证脱敏**：注入含 `sk-...`、`Bearer ...`、`api_key=...`、敏感 HTTP 请求头或确认令牌的异常上下文时，产出的 `GameAdapterFaultError`、`GameAdapterFaultDTO`、嵌套 `details` 与文本日志 100% 经 `redact_orchestrator_secrets` 脱敏，零明文凭据泄露。
@@ -295,10 +295,10 @@
 python -c "import sys; print('PARENT_EXE=', sys.executable); print('PARENT_PREFIX=', sys.prefix)"
 & "Civ5AgentBridge\.venv\Scripts\python.exe" -c "import sys; print('VENV_EXE=', sys.executable); print('VENV_PREFIX=', sys.prefix)"
 
-# C0.2 记录仓库 HEAD、工作区状态、data/ 基线清单、MCP 相关进程快照与冻结验收文档 SHA-256
+# C0.2 记录仓库 HEAD、工作区状态、data/ 基线清单、MCP 相关进程快照与冻结验收文档 SHA-256（禁用 core.quotepath 防止 Windows Git 将中文路径八进制转义导致白名单比对误报）
 git -C "Civ5AgentBridge" rev-parse HEAD
-git -C "Civ5AgentBridge" status --short --ignored=matching
-git -C "Civ5AgentBridge" status --short --ignored --untracked-files=all -- data
+git -c core.quotepath=false -C "Civ5AgentBridge" status --short --ignored=matching
+git -c core.quotepath=false -C "Civ5AgentBridge" status --short --ignored --untracked-files=all -- data
 Get-ChildItem -LiteralPath "Civ5AgentBridge\data" -Recurse -Force -ErrorAction SilentlyContinue | Select-Object FullName, Length, LastWriteTime
 Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'civ5-mcp|mcp_server' } | Select-Object ProcessId, Name, CommandLine
 Get-FileHash -LiteralPath "Civ5AgentBridge\docs\M4\game_adapter\M4-Pkg1-S4A验收要求.md" -Algorithm SHA256
@@ -340,17 +340,18 @@ $e0StrictRefreeze = @(
   'docs/M4/docs/模块4设计进度.md'
 )
 
-git -C $repo diff --stat 8ec5f08
+# 禁用 core.quotepath 防止 Windows Git 将中文路径八进制转义导致白名单比对误报
+git -c core.quotepath=false -C $repo diff --stat 8ec5f08
 if ($LASTEXITCODE -ne 0) { throw 'H1 失败：diff --stat 8ec5f08 执行失败' }
 
-git -C $repo status --short --ignored=matching
+git -c core.quotepath=false -C $repo status --short --ignored=matching
 if ($LASTEXITCODE -ne 0) { throw 'H1 失败：status 检查执行失败' }
 # 判定规则：受审范围内不得出现任何 `??` 未跟踪条目，出现即 H1 不通过；`data/` 须零新增残留
 
-git -C $repo diff --exit-code $e0 -- @e0StrictRefreeze
+git -c core.quotepath=false -C $repo diff --exit-code $e0 -- @e0StrictRefreeze
 if ($LASTEXITCODE -ne 0) { throw 'H1 失败：$e0StrictRefreeze 5 文件存在净差异' }
 
-$e0History = @(git -C $repo log --oneline "$e0..HEAD" -- @e0StrictRefreeze)
+$e0History = @(git -c core.quotepath=false -C $repo log --oneline "$e0..HEAD" -- @e0StrictRefreeze)
 if ($LASTEXITCODE -ne 0) { throw 'H1 失败：$e0StrictRefreeze 历史审计命令失败' }
 if (@($e0History | Where-Object { $_.Trim() -ne '' }).Count -gt 0) {
   $e0History
@@ -362,10 +363,10 @@ if (@($e0History | Where-Object { $_.Trim() -ne '' }).Count -gt 0) {
 ```powershell
 $pkgAcceptance = 'docs/M4/game_adapter/M4-Pkg1验收要求.md'
 
-git -C $repo diff --exit-code $e0 -- $pkgAcceptance
+git -c core.quotepath=false -C $repo diff --exit-code $e0 -- $pkgAcceptance
 if ($LASTEXITCODE -ne 0) { throw 'H1 失败：E1~V1 期间包级验收要求相对 $e0 存在净差异' }
 
-$pkgAccHistory = @(git -C $repo log --oneline "$e0..HEAD" -- $pkgAcceptance)
+$pkgAccHistory = @(git -c core.quotepath=false -C $repo log --oneline "$e0..HEAD" -- $pkgAcceptance)
 if ($LASTEXITCODE -ne 0) { throw 'H1 失败：包级验收要求历史审计命令失败' }
 if (@($pkgAccHistory | Where-Object { $_.Trim() -ne '' }).Count -gt 0) {
   $pkgAccHistory
@@ -381,10 +382,11 @@ $s4aFrozenSha256 = '<填入 Plan 冻结的 M4-Pkg1-S4A验收要求.md SHA-256>'
 $s4aProgress = 'docs/M4/game_adapter/M4-Pkg1-S4A任务进度.md'
 $s4aAcceptance = 'docs/M4/game_adapter/M4-Pkg1-S4A验收要求.md'
 
-git -C $repo diff --exit-code $s4aCand -- . ":(exclude)$s4aProgress"
+git -c core.quotepath=false -C $repo diff --exit-code $s4aCand -- . ":(exclude)$s4aProgress"
 if ($LASTEXITCODE -ne 0) { throw 'H1 失败：候选版受审范围相对 $s4aCand 存在未授权漂移' }
 
-$candCommits = @(git -C $repo diff --name-only "$s4aCand..HEAD")
+# 禁用 core.quotepath 防止 Windows Git 将中文路径八进制转义导致白名单比对误报
+$candCommits = @(git -c core.quotepath=false -C $repo diff --name-only "$s4aCand..HEAD")
 if ($LASTEXITCODE -ne 0) { throw 'H1 失败：候选版提交范围检查失败' }
 $illegalCandCommits = @($candCommits | Where-Object { $_.Trim() -ne '' -and $_.Trim() -ne $s4aProgress })
 if ($illegalCandCommits.Count -gt 0) {
@@ -392,7 +394,7 @@ if ($illegalCandCommits.Count -gt 0) {
   throw 'H1 失败：$s4aCand..HEAD 存在专项进度文档之外的提交改动'
 }
 
-git -C $repo diff --exit-code $s4aCand -- $s4aAcceptance
+git -c core.quotepath=false -C $repo diff --exit-code $s4aCand -- $s4aAcceptance
 if ($LASTEXITCODE -ne 0) { throw 'H1 失败：M4-Pkg1-S4A验收要求.md 相对 $s4aCand 存在漂移' }
 
 $actualHash = (Get-FileHash -LiteralPath "$repo\$s4aAcceptance" -Algorithm SHA256).Hash
@@ -401,7 +403,7 @@ if ($actualHash -ne $s4aFrozenSha256) {
 }
 
 # 人工/V1 逐段审阅专项进度文档差异，确认仅改获准记录区域、冻结锚点记录段零改动
-git -C $repo diff $s4aCand -- $s4aProgress
+git -c core.quotepath=false -C $repo diff $s4aCand -- $s4aProgress
 ```
 
 #### D. `H1Z` 回写后终审守卫（`Z1` 完成三文档授权回写后必须执行；执行前须同步运行上述 A 公共块）
@@ -415,11 +417,11 @@ $pkgAcceptance = 'docs/M4/game_adapter/M4-Pkg1验收要求.md'
 $allowedZ1Docs = @($s4aProgress, $pkgProgress, $pkgAcceptance)
 
 # 1. 工作区除三份获准回写文档外相对 $s4aCand 100% 零净差异
-git -C $repo diff --exit-code $s4aCand -- . ":(exclude)$s4aProgress" ":(exclude)$pkgProgress" ":(exclude)$pkgAcceptance"
+git -c core.quotepath=false -C $repo diff --exit-code $s4aCand -- . ":(exclude)$s4aProgress" ":(exclude)$pkgProgress" ":(exclude)$pkgAcceptance"
 if ($LASTEXITCODE -ne 0) { throw 'H1Z 失败：三份获准回写文档之外存在漂移' }
 
-# 2. $s4aCand..HEAD 提交改动文件须为三份获准回写文档的子集或为空
-$z1Files = @(git -C $repo diff --name-only "$s4aCand..HEAD")
+# 2. $s4aCand..HEAD 提交改动文件须为三份获准回写文档的子集或为空（禁用 core.quotepath 防止 Windows Git 将中文路径八进制转义导致白名单比对误报）
+$z1Files = @(git -c core.quotepath=false -C $repo diff --name-only "$s4aCand..HEAD")
 if ($LASTEXITCODE -ne 0) { throw 'H1Z 失败：提交范围检查失败' }
 $illegalZ1 = @($z1Files | Where-Object { $_.Trim() -ne '' -and ($allowedZ1Docs -notcontains $_.Trim()) })
 if ($illegalZ1.Count -gt 0) {
@@ -428,7 +430,7 @@ if ($illegalZ1.Count -gt 0) {
 }
 
 # 3. M4-Pkg1-S4A验收要求.md 整文件与 SHA-256 持续绝对锁定
-git -C $repo diff --exit-code $s4aCand -- $s4aAcceptance
+git -c core.quotepath=false -C $repo diff --exit-code $s4aCand -- $s4aAcceptance
 if ($LASTEXITCODE -ne 0) { throw 'H1Z 失败：M4-Pkg1-S4A验收要求.md 相对 $s4aCand 发生漂移' }
 $actualHash = (Get-FileHash -LiteralPath "$repo\$s4aAcceptance" -Algorithm SHA256).Hash
 if ($actualHash -ne $s4aFrozenSha256) {
@@ -436,17 +438,17 @@ if ($actualHash -ne $s4aFrozenSha256) {
 }
 
 # 4. 逐段审查三份获准回写文档（严格按各自法定比较基线）
-git -C $repo diff $s4aCand -- $s4aProgress
-git -C $repo diff $s4aCand -- $pkgProgress
-git -C $repo diff $e0 -- $pkgAcceptance
+git -c core.quotepath=false -C $repo diff $s4aCand -- $s4aProgress
+git -c core.quotepath=false -C $repo diff $s4aCand -- $pkgProgress
+git -c core.quotepath=false -C $repo diff $e0 -- $pkgAcceptance
 ```
 
 ### 4.4 `H1` / `H1Z` 统一判定规则
-1. **未跟踪文件与残留铁律**：执行 `git -C "Civ5AgentBridge" status --short --ignored=matching` 时，**受审范围内不得出现任何 `??` 未跟踪条目，出现即 `H1` / `H1Z` 直接判不通过**；且 `Civ5AgentBridge/data/` 必须相对 `C0` 零新增或变更残留。
+1. **未跟踪文件与残留铁律**：执行 `git -c core.quotepath=false -C "Civ5AgentBridge" status --short --ignored=matching` 时（禁用 `core.quotepath` 防止 Windows Git 将中文路径八进制转义导致白名单比对误报），**受审范围内不得出现任何 `??` 未跟踪条目，出现即 `H1` / `H1Z` 直接判不通过**；且 `Civ5AgentBridge/data/` 必须相对 `C0` 零新增或变更残留。
 2. **三份获准回写文档的法定比较基线与逐段审查口径（`H1Z` 必核）**：
-   * **`M4-Pkg1-S4A任务进度.md`**：以 **`$s4aCand`** 为比较基线（`git -C "Civ5AgentBridge" diff $s4aCand -- $s4aProgress`），逐段确认差异仅位于签收表、台账、证据索引、交接日志与回写状态等获准记录区域，状态总览卡中的冻结锚点段零改动；
-   * **`M4-Pkg1任务进度.md`**：以 **`$s4aCand`** 为比较基线（`git -C "Civ5AgentBridge" diff $s4aCand -- $pkgProgress`），逐段确认差异仅位于 §一 状态看板、§三 `S4-A` 阶段行、§五 `S4-A` 检查清单与 §七 追加的 `S4-A` 交接窗口，绝不改动 `S4-B`/`S5` 待启动状态或既有历史记录；
-   * **`M4-Pkg1验收要求.md`**：**始终以 `$e0`**（`beee221774cdb4ee64fe922a2c7eb39eca65ab66`）为比较基线（`git -C "Civ5AgentBridge" diff $e0 -- $pkgAcceptance`），逐段确认全部差异 100% 严格位于 §四 授权单元格（`AC-01`/`AC-11` → `🔶 S4-A 分项通过（待 S4-B）`、`AC-02`~`AC-10` → `✅ 通过`、`AC-12` 保持 `⏳ 待验收`），冻结声明、§一~§三、§五 100% 零改动。
+   * **`M4-Pkg1-S4A任务进度.md`**：以 **`$s4aCand`** 为比较基线（`git -c core.quotepath=false -C "Civ5AgentBridge" diff $s4aCand -- $s4aProgress`），逐段确认差异仅位于签收表、台账、证据索引、交接日志与回写状态等获准记录区域，状态总览卡中的冻结锚点段零改动；
+   * **`M4-Pkg1任务进度.md`**：以 **`$s4aCand`** 为比较基线（`git -c core.quotepath=false -C "Civ5AgentBridge" diff $s4aCand -- $pkgProgress`），逐段确认差异仅位于 §一 状态看板、§三 `S4-A` 阶段行、§五 `S4-A` 检查清单与 §七 追加的 `S4-A` 交接窗口，绝不改动 `S4-B`/`S5` 待启动状态或既有历史记录；
+   * **`M4-Pkg1验收要求.md`**：**始终以 `$e0`**（`beee221774cdb4ee64fe922a2c7eb39eca65ab66`）为比较基线（`git -c core.quotepath=false -C "Civ5AgentBridge" diff $e0 -- $pkgAcceptance`），逐段确认全部差异 100% 严格位于 §四 授权单元格（`AC-01`/`AC-11` → `🔶 S4-A 分项通过（待 S4-B）`、`AC-02`~`AC-10` → `✅ 通过`、`AC-12` 保持 `⏳ 待验收`），冻结声明、§一~§三、§五 100% 零改动。
 
 ---
 
@@ -466,7 +468,7 @@ git -C $repo diff $e0 -- $pkgAcceptance
 * **“收集集合”明确定义**：专指 `Civ5AgentBridge/tests/m4/game_adapter/` 目录下 `51` 个既有测试文件的发现集合、文件路径与 pytest/运行器发现规则保持不变；在既有文件内按 `S4A-D1` / `S4A-D3` 新增测试条目使总数为 `3745 + N`（原 `3745` 项零变更且 `N > 0`），不算篡改收集集合。
 * **3 项预授权最小测试/运行器补证修补**：
   1. `S4A-D1`：在既有测试文件内新增具备实际增量覆盖的 `ShortCode` 契约测试；
-  2. `AC-04`：补证无外交中断合法未推进样本（`NextTurnSyncResultDTO(synced=False, interrupted_by_diplo_prompt=False)`）；
+  2. `AC-04`：补证无外交中断合法未推进样本（`NextTurnSyncResultDTO(synced=False, interrupted_by_diplo_prompt=False, runtime_mode='MOCK')`）；
   3. `AC-11`：补证模拟六子进程回归汇总测试（顺序、参数、全成功、任一失败、缺脚本、主入口短路、退出码汇总）。
 * **6 项绝对禁止**：
   1. 改变退出码语义；
