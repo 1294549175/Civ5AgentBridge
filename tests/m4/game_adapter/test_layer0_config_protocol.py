@@ -1696,3 +1696,40 @@ def test_unsynced_without_diplo_interrupt_validates_against_real_dto() -> None:
     assert outcome.model.interrupted_by_diplo_prompt is False
     assert outcome.model.pending_diplo_prompt is None
     assert outcome.model.runtime_mode == "MOCK"
+
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        pytest.param(None, id="none"),
+        pytest.param(1, id="integer"),
+        pytest.param({}, id="empty-mapping"),
+        pytest.param({"secret-token-sentinel": "value"}, id="mapping-with-secret"),
+        pytest.param(bytearray(b"secret-token-sentinel"), id="bytearray"),
+    ],
+)
+def test_stdio_rejects_invalid_args_container_without_leaking_values(args: Any) -> None:
+    """验证无效参数容器在迭代前统一报错，并且异常出口不回显输入凭据。"""
+    with pytest.raises(OrchestratorConfigError) as exc:
+        make_stdio_config(args=args)
+
+    assert exc.value.details["field"] == "args"
+    secrets = ("secret-token-sentinel",)
+    assert_no_plaintext(str(exc.value), secrets)
+    assert_no_plaintext(repr(exc.value.details), secrets)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        pytest.param(["-m", "civ5_agent_console.mcp_server"], id="list"),
+        pytest.param(("-m", "civ5_agent_console.mcp_server"), id="tuple"),
+    ],
+)
+def test_stdio_freezes_string_sequences_as_args_tuple(args: list[str] | tuple[str, ...]) -> None:
+    """验证合法字符串序列保持参数顺序，并统一冻结为元组。"""
+    config = make_stdio_config(args=args)
+
+    assert isinstance(config.args, tuple)
+    assert config.args == tuple(args)

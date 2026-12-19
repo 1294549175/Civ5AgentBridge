@@ -1189,7 +1189,9 @@ def unpack_mcp_tool_result(
     为什么这么做（S1-D3 / S1-AC-06 / S1-AC-07）：
         Layer 1/Layer 2 只应看到"成功数据 / 待确认 / 只读拦截 / 可自愈拒绝 / 不可自愈故障"
         五种确定性结局；本函数是唯一收口点，任何协议偏差都必须在此 Fail-Closed，
-        且所有对外文本都已按调用方提供的敏感明文清单完成脱敏，
+        错误、拒绝、故障及诊断出口按调用方提供的敏感明文清单完成脱敏。
+        成功结果的 `raw_payload` 无损保留。合法 `CONFIRM_REQUIRED` 的确认令牌在
+        `confirm_required` DTO 中保留，以便后续确认，其 `raw_payload` 仍递归脱敏。
         `confirmation_sent` 则原样透传以保证高危指令的副作用判定不被跨请求串扰。
     """
     secrets = _normalize_secret_values(secret_values)
