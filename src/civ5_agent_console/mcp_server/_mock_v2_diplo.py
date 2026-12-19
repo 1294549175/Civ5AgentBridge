@@ -901,6 +901,23 @@ def get_city_states_overview(sandbox: Any) -> CityStatesOverviewDTO:
     )
 
 
+def _read_diplomacy_state_for_eval(sandbox: Any) -> dict[str, Any]:
+    """读取外交状态副本，兼容历史快照中的字符串玩家编号，避免询价回写沙盘。"""
+    raw = sandbox._v2_extensions.get("diplomacy")
+    state = copy.deepcopy(raw if isinstance(raw, dict) else _default_diplomacy_state(sandbox))
+    for map_key in ("major_civs", "city_states", "recent_intrigue"):
+        sub = state.get(map_key)
+        if isinstance(sub, dict):
+            normalized_sub: dict[int, Any] = {}
+            for player_id, entry in sub.items():
+                try:
+                    normalized_sub[int(player_id)] = entry
+                except (TypeError, ValueError):
+                    continue
+            state[map_key] = normalized_sub
+    return state
+
+
 def propose_or_execute_deal(
     sandbox: Any,
     *,
@@ -912,7 +929,7 @@ def propose_or_execute_deal(
     close_after: bool = True,
 ) -> ProposeDealResultDTO:
     """离线同构执行双边交易询价评估或正式成交（支持战时议和停战）。"""
-    state = ensure_diplomacy_state(sandbox)
+    state = _read_diplomacy_state_for_eval(sandbox) if evaluate_only else ensure_diplomacy_state(sandbox)
     civ = _get_met_major_civ(state, target_player_id)
     cur_turn = int(getattr(sandbox, "_turn_number", 0))
 
@@ -925,11 +942,12 @@ def propose_or_execute_deal(
 
     if not evaluate_only:
         _apply_deal_effects(sandbox, state, civ, deal_spec, snap, is_peace=is_peace)
-    if close_after:
-        state["in_leader_view"] = False
-        state["scratch_deal"] = ScratchDealSnapshotDTO().model_dump(mode="python")
-    else:
-        state["scratch_deal"] = snap.model_dump(mode="python")
+        # 仅正式成交时根据 close_after 更新领袖界面与交易草稿。
+        if close_after:
+            state["in_leader_view"] = False
+            state["scratch_deal"] = ScratchDealSnapshotDTO().model_dump(mode="python")
+        else:
+            state["scratch_deal"] = snap.model_dump(mode="python")
 
     gold_after = _get_player_gold(sandbox)
     is_at_war_after = bool(civ.get("is_at_war", False))
@@ -938,7 +956,7 @@ def propose_or_execute_deal(
         target_player_id=target_player_id,
         evaluate_only=bool(evaluate_only),
         evaluate_mode=str(evaluate_mode),
-        applied=True,
+        applied=not evaluate_only,
         gold_before=gold_before,
         gold_after=gold_after,
         gold_delta=gold_after - gold_before,

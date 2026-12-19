@@ -330,7 +330,49 @@ async def test_wpd_runtime_safety_guards_and_mock_prompt_wakeup(tmp_path: Path) 
     )
 
     # 4.2 可写模式：询价直通 vs 正式交易两步确认
+    eval_rt = _make_mock_runtime(tmp_path, read_only=False)
+    assert eval_rt._sandbox is not None
+    eval_scratch_deal = {"available": True, "num_items": 1, "items": {"sentinel": True}}
+    inject_pending_diplo_prompt_for_test(
+        eval_rt._sandbox,
+        {"response_actions": []},
+        scratch_deal=eval_scratch_deal,
+    )
+    eval_state = eval_rt._sandbox._v2_extensions["diplomacy"]
+    # 模拟 JSON 快照中的字符串键，并记录原始映射引用和值。
+    eval_state["major_civs"]["1"] = eval_state["major_civs"].pop(1)
+    eval_maps = {key: eval_state[key] for key in ("major_civs", "city_states", "recent_intrigue")}
+    eval_maps_before = copy.deepcopy(eval_maps)
+    eval_gold_before = eval_rt._sandbox._economy.gold
+    eval_war_before = set(eval_rt._sandbox._war_teams)
+    eval_leader_view_before = eval_state["in_leader_view"]
+    eval_scratch_before = copy.deepcopy(eval_state["scratch_deal"])
+    for close_after in (True, False):
+        eval_res = await eval_rt.propose_or_execute_deal(
+            target_player_id=1,
+            deal_spec={"from_us": [{"type": "GOLD", "amount": 50}]},
+            evaluate_only=True,
+            evaluate_mode="WHAT_AI_WANTS",
+            close_after=close_after,
+        )
+        assert isinstance(eval_res, ProposeDealResultDTO)
+        assert eval_res.evaluate_only is True and eval_res.applied is False
+        assert eval_res.deal_snapshot.num_items == 1
+        assert eval_res.gold_delta == 0
+        assert eval_res.is_at_war_after == eval_res.is_at_war_before
+        assert eval_rt._sandbox._economy.gold == eval_gold_before
+        assert eval_rt._sandbox._war_teams == eval_war_before
+        assert eval_state["in_leader_view"] == eval_leader_view_before
+        assert eval_state["scratch_deal"] == eval_scratch_before
+        assert eval_rt._sandbox._v2_extensions["diplomacy"] is eval_state
+        for key, original_map in eval_maps.items():
+            assert eval_state[key] is original_map
+            assert eval_state[key] == eval_maps_before[key]
+        assert "1" in eval_state["major_civs"] and 1 not in eval_state["major_civs"]
+
     rt = _make_mock_runtime(tmp_path, read_only=False)
+    assert rt._sandbox is not None
+    assert "diplomacy" not in rt._sandbox._v2_extensions
     eval_res = await rt.propose_or_execute_deal(
         target_player_id=1,
         deal_spec={"from_us": [{"type": "GOLD", "amount": 50}]},
@@ -338,7 +380,8 @@ async def test_wpd_runtime_safety_guards_and_mock_prompt_wakeup(tmp_path: Path) 
         evaluate_mode="WHAT_AI_WANTS",
     )
     assert isinstance(eval_res, ProposeDealResultDTO)
-    assert eval_res.evaluate_only is True and eval_res.gold_delta == 0
+    assert eval_res.evaluate_only is True and eval_res.applied is False and eval_res.gold_delta == 0
+    assert "diplomacy" not in rt._sandbox._v2_extensions
 
     c_deal = await rt.propose_or_execute_deal(
         target_player_id=1,

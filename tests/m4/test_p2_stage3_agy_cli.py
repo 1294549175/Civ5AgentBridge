@@ -117,16 +117,28 @@ def _is_pid_alive(pid: int) -> bool:
         return True
 
 
-async def _wait_for_pid(pid_file: Path, timeout_sec: float = 3.0) -> int:
-    """轮询等待伪 CLI 写入 PID 文件。"""
+async def _wait_for_active_cli(
+    capture_file: Path,
+    *,
+    scenario: str,
+    is_probe: bool,
+    timeout_sec: float = 10.0,
+) -> int:
+    """等待指定调用写入实际解释器的 PID，借助记录区分业务进程、探针和启动器。"""
     deadline = time.monotonic() + timeout_sec
     while time.monotonic() < deadline:
-        if pid_file.is_file():
-            raw = pid_file.read_text(encoding="utf-8").strip()
-            if raw.isdigit():
-                return int(raw)
+        # 写入尚未结束时等待完整行，避免读到半条 JSON。
+        if capture_file.is_file():
+            data = capture_file.read_text(encoding="utf-8")
+            for line in data.splitlines(keepends=True):
+                if line.endswith("\n"):
+                    record = json.loads(line)
+                    if record["is_probe"] is is_probe and record["scenario"] == scenario:
+                        pid = int(record["pid"])
+                        assert _is_pid_alive(pid), f"伪 CLI 在就绪后提前退出: {pid}"
+                        return pid
         await asyncio.sleep(0.03)
-    raise AssertionError(f"等待 PID 文件超时: {pid_file}")
+    raise AssertionError(f"等待伪 CLI 就绪超时: {capture_file}，场景 {scenario}")
 
 
 def _make_gateway_with_fake_agy(
@@ -610,14 +622,15 @@ def test_stdin_block_cancel_and_timeout_cleanup_all_resources_and_keep_cursor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """验证假 CLI 暂停读 stdin 致长提示写入阻塞期间取消/超时：写入任务、PID、附件全回收且游标未推进。"""
-    pid_file = tmp_path / "pid_stdin_block.txt"
-    monkeypatch.setenv("FAKE_AGY_PID_FILE", str(pid_file))
+    capture_file = tmp_path / "cap_stdin_block.jsonl"
+    monkeypatch.setenv("FAKE_AGY_CAPTURE_FILE", str(capture_file))
     monkeypatch.setenv("FAKE_AGY_SCENARIO", "normal_text")
 
     gw, provider = _make_gateway_with_fake_agy(tmp_path)
 
-    # 先正常跑通首轮，使探针已缓存且游标停在 1
-    m1 = LLMMessageDTO(role="user", content="首轮内容")
+    # 首轮先缓存同一种带图隔离探针，后续只挂起实际业务进程。
+    img = ImageAttachmentDTO(image_id="img_blk", base64_data=TINY_PNG_B64)
+    m1 = LLMMessageDTO(role="user", content="首轮内容", images=[img])
     r1 = asyncio.run(
         gw.generate_step(
             "TIER1_ADVISOR",
@@ -632,11 +645,9 @@ def test_stdin_block_cancel_and_timeout_cleanup_all_resources_and_keep_cursor(
     # 切到 stdin_block，发送 > 1MB 长提示触发写入阻塞并取消
     monkeypatch.setenv("FAKE_AGY_SCENARIO", "stdin_block")
     huge_text = "长文本阻塞_" + ("X" * (1024 * 1024))
-    img = ImageAttachmentDTO(image_id="img_blk", base64_data=TINY_PNG_B64)
 
     async def _run_cancel() -> int:
-        if pid_file.exists():
-            pid_file.unlink()
+        """待真实业务进程的 stdin 管道积压后触发取消。"""
         task = asyncio.create_task(
             gw.generate_step(
                 "TIER1_ADVISOR",
@@ -644,11 +655,15 @@ def test_stdin_block_cancel_and_timeout_cleanup_all_resources_and_keep_cursor(
                 system_prompt="顾问",
                 workspace_scope="game_blk",
                 task_id="task_blk",
-                timeout_sec=10.0,
+                timeout_sec=20.0,
             )
         )
-        pid = await _wait_for_pid(pid_file)
-        await asyncio.sleep(0.1)
+        pid = await _wait_for_active_cli(capture_file, scenario="stdin_block", is_probe=False)
+        proc, = provider._active_procs
+        assert proc.stdin is not None
+        async with asyncio.timeout(5.0):
+            while proc.stdin.transport.get_write_buffer_size() == 0:
+                await asyncio.sleep(0.03)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
@@ -785,27 +800,29 @@ def test_concurrent_shared_probe_one_waiter_cancel_does_not_abort_other_and_aclo
     assert len(probe_records) == 1
 
     # 2) aclose() 回收挂起中的后台探针与子进程 PID
-    pid_file = tmp_path / "pid_probe_hang.txt"
-    monkeypatch.setenv("FAKE_AGY_PID_FILE", str(pid_file))
+    capture_file.unlink()
     monkeypatch.setenv("FAKE_AGY_PROBE_SCENARIO", "probe_hang")
     monkeypatch.delenv("FAKE_AGY_PROBE_DELAY_SEC", raising=False)
-    gw2, provider2 = _make_gateway_with_fake_agy(tmp_path, probe_timeout_sec=10.0)
+    gw2, provider2 = _make_gateway_with_fake_agy(tmp_path, probe_timeout_sec=20.0)
 
     async def _run_aclose_probe() -> int:
+        """等待调用方超时和真实合并探针就绪，再验证关闭时回收该探针。"""
         waiter = asyncio.create_task(
             gw2.generate_step(
                 "TIER1_ADVISOR",
                 messages=[LLMMessageDTO(role="user", content="等待挂起探针")],
                 system_prompt="顾问",
-                timeout_sec=0.2,
+                timeout_sec=1.0,
             )
         )
-        pid = await _wait_for_pid(pid_file)
-        with pytest.raises(ProviderTimeoutError):
-            await waiter
-        # 等待者超时退出后，后台探针仍在运行，由 aclose() 统一回收
-        assert len(provider2._inflight_probes) == 1
-        await gw2.aclose()
+        try:
+            with pytest.raises(ProviderTimeoutError) as timeout:
+                await waiter
+            assert timeout.value.details.get("probe_wait_timeout") is True
+            pid = await _wait_for_active_cli(capture_file, scenario="normal_text", is_probe=True)
+            assert len(provider2._inflight_probes) == 1
+        finally:
+            await gw2.aclose()
         assert len(provider2._inflight_probes) == 0
         assert len(provider2._active_procs) == 0
         return pid
