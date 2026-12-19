@@ -591,7 +591,10 @@ class StickyShortCodeResolver(ShortCodeResolverPort):
         return [entry.model_copy(deep=True) for entry in sorted(state.active.values(), key=_entry_sort_key)]
 
     def format_index_markdown(self) -> str:
-        """输出当前活跃短码索引 Markdown 表，隐藏单位和历史占号不会泄露。"""
+        """以 Markdown 表输出当前活跃实体的短码索引，省略隐藏或退场的条目。
+
+        粘性短码永久占号，因此编号间隙是契约预期。
+        """
         state = self._state
         lines = [
             "| 短码 | 类别 | 实体标识 | 名称 | 坐标 |",

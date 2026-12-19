@@ -499,7 +499,11 @@ def _render_entries(cache: TurnPerceptionCache) -> list[ShortCodeEntryDTO]:
 
 
 class PerceptionService:
-    """串行调度只读感知与内存渲染，确保取消或故障不会发布半成品。"""
+    """串行调度只读感知与内存渲染，确保取消或故障时不发布半成品缓存。
+
+    `_picture` 通过注入的 `MediaAssetStorePort.put_png` 将 PNG 写入外部资产存储。
+    后续取消或故障可能发生在外部 PNG 已写入之后。
+    """
 
     def __init__(
         self, session: McpSessionManager, asset_store: MediaAssetStorePort, *,
@@ -717,7 +721,10 @@ class PerceptionService:
         self, viewport: MapViewportSpecDTO, *, refresh_tiles: bool = False,
         overlay_input: TacticalOverlayInput | None = None,
     ) -> LocalMapResult:
-        """默认零往返重绘；显式刷新时完整替换各窗口，全部成功才提交新视野。"""
+        """默认零 MCP 游戏会话往返，显式刷新时完整替换各窗口并在全部成功后提交。
+
+        `refresh_tiles=False` 时复用缓存重绘，并通过资产端口落盘新的局部图。
+        """
         viewport = _viewport(viewport, full=False)
         if type(refresh_tiles) is not bool:
             raise OrchestratorConfigError("refresh_tiles 必须为布尔值")

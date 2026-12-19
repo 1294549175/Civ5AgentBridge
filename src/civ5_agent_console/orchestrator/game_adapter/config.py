@@ -570,9 +570,10 @@ class StdioTransportConfig:
             )
         object.__setattr__(self, "command", normalized_command)
 
-        if isinstance(self.args, (str, bytes)):
+        # 先校验容器类型，避免迭代单个字符串、字节串或映射等无效输入。
+        if isinstance(self.args, (str, bytes, bytearray)) or not isinstance(self.args, Sequence):
             raise OrchestratorConfigError(
-                "StdioTransportConfig.args 必须为字符串序列而不是单个字符串或字节串",
+                "StdioTransportConfig.args 必须为字符串序列",
                 details={"field": "args"},
             )
         normalized_args: list[str] = []

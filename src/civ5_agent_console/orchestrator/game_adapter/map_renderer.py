@@ -1061,7 +1061,10 @@ def render_map(
     short_codes: Sequence[ShortCodeEntryDTO], *, overlay_input: TacticalOverlayInput | None = None,
     spec: VisualSpec | None = None,
 ) -> RenderedMap:
-    """净化授权事实并缓存八层，以最终像素贡献发布元数据和短码，最后纯内存编码 PNG。
+    """净化授权事实并缓存八层，按最终像素贡献判定图层元数据，并在内存中编码 PNG。
+
+    请求 `SHORT_CODE_BADGES` 徽标层时，按徽标对最终像素的贡献裁剪图例条目。
+    未请求徽标层时，由 `_unbadged_entries` 发布可见视口内仍有有效地块绘区的条目。
 
     当前归属及兵种须与披露事实一致。接口没有玩家名册或历史升级绑定，单条无矛盾
     角色和格式合法的旧兵种由上游 StickyShortCodeResolver 保证其权威性。
