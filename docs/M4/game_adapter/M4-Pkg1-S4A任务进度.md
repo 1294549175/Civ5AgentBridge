@@ -83,7 +83,7 @@ flowchart LR
 | :---: | :--- | :---: | :---: | :--- | :---: | :--- | :---: |
 | **`Plan`** | **指导文档编制与冻结** | `S3 ✅`（`$s4aBase = 41a54bf`） | 无（文档冻结前置） | 编制 `M4-Pkg1-S4A任务进度.md` 与 `M4-Pkg1-S4A验收要求.md`，锁定 `S4A-D1`~`S4A-D5` 与 12 条禁忌项；完成独立复审 `PASS` 与用户书面批准后登记冻结 SHA-256 并整文件冻结验收要求 | 轻量（1 轮编制+复审） | 跨条款一致性与命令守卫核查遇疑难时可自行升配复核 | `✅ 已完成冻结（9c1b020）` |
 | **`E1`** | **基线取证、预授权补证、`AC-01~02` 与首次冻结 `$s4aCand`** | `Plan` 冻结 | **`S4A-AC-01`**<br>**`S4A-AC-02`** | 执行 `C0` 环境取证；核对 `51` 个测试文件登记清单；按 `S4A-D1`/`S4A-D3` 完成全部 3 项预授权补证（① 新增 `ShortCode` 契约测试、② `AC-04` 无外交中断样本、③ `AC-11` 模拟六子进程回归汇总）；核验 AST 红线、层间单向依赖、零急切加载与三端口 3 同步 + 7 异步 + 2 快照扩展 + 非法配置；整理 `P1-CR-02`/`P1-CR-03` 清单；登记 `$s4aCand = 44d0d63` 并通过 `H1` 守卫 | 中等（含 3 项补证与首次冻结） | 若补证触及复杂夹具或测试隔离边界，可自主增加代码审阅环节 | `✅ 通过` |
-| **`E2`** | **Layer 0 协议与生命周期专项核验** | `E1` | **`S4A-AC-03`**<br>**`S4A-AC-04`** | 核验 Layer 0 双传输（`stdio` + `streamable-http`）单协程 Owner Task、并发串行化、跨 Task 幂等关闭、关闭后快速失败、零孤儿进程；核验正常 DTO + 全部四类受控业务门控态无损解包（含第四类 3 项真实合法样本）、业务自愈/基础设施故障分层与凭证脱敏 | 中等 | 若排查跨 Task CancelScope 或 Windows 子进程回收疑难，可自主加深复核 | `⏳ 待启动` |
+| **`E2`** | **Layer 0 协议与生命周期专项核验** | `E1` | **`S4A-AC-03`**<br>**`S4A-AC-04`** | 核验 Layer 0 双传输（`stdio` + `streamable-http`）单协程 Owner Task、并发串行化、跨 Task 幂等关闭、关闭后快速失败、零孤儿进程；核验正常 DTO + 全部四类受控业务门控态无损解包（含第四类 3 项真实合法样本）、业务自愈/基础设施故障分层与凭证脱敏 | 中等 | 若排查跨 Task CancelScope 或 Windows 子进程回收疑难，可自主加深复核 | `✅ 通过` |
 | **`E3`** | **Layer 1 短码与视觉渲染专项核验** | `E2` | **`S4A-AC-05`**<br>**`S4A-AC-06`** | 核验五类短码、六种城邦前缀、升级箭头、未知人口 `(?)`、五类非法 `entity_id`、同局粘性不复用、跨 `game_id` 重置、迷雾与未遇文明保密、旧整数资产拒绝且原件不变、登记 `S4A-D1` 新增短码测试覆盖归属；核验分页 `<=400`、双视口 PNG、8 叠加层、3 边河流、零 HUD、迷雾遮罩、资产外置落盘与存活快照 | 中等 | 若像素遮罩或分页边界出现回归线索，可自主补充针对性证据对照 | `⏳ 待启动` |
 | **`E4`** | **Layer 2 通道 A 全链路专项核验** | `E3` | **`S4A-AC-07`**<br>**`S4A-AC-08`** | 核验通道 A 真 MOCK 同步、战术候选与 0/1/16/17 路径边界、24 类阻塞与占领、`END_TURN` 两步确认与四态收敛（含 `WAIT_HEARTBEAT_TIMEOUT`）、临时快照零污染；核验 **13 类 `AtomicCommandCategoryEnum` 原子写指令 / 26 个动作路由入口 / 8 类 M2 高危域写确认**、零授权耦合、自动核销一次、前拒无副作用、首发故障 `confirmation_sent=False`、二发起任何故障 `confirmation_sent=True`（含由 `AC-04` 迁入的 `ActionExecutionResultDTO(executed=True, timed_out=True)` 结算不明故障）、零重放 | 偏重（26 路路由与两阶段故障矩阵） | 路由逐入口核对与两阶段故障注入证据繁密，可自主拆组核验 | `⏳ 待启动` |
 | **`E5`** | **Layer 2 通道 B 只读隔离专项核验** | `E4` | **`S4A-AC-09`** | 核验双角色共享 27 项白名单、非法角色拦截、物理排除写工具 / 3 快照运维工具 / `submit_*` / `request_*` / `read_handoff_history`；核验 25 项原生查询与局部图底层查询在真实 `--read-only` 子进程下零拦截；核验可写 MOCK 下恶意 `ToolCallDTO` 实际下行抓包证实 `evaluate_only=True` 且剥离全部 `confirm_token` 且调用前后对局状态零变化；核验局部图、自愈与基础设施故障回执 | 中等 | 涉及 `--read-only` 与可写双真进程抓包，可自主加强载荷对比核查 | `⏳ 待启动` |
@@ -143,8 +143,8 @@ flowchart LR
 | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **`S4A-AC-01`** | AST 静态红线、层间单向依赖、零 `fakes/` 与零急切加载 | `AC-01`（S4-A 部分） | `E1` | `✅ 通过` | `⏳ 待验收` | `⏳ 待验收` | `EV-E1-AC01` |
 | **`S4A-AC-02`** | 三大对外端口逐符号对齐（3 同步+7 异步）、2 快照扩展与非法配置 | `AC-02` | `E1` | `✅ 通过` | `⏳ 待验收` | `⏳ 待验收` | `EV-E1-AC02` |
-| **`S4A-AC-03`** | Layer 0 双传输单协程 Owner Task、并发串行、跨 Task 幂等关闭与零孤儿 | `AC-03` | `E2` | `⏳ 待验收` | `⏳ 待验收` | `⏳ 待验收` | — |
-| **`S4A-AC-04`** | Layer 0 正常 DTO + 四类受控业务门控态（含第四类 3 样本）、自愈/故障分层与脱敏 | `AC-04` | `E2` | `⏳ 待验收` | `⏳ 待验收` | `⏳ 待验收` | — |
+| **`S4A-AC-03`** | Layer 0 双传输单协程 Owner Task、并发串行、跨 Task 幂等关闭与零孤儿 | `AC-03` | `E2` | `✅ 通过` | `⏳ 待验收` | `⏳ 待验收` | `EV-E2-AC03-UNIT, EV-E2-AC03-REAL` |
+| **`S4A-AC-04`** | Layer 0 正常 DTO + 四类受控业务门控态（含第四类 3 样本）、自愈/故障分层与脱敏 | `AC-04` | `E2` | `✅ 通过` | `⏳ 待验收` | `⏳ 待验收` | `EV-E2-AC04-DTO, EV-E2-AC04-FAULT, EV-E2-AC04-REDACT` |
 | **`S4A-AC-05`** | Layer 1 五类短码、六种城邦前缀、升级箭头、未知人口、粘性、迷雾、旧资产拒绝与 D1 覆盖 | `AC-05` | `E3` | `⏳ 待验收` | `⏳ 待验收` | `⏳ 待验收` | — |
 | **`S4A-AC-06`** | Layer 1 分页 `<=400`、双视口 PNG、8 叠加层、3 边河流、零 HUD、迷雾遮罩、落盘与存活快照 | `AC-06` | `E3` | `⏳ 待验收` | `⏳ 待验收` | `⏳ 待验收` | — |
 | **`S4A-AC-07`** | Layer 2 通道 A 真 MOCK 同步、战术 0/1/16/17 边界、24 类阻塞与占领、四态收尾与快照零污染 | `AC-07` | `E4` | `⏳ 待验收` | `⏳ 待验收` | `⏳ 待验收` | — |
@@ -214,6 +214,13 @@ flowchart LR
 | `EV-E1-MATRIX` | `E1` / `S4A-AC-11` | `44d0d63` | 同一 PowerShell 会话依次执行 `C0` → `C1`/`C2`/`C3+`/`C3-`/`C4` → `H1` | `PASS`；C1 3756 passed/624.69s，C2 3756/617.56s，C3+ 3 passed/3753 deselected/23.81s，C3- 零匹配退出码 5 归一为 1/23.22s，C4 3756 passed、`-W error` 零警告/536.46s；C1↔C2、C1↔C4、C2↔C4 差集均 0/0 | `N_short=3`、`N_ac04=1`、`N_ac11=7`，`N_total=11`，总数 `3745+11=3756` | E1-5a 会话记录 | `⏳ 待验收` |
 | `EV-E1-H1` | `E1` / `H1` | `44d0d63` | H1 公共块、包级验收守卫、候选版守卫；提交前候选版守卫复核 | `PASS`；三段守卫全绿；`data/` 263→263 且内容/清单差集 0/0；MCP 进程 0→0；受审范围 `??` 为 0；当前登记提交前复核三段退出码 0 | 候选版与专项验收文档冻结锚点匹配 | E1-5a 会话记录及本次执行记录 | `⏳ 待验收` |
 | `EV-E1-CR` | `E1` / `P1-CR-02`、`P1-CR-03` | `44d0d63` | 历史特批提交与改动文件审计 | `PASS`；`P1-CR-02`（`2d1c52d`）同批 7 文件含白名单内 `protocol.py`，不冲突；`P1-CR-03`（`eb0386f`）同批 14 文件涉及封版文件及白名单外测试，双重冲突，未判已解决并保留为 `S4-B` 启动前用户书面裁定硬前置 | 审计清单已登记，`P1-CR-03` 保持未解决 | E1-5a 会话记录 | `⏳ 待验收` |
+| `EV-E2-C0` | `E2` / `C0` | `44d0d63` | `C0` 环境取证（父 `C:\Python314\python.exe` 与 `.venv\Scripts\python.exe`）；冻结文档 SHA-256；H1 A/B/C | H1 退出码 `0/0/0`；冻结 SHA 精确匹配 `4B38C376…726D54A`；`data/` 263 文件（3,655,475 字节）；独立 MCP 进程 0 | 按 `Session 0b` 批准口径恢复磁盘 LF 后，消除 `autocrlf` 引起的哈希漂移，守卫稳定通过 | `E2-1`（`@c412b56`，双审 `397dbbe` / `0de85e9`） | `⏳ 待验收` |
+| `EV-E2-AC03-UNIT` | `E2` / `S4A-AC-03` | `44d0d63` | `pytest -p no:cacheprovider -v -W error` 执行 `test_layer0_session_unit.py` 与 2 项跨层辅助节点 `test_layer2_bundle_lazy_start_and_concurrent_response_matching`、`test_catalog_import_and_listing_start_no_process_or_server` | 退出码 `0/0`；23+2=25 passed / 0 failed / 0 skipped / 0 warnings | 覆盖 `IDLE` 惰性启动、12 路并发 `seq` 匹配及 `overlap_count == 0`、背压、超时、EOF、故障排空、显式恢复、跨 Task 幂等关闭及关闭后快速失败 | `E2-1`（`@c412b56`，双审 `397dbbe` / `0de85e9`） | `⏳ 待验收` |
+| `EV-E2-AC03-REAL` | `E2` / `S4A-AC-03` | `44d0d63` | `pytest -p no:cacheprovider -v -W error test_layer0_integration.py`；真实 `stdio` 与 `streamable-http` 纯内存只读探针（各 3 工具×4=12 路并发） | 退出码 `0`；29 passed / 0 warnings（37.55s）；独立 MCP 进程 `0→0`；`data/` 零残留 | 双传输均为 `distinct_owner_task_ids_count=1`、`generation=1`、`max_in_flight=1`、`overlap_count=0`；工具名与 DTO 逐项匹配，关闭后 1s 内返回 `MCP_SESSION_CLOSED` | `E2-2`（`@1f2771d`，双审 `ba86d17` / `00ab6d1`） | `⏳ 待验收` |
+| `EV-E2-AC04-DTO` | `E2` / `S4A-AC-04` | `44d0d63` | `pytest -p no:cacheprovider -v -W error test_layer0_config_protocol.py`；`D3-02`（`9617f7b`）diff 复核；非空 `blocking_info` 与非空 `pending_diplo_prompt` 纯内存只读探针 | 退出码 `0`；324 passed / 0 warnings（1.19s）；第四类 3 样本全通过；`D3-02` 仅在文件末尾追加（30+/0-） | 双探针均为 `McpOutcomeKind.OK`，嵌套字段无损；`NextTurnSyncResultDTO` 无 `timed_out` 字段；`executed=True,timed_out=True` 归 `S4A-AC-08`，心跳超时归 `S4A-AC-07`，均留待 `E4` | `E2-3`（`@2ca19f0`，双审 `f332fc4` / `b605b8d`） | `⏳ 待验收` |
+| `EV-E2-AC04-FAULT` | `E2` / `S4A-AC-04` | `44d0d63` | `pytest -p no:cacheprovider -v -W error` 定向执行 3 组：`test_layer0_config_protocol.py -k "..."`（56 项）、`test_layer0_session_unit.py -k "..."`（9 项）、`test_layer2_t1_e2_redaction.py::test_layer2_e2_protocol_fault_redaction`（54 项）；双审去掉 `-k` 全量复跑（324+23+54） | 退出码均为 `0`；定向 119 passed（56+9+54，7.25s），全量 401 passed；0 failed / 0 skipped / 0 warnings | `INVALID_PARAMS` 与规则拒绝均归 `BUSINESS_REJECTED`（含中文纠偏提示）；基础设施故障结构化，未知码 Fail-Closed；`confirmation_sent` 保持原语义 | `E2-4`（`@befde85`，双审 `ec67a78` / `e85a699`） | `⏳ 待验收` |
+| `EV-E2-AC04-REDACT` | `E2` / `S4A-AC-04` | `44d0d63` | 6 类合成凭证（`sk-...`、Bearer、`api_key`、敏感 HTTP 头、URL 凭证、确认令牌）纯内存脱敏扫描；54 项跨层脱敏单测；引用 `E2-2` 真实 HTTP 故障 `caplog` 核查 | 故障、异常、嵌套 `details`、`to_dict()`、`last_fault` 及日志出口明文命中均为 `0` | 合法 `CONFIRM_REQUIRED` 业务 DTO 保留可核销的 `confirm_token` | `E2-4`（`@befde85`，双审 `ec67a78` / `e85a699`） | `⏳ 待验收` |
+| `EV-E2-H1` | `E2` / `H1` | `44d0d63` | 阶段末复跑 H1 A（公共块）、H1 B（包级验收守卫）、H1 C（候选版守卫），并核查 `data/` 零残留 | 退出码 `0/0/0`；冻结 SHA-256 精确匹配；独立 MCP 进程 `0`；受审范围 `??` 为 `0` | `data/` 恒为 263 文件、3,655,475 字节，最新修改时间 `2026-12-11T08:29:19`，E2 窗口（2026-12-18 至 19 日）零写入 | `E2-4`（`@befde85`，双审 `ec67a78` / `e85a699`） | `⏳ 待验收` |
 
 ---
 
@@ -225,6 +232,7 @@ flowchart LR
 | :---: | :---: | :---: | :---: | :--- | :---: |
 | `Session 0` | 2026-12-18 | `Plan` | `$s4aBase = 41a54bf` | 候审稿编制完成，待独立复审 `PASS` 与用户书面批准冻结 | `Plan` 复审冻结 → `E1` |
 | `Session 1` | 2026-12-18 | `E1` | `$s4aCand = 44d0d63` | `E1` 取证、自测、受控差异登记与首次冻结完成；H1 三段守卫通过 | `E2` |
+| `Session 2` | 2026-12-19 | `E2` | `$s4aCand = 44d0d63` | `E2` Layer 0 专项核验（`S4A-AC-03`/`S4A-AC-04`）自测通过，7 项 `EV-E2-*` 已登记，H1 三段守卫通过 | `E3` |
 
 ---
 
@@ -269,3 +277,21 @@ flowchart LR
   2. 以 `$s4aCand = 44d0d63dc5583fade1c84500dfae0cc45e48d3c2` 为固定基线，执行 `C0` 并复核 H1 公共块与包级验收守卫；启动 Layer 0 双传输单协程 Owner Task、并发串行、跨 Task 幂等关闭、关闭后快速失败及零孤儿核验。
   3. 按 `S4A-AC-04` 核验正常 DTO 与四类受控业务门控态（含第四类 3 项真实合法样本）、业务自愈/基础设施故障分层及凭证脱敏；使用 `D3-02` 新增样本核对无外交中断 DTO 的透传，不扩大授权差异范围。
   4. 记录 `EV-E2-*` 证据并更新本文档获准记录区；独立完成后再交接至 `E3`。保持 `P1-CR-03` 未解决，且不得提前签结包级 `AC-12`。
+
+### 交接窗口 `Session 2` — 2026-12-19（`E2`：Layer 0 协议与生命周期专项核验）
+
+* **认领阶段与冻结锚点**为 `E2`，`$s4aCand = 44d0d63dc5583fade1c84500dfae0cc45e48d3c2`，`$s4aFrozenSha256 = 4B38C376E686075E254818829409E175D0B62B4F77E401F7E4C0380BF726D54A`。
+* **核验与双审记录**如下。
+  1. `E2-1`（`@c412b56`，`397dbbe` / `0de85e9` 双审 `PASS`）完成 `C0`、冻结哈希与 H1 复核及 25 项生命周期和跨层辅助测试。
+  2. `E2-2`（`@1f2771d`，`ba86d17` / `00ab6d1` 双审 `PASS`）完成 29 项集成测试及真实双传输并发探针，证实单 Owner Task 严格串行、关闭后快速失败及零孤儿进程。
+  3. `E2-3`（`@2ca19f0`，`f332fc4` / `b605b8d` 双审 `PASS`）完成 324 项协议测试、`D3-02` 差异复核与两项非空嵌套 DTO 探针，覆盖四类受控业务门控态。
+  4. `E2-4`（`@befde85`，`ec67a78` / `e85a699` 双审 `PASS`）完成故障分层与脱敏核验（定向 119 项，双审全量复跑 401 项），阶段末 H1 A/B/C 均通过。
+* **签收与交接边界**。`S4A-AC-03`、`S4A-AC-04` 已登记 E 阶段自测通过，V1 独立判定与 Z1 最终签结均待验收。状态总览卡按 E2 保守写权限保持原样。`P1-CR-03` 保持未解决，须在 `S4-B` 启动前取得用户书面裁定。`S4-B`、`S5` 与包级 `AC-12` 均未签结。
+* **冻结文件换行核对**。Windows `core.autocrlf=true` 曾在切分支等操作时将 `M4-Pkg1-S4A验收要求.md` 的磁盘副本转为 CRLF。已按 `Session 0b` 的既有批准维持冻结 Git 对象原始 LF 字节。后续阶段在切分支后及 H1 检查时持续核对磁盘 SHA-256。
+* **下一阶段 `E3` 起手指令**。
+
+  1. 认领 Layer 1 短码与视觉渲染专项核验（`S4A-AC-05`、`S4A-AC-06`）。只读对照 §一锁定决策、§二表 2.2、§五表 5.2（重点 `D3-01`）、本交接窗口，以及冻结版 [M4-Pkg1-S4A验收要求.md](M4-Pkg1-S4A验收要求.md) 对应两项条款。
+  2. 沿用本窗口的 `$s4aCand` 与 `$s4aFrozenSha256`。从工作区根目录按冻结版 §4.1 执行 `C0`，记录解释器身份、仓库状态、`data/` 基线、MCP 进程和磁盘文档 SHA-256，再按 §4.3 执行 H1 A/B/C。
+  3. 使用项目 `.venv`，以 `pytest -p no:cacheprovider -v -W error` 核验 `S4A-AC-05`。对照五类短码、六种城邦前缀、升级箭头、未知人口 `(?)`、五类非法 `entity_id`、双向解析与类型过滤、同局粘性和跨局重置、迷雾及未遇文明保密、旧整数资产拒绝及原件哈希，逐项登记 `D3-01` 的 3 项 `ShortCode` 契约节点与覆盖归属。
+  4. 核验 `S4A-AC-06`，记录分页轨迹（每页 `<=400` 且全量无遗漏）、双视口 PNG 魔数及解码尺寸、8 类叠加层与 `E/SE/SW` 三边河流、零全局 HUD 和迷雾遮罩反例、`MediaAssetStorePort.put_png` 落盘及 `ImageRefDTO` 回执、对外 DTO 零 PNG/Base64 和 `survival_snapshot` 对账。落盘探针使用隔离的临时目录。
+  5. 阶段末复跑 H1 A/B/C，核对 `data/` 与 MCP 进程基线和受审范围 `??`。在进度文档获准记录区登记 `EV-E3-*`、E 阶段自测状态及 `E4` 交接，V1/Z1 保持待验收。候选版与冻结文件继续按既有授权边界保护。
