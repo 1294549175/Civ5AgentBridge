@@ -77,6 +77,19 @@ class ViewportTransform:
     unwrapped_to_canonical: Mapping[Coord, Coord]
     canonical_to_unwrapped: Mapping[Coord, Coord]
 
+    def __post_init__(self) -> None:
+        """直接构造时校验并冻结两份映射，避免外部字典的后续修改影响视口。"""
+        if not isinstance(self.unwrapped_to_canonical, Mapping):
+            raise ValueError("unwrapped_to_canonical 必须是 Mapping")
+        if not isinstance(self.canonical_to_unwrapped, Mapping):
+            raise ValueError("canonical_to_unwrapped 必须是 Mapping")
+        object.__setattr__(
+            self, "unwrapped_to_canonical", MappingProxyType(dict(self.unwrapped_to_canonical))
+        )
+        object.__setattr__(
+            self, "canonical_to_unwrapped", MappingProxyType(dict(self.canonical_to_unwrapped))
+        )
+
 
 def normalize_coord(coord: Coord, geometry: MapGeometry) -> Coord | None:
     """按地图卷绕规则归一化格坐标，越过非卷绕边界时返回空值。"""

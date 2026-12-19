@@ -1218,3 +1218,59 @@ def test_tactical_path_across_fog_and_unexplored_is_masked(show_fog, middle_mode
     assert actual.getpixel(center_px) == baseline.getpixel(center_px)
     mid_box = _box(hex_center(CENTER, view), view.hex_radius_px * 0.7)
     _same(actual.crop(mid_box), baseline.crop(mid_box))
+
+
+@pytest.mark.parametrize("use_proxy", (False, True), ids=("dict", "mapping_proxy"))
+def test_viewport_transform_freezes_mapping_copies(use_proxy):
+    """直接构造后两份映射都只读，传入代理也会与外部底层字典隔离。"""
+    from dataclasses import fields
+    from types import MappingProxyType
+
+    from civ5_agent_console.orchestrator.game_adapter.hex_geometry import ViewportTransform
+
+    baseline = _transform(_viewport())
+    kwargs = {field.name: getattr(baseline, field.name) for field in fields(baseline)}
+    unwrapped = dict(baseline.unwrapped_to_canonical)
+    canonical = dict(baseline.canonical_to_unwrapped)
+    kwargs["unwrapped_to_canonical"] = MappingProxyType(unwrapped) if use_proxy else unwrapped
+    kwargs["canonical_to_unwrapped"] = MappingProxyType(canonical) if use_proxy else canonical
+    view = ViewportTransform(**kwargs)
+
+    unwrapped[CENTER] = (0, 0)
+    canonical.clear()
+    assert view.unwrapped_to_canonical == baseline.unwrapped_to_canonical
+    assert view.canonical_to_unwrapped == baseline.canonical_to_unwrapped
+    assert isinstance(view.unwrapped_to_canonical, MappingProxyType)
+    assert isinstance(view.canonical_to_unwrapped, MappingProxyType)
+    with pytest.raises(TypeError):
+        view.unwrapped_to_canonical[CENTER] = (0, 0)
+    with pytest.raises(TypeError):
+        view.canonical_to_unwrapped[CENTER] = (0, 0)
+
+
+@pytest.mark.parametrize("field_name", ("unwrapped_to_canonical", "canonical_to_unwrapped"))
+@pytest.mark.parametrize("invalid", ([((0, 0), (0, 0))], 7, None), ids=("pairs", "int", "none"))
+def test_viewport_transform_rejects_non_mapping(field_name, invalid):
+    """两个字段都拒绝非 Mapping，即使键值对列表可以直接转为字典。"""
+    from dataclasses import fields
+
+    from civ5_agent_console.orchestrator.game_adapter.hex_geometry import ViewportTransform
+
+    baseline = _transform(_viewport())
+    kwargs = {field.name: getattr(baseline, field.name) for field in fields(baseline)}
+    kwargs[field_name] = invalid
+    with pytest.raises(ValueError, match=field_name):
+        ViewportTransform(**kwargs)
+
+
+def test_build_viewport_preserves_wrapped_coordinate_mappings():
+    """构建跨卷绕接缝的视口后仍能用只读映射双向查询接缝格。"""
+    from types import MappingProxyType
+
+    view = _transform(_viewport(center=(0, 4), radius=1))
+    unwrapped = (-1, 4)
+    canonical = (WORLD.width - 1, 4)
+    assert isinstance(view.unwrapped_to_canonical, MappingProxyType)
+    assert isinstance(view.canonical_to_unwrapped, MappingProxyType)
+    assert view.unwrapped_to_canonical[unwrapped] == canonical
+    assert view.canonical_to_unwrapped[canonical] == unwrapped
