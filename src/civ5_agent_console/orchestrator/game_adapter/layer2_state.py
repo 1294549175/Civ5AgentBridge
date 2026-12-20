@@ -1,4 +1,11 @@
-"""双通道共享的操作边界、对局身份和短码发布权限。"""
+"""双通道共享的操作边界、对局身份和短码发布权限。
+
+依赖红线：
+    禁止导入 civ5_agent_console.{mcp_server,llm_gateway,cli_console}、
+    civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}、
+    裸包 mcp_server/llm_gateway/cli_console 及 langgraph/textual。
+    禁止动态导入、直接写入标准输出及直接依赖 PIL。
+"""
 
 from __future__ import annotations
 

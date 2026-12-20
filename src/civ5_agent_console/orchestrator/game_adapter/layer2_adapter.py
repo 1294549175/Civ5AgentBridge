@@ -2,6 +2,12 @@
 
 本模块将已验收的会话、同步、写确认、快照与只读工具操作装配到同一状态，
 并提供符合编排端口契约的薄适配层。构造和本地目录查询保持惰性，不启动 MCP。
+
+依赖红线：
+    禁止导入 civ5_agent_console.{mcp_server,llm_gateway,cli_console}、
+    civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}、
+    裸包 mcp_server/llm_gateway/cli_console 及 langgraph/textual。
+    禁止动态导入、直接写入标准输出及直接依赖 PIL。
 """
 
 from __future__ import annotations

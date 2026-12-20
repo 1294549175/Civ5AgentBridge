@@ -1,4 +1,11 @@
-"""回合收尾的纯载荷判据与外交弹窗映射。"""
+"""回合收尾的纯载荷判据与外交弹窗映射。
+
+依赖红线：
+    禁止导入 civ5_agent_console.{mcp_server,llm_gateway,cli_console}、
+    civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}、
+    裸包 mcp_server/llm_gateway/cli_console 及 langgraph/textual。
+    禁止动态导入、直接写入标准输出及直接依赖 PIL。
+"""
 
 from __future__ import annotations
 
@@ -27,6 +34,9 @@ from .layer2_write_faults import (
     redact_write_text,
 )
 from .protocol import build_adapter_fault_error
+
+# 入口预检和等待层共用传输余量，为业务等待结束后的回包预留时间。
+TAIL_WAIT_TRANSPORT_MARGIN_SEC: float = 2.0
 
 _Model = TypeVar("_Model", bound=BaseModel)
 _PROMPT_EVENT_FIELDS = {
@@ -58,6 +68,9 @@ def validate_tail_arguments(
         raise ValueError("wait_timeout_sec 超出有限浮点数范围") from None
     if not math.isfinite(timeout):
         raise ValueError("wait_timeout_sec 必须为正有限数值")
+    # 在入锁和提交 end_turn 前确认传输超时可表示，避免大数加余量后仍等于原值。
+    if not math.isfinite(max(timeout + TAIL_WAIT_TRANSPORT_MARGIN_SEC, math.nextafter(timeout, math.inf))):
+        raise ValueError("wait_timeout_sec 必须为传输返回预留有限余量")
     return timeout
 
 
@@ -310,7 +323,10 @@ def build_diplo_prompt_context(
     secret_values: Iterable[str] = (),
     confirmation_sent: bool = False,
 ) -> DiploPromptContextDTO:
-    """核对内嵌弹窗与独立补读，以原基线和脱敏后的业务内容映射稳定外交上下文。"""
+    """核对内嵌弹窗与独立补读，映射稳定外交上下文。
+
+    用当前已同步回合身份（game_id/turn_number/turn_seq）和脱敏后的业务内容生成 prompt_id。
+    """
     try:
         if type(wait_result) is not NextTurnSyncResultDTO:
             raise ValueError("等待结果 DTO 无效")
@@ -340,6 +356,7 @@ def build_diplo_prompt_context(
             _scrub_prompt_data(wait_raw, secrets_found)
         elif embedded_source is not None:
             _scrub_prompt_data(embedded_source, secrets_found)
+        # 保留同步时的 turn_seq，不以桥接显式收尾基线序号替换。
         identity = {
             "game_id": turn.game_id,
             "turn_number": turn.turn_number,

@@ -1,4 +1,11 @@
-"""结束回合并监听推进，按已同步回合去重和续等。"""
+"""结束回合并监听推进，按已同步回合去重和续等。
+
+依赖红线：
+    禁止导入 civ5_agent_console.{mcp_server,llm_gateway,cli_console}、
+    civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}、
+    裸包 mcp_server/llm_gateway/cli_console 及 langgraph/textual。
+    禁止动态导入、直接写入标准输出及直接依赖 PIL。
+"""
 
 from __future__ import annotations
 
@@ -93,7 +100,11 @@ class TailSyncOperations:
         auto_skip_ready_units: bool = True,
         wait_timeout_sec: float = 60.0,
     ) -> TailSyncOutcomeDTO:
-        """锁前记录请求所属回合，锁内去重后才决定提交、重扫或续等。"""
+        """锁前记录请求所属回合，锁内去重后才决定提交、重扫或续等。
+
+        切分支时拒绝未决排队请求入场。若原回合已先达 READY，同基线排队重复请求
+        仅返回既有 READY 回执的深副本，不发起新的下行调用。
+        """
         timeout = validate_tail_arguments(after_turn_seq, auto_skip_ready_units, wait_timeout_sec)
         entry_turn = self._entry_turn()
         entered = False
@@ -112,7 +123,10 @@ class TailSyncOperations:
     async def _run_in_operation(
         self, entry_turn: TurnIdentity | None, after_turn_seq: int | None, auto_skip: bool, timeout: float,
     ) -> TailSyncOutcomeDTO:
-        """按当前锁内身份路由续等与重扫，避免排队请求在新回合提交。"""
+        """按当前锁内身份路由续等与重扫，避免排队请求在新回合提交。
+
+        阻塞态重入先只读重扫，仍有阻塞则直接返回，清障后再核对基线与 after_turn_seq。
+        """
         ready = self._ready_copy(entry_turn, after_turn_seq)
         if ready is not None:
             return ready
@@ -144,7 +158,10 @@ class TailSyncOperations:
         return await self._submit_in_operation(turn, baseline, auto_skip, timeout)
 
     async def _recheck_blocked_baseline_in_operation(self, record: _TailRecord, requested: int | None) -> None:
-        """清障后核实序号仍属原提交，复核期间的故障沿用原确认位。"""
+        """阻塞态重入先只读重扫，仅在清障后核对原提交基线与 after_turn_seq。
+
+        复核期间的故障沿用原确认位。
+        """
         try:
             current_seq = await self._reads.read_baseline_in_operation(record.turn)
         except GameAdapterFaultError as exc:

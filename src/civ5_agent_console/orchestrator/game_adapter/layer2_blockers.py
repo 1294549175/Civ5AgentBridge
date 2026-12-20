@@ -12,6 +12,12 @@
        `get_bridge_status`（必要时至多补查一次 `get_turn_overview`）与
        `get_pending_city_capture`（`stale=True` 时至多原样重查一次），全程零写操作、
        不强制要求有效感知缓存，将全部协议异常收敛为 `GameAdapterFaultError(confirmation_sent=False)`。
+
+依赖红线：
+    禁止导入 civ5_agent_console.{mcp_server,llm_gateway,cli_console}、
+    civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}、
+    裸包 mcp_server/llm_gateway/cli_console 及 langgraph/textual。
+    禁止动态导入、直接写入标准输出及直接依赖 PIL。
 """
 
 from __future__ import annotations
@@ -422,7 +428,8 @@ def resolve_blocker_entity_ref(
 
     为什么这么做：
         阻塞扫描在回合同步前、写操作使缓存失效后及 E5 尾步重扫期间均可调用；
-        命中短码时便于上层与地图锚定，缓存不可用时安全回落原生整数且绝不静默吞错。
+        命中短码时便于上层与地图锚定。读取缓存时仅对 ValueError 和关闭或故障期间的
+        ADAPTER_UNAVAILABLE 回落 raw_id，其他 GameAdapterFaultError 原样透传。
     """
     if not isinstance(state, AdapterState):
         raise TypeError("state 必须为 AdapterState 实例")
@@ -451,8 +458,12 @@ def resolve_blocker_entity_ref(
 
     try:
         cache = state.require_cache()
-    except (ValueError, GameAdapterFaultError):
+    except ValueError:
         return raw_id
+    except GameAdapterFaultError as exc:
+        if exc.fault.code == "ADAPTER_UNAVAILABLE":
+            return raw_id
+        raise
 
     active_player_id = cache.overview.active_player_id
     if type(active_player_id) is not int or active_player_id < 0:
@@ -587,7 +598,7 @@ def deduplicate_blockers(
 
     做什么：
         校验输入为 `TurnBlockerSummaryDTO` 序列，保留每个 `(blocker_type, entity_ref)` 组合
-        首次出现的条目，返回与输入隔离的新列表。
+        首次出现的条目。返回全新外层列表（浅拷贝），元素沿用原 TurnBlockerSummaryDTO 引用。
     """
     if isinstance(blockers, (str, bytes, bytearray)) or not isinstance(blockers, Sequence):
         raise TypeError("blockers 必须为 TurnBlockerSummaryDTO 序列")

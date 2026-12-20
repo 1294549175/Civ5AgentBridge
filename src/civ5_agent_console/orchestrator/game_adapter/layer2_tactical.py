@@ -10,6 +10,12 @@
     3. `TacticalQueryOperations.get_tactical_candidates`：在共享操作锁内完成参数前拒、
        短码/语义串/原生编号解析、缓存存活复核、`get_unit_context_and_candidates` 与可选
        `preview_unit_path` 严格协议核验，输出脱耦的 `UnitTacticalSnapshotDTO`。
+
+依赖红线：
+    禁止导入 civ5_agent_console.{mcp_server,llm_gateway,cli_console}、
+    civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}、
+    裸包 mcp_server/llm_gateway/cli_console 及 langgraph/textual。
+    禁止动态导入、直接写入标准输出及直接依赖 PIL。
 """
 
 from __future__ import annotations

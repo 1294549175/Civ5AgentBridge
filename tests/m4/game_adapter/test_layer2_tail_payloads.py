@@ -639,3 +639,24 @@ def test_diplo_wait_credentials_cannot_leak_via_pending_text() -> None:
     for secret in (api_key, nested_token):
         assert secret not in result.offer_summary
         assert secret not in detail
+
+
+def test_validate_tail_arguments_rejects_max_float_before_submission():
+    """最大有限浮点数无法再预留传输余量，入口应在提交前拒绝。"""
+    import sys
+
+    with pytest.raises(ValueError, match="传输返回预留有限余量"):
+        validate_tail_arguments(None, True, sys.float_info.max)
+
+
+def test_validate_tail_arguments_accepts_max_float_predecessor():
+    """确认最大有限数的前驱可通过入口校验，等待层仍有一个可表示的浮点间隔。"""
+    import math
+    import sys
+
+    from civ5_agent_console.orchestrator.game_adapter.layer2_tail_payloads import TAIL_WAIT_TRANSPORT_MARGIN_SEC
+
+    predecessor = math.nextafter(sys.float_info.max, 0.0)
+    timeout = validate_tail_arguments(None, True, predecessor)
+    assert timeout == predecessor
+    assert max(timeout + TAIL_WAIT_TRANSPORT_MARGIN_SEC, math.nextafter(timeout, math.inf)) == sys.float_info.max
