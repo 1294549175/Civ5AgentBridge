@@ -1,13 +1,23 @@
-"""为两级顾问提供白名单只读调用，并保留 E7 的构造期扩展入口。"""
+"""为两级顾问提供白名单只读调用，并保留 E7 的构造期扩展入口。
+
+依赖红线
+禁止导入 civ5_agent_console.{mcp_server,llm_gateway,cli_console}、
+civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}、
+裸包 mcp_server/llm_gateway/cli_console 及 langgraph/textual。
+禁止动态导入、直接标准输出及直接依赖 PIL。通道 B 只读，零游戏写入，
+不核销确认令牌，不发起签约或状态变更写操作，仅复用既有共享校验、脱敏等只读辅助依赖。
+"""
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from inspect import iscoroutinefunction
 import json
+import math
+from types import MappingProxyType
 from typing import Any, Literal, Protocol
 from weakref import WeakKeyDictionary
 
@@ -113,11 +123,78 @@ def _call_identity(tool_call: ToolCallDTO) -> tuple[str, str]:
     return call_id, name
 
 
+def _clone_native_read_arguments(arguments: Mapping[str, Any], *, max_depth: int = 128) -> dict[str, Any]:
+    """在入锁前逐项校验并复制纯 JSON 参数，避免执行调用方的自定义拷贝钩子。
+
+    仅根映射可用只读代理。根深度为 0，深度上限仅约束容器。
+    栈只追踪当前路径，既能拒绝环，也能为共享子树的每次出现生成独立副本。
+    """
+    if type(max_depth) is not int or max_depth < 0:
+        raise ValueError("max_depth 必须为非负整数")
+
+    def invalid_payload() -> ReadToolRejected:
+        """使用固定文案，避免泄露代理异常、参数键名或原始值。"""
+        return ReadToolRejected(
+            "INVALID_PAYLOAD", "只读参数必须是纯 JSON 对象。", "请使用字符串键和纯 JSON 值，数值必须有限。",
+        )
+
+    if max_depth == 0:
+        raise invalid_payload()
+    if type(arguments) is dict:
+        items = iter(arguments.items())
+    elif isinstance(arguments, MappingProxyType):
+        try:
+            # 代理可包装自定义映射，先在异常边界内完成遍历及键值解包。
+            items = iter([(key, value) for key, value in arguments.items()])
+        except Exception:
+            raise invalid_payload() from None
+    else:
+        raise invalid_payload()
+
+    result: dict[str, Any] = {}
+    active_ids = {id(arguments)}
+    # 每帧保留源容器、目标容器和顺序迭代器，栈长即下一个子节点的深度。
+    stack: list[tuple[Any, Any, Iterator[tuple[Any, Any]]]] = [(arguments, result, items)]
+    while stack:
+        source, target, children = stack[-1]
+        try:
+            key, value = next(children)
+        except StopIteration:
+            active_ids.remove(id(source))
+            stack.pop()
+            continue
+
+        if type(target) is dict and type(key) is not str:
+            raise invalid_payload()
+        kind = type(value)
+        if kind is dict or kind is list:
+            if len(stack) >= max_depth or id(value) in active_ids:
+                raise invalid_payload()
+            clone: Any = {} if kind is dict else []
+            active_ids.add(id(value))
+            stack.append((value, clone, iter(value.items()) if kind is dict else enumerate(value)))
+        elif (value is None or kind is bool or kind is int or kind is str
+              or (kind is float and math.isfinite(value))):
+            clone = value
+        else:
+            raise invalid_payload()
+
+        if type(target) is list:
+            target.append(clone)
+        else:
+            target[key] = clone
+    return result
+
+
 class ReadOnlyToolOperations:
     """串行执行已授权的读请求并统一回执，观察到回合推进时撤销旧视野。"""
 
     def __init__(self, state: AdapterState, *, extensions: Sequence[ReadToolExtension] = ()) -> None:
-        """绑定共享状态及固定扩展名单，让 E7 无需修改原生调度。"""
+        """绑定共享状态及固定扩展名单，让 E7 无需修改原生调度。
+
+        extensions 为空时暴露 25 项原生只读查询，非空时须成对注册
+        inspect_local_map 和 evaluate_diplomatic_deal，构成 27 项工具集。
+        """
         if not isinstance(state, AdapterState):
             raise ValueError("state 必须为 AdapterState。")
         self._state = state
@@ -171,7 +248,11 @@ class ReadOnlyToolOperations:
         game_id: str,
         turn_number: int,
     ) -> ReadOnlyToolResultDTO:
-        """在入锁前验权，并在一次共享操作内完成校验、调用和回合隔离。"""
+        """在入锁前验权，并在一次共享操作内完成校验、调用和回合隔离。
+
+        回执前校验 tool_call 类型及非空、无空白的 call_id/tool_name，非法直接抛 ValueError。
+        其余业务拒绝与运行时故障均封装为回执，asyncio.CancelledError 透传。
+        """
         call_id, name = _call_identity(tool_call)
         secrets: tuple[str, ...] = ()
         try:
@@ -187,7 +268,7 @@ class ReadOnlyToolOperations:
             arguments = getattr(tool_call, "arguments", None)
             if not isinstance(arguments, Mapping):
                 raise ReadToolRejected("INVALID_ARGUMENTS", "只读参数必须是映射。", "请传入 JSON 对象。")
-            args = deepcopy(dict(arguments))
+            args = _clone_native_read_arguments(arguments)
             # 扩展可移除伪造令牌，仍需遮蔽它在输出或异常其他字段中的回显。
             secrets = _collect_result_secrets(None, (), args)
 
