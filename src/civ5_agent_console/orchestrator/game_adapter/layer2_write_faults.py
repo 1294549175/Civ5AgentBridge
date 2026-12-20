@@ -3,6 +3,13 @@
 提供零 I/O 写操作安全底座：高危域与零副作用前拒错误码常量、结算三态与未决追踪数据类、
 显式栈纯 JSON 校验、外带 `confirm_token` 拦截、会话敏感词提取与递归脱敏、
 `ConfirmRequiredDTO` / 写成功回包严格核验、标准写结果评估器工厂、写异常归一与脱敏回执构造。
+
+依赖红线
+禁止导入 `civ5_agent_console.{mcp_server,llm_gateway,cli_console}`、
+`civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}`、
+裸包 `mcp_server`、`llm_gateway`、`cli_console` 以及 `langgraph`、`textual`。
+禁止动态导入、直接写入标准输出或直接依赖 `PIL`。
+写通道禁止引入 `HighRiskGrantDTO`，禁止与授权记账或确认预览漂移比对耦合。
 """
 
 from __future__ import annotations
@@ -35,6 +42,7 @@ from .config import GameAdapterTransportConfig
 from .layer2_state import AdapterState
 from .protocol import McpOutcomeKind, McpToolCallOutcome, TModel
 
+# 与 `HighRiskDomainEnum` 1:1 对应（当前 8 类，基数由单测锁定）。
 KNOWN_HIGH_RISK_DOMAINS: frozenset[str] = frozenset(m.value for m in HighRiskDomainEnum)
 """与 `HighRiskDomainEnum` 1:1 对应的 8 类高危写操作风险域白名单。"""
 
@@ -128,9 +136,9 @@ class WriteSettlementStatus(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class WriteSettlementVerdict:
-    """写结果评估器对单次写工具回包给出的不可变结算裁定，解耦协议核验与业务语义判定。
+    """写结果评估器对单次写工具回包给出的结算裁定，解耦协议核验与业务语义判定。
 
-    原因：以冻结数据类承载三态结论与观测摘要，保证协议层与业务层边界清晰且结果不被中途篡改。
+    顶层浅冻结。`delta_observation` 为严格原生纯 JSON `dict`，出站时由内核递归脱敏并生成新副本。
     """
 
     status: WriteSettlementStatus
@@ -1266,8 +1274,9 @@ def assert_no_embedded_confirm_token(arguments: Mapping[str, Any], *, max_depth:
 def collect_state_secrets(state: AdapterState, *, extra_secrets: Iterable[str] = ()) -> tuple[str, ...]:
     """只读提取共享会话配置中的凭据明文并与 `extra_secrets` 合并去重排序，供全链路脱敏使用。
 
-    原因：写通道故障、日志与回执均需与传输层共享同一份动态凭据黑名单；所有显式登记的非空字符串凭据
-    （含短令牌）均须在入口单次物化并按长度降序保留，确保错误路径不漏掉任意凭据。
+    原因：写通道故障、日志与回执均需与传输层共享同一份动态凭据黑名单。
+    所有显式登记的非空白字符串凭据（忽略空串与纯空白串）均包括在内，短令牌也不例外。
+    凭据须在入口单次物化并按长度降序保留，确保错误路径不漏掉任意凭据。
     """
     extra_normalized = _normalize_secrets(extra_secrets)
     cfg = getattr(getattr(state, "_session", None), "config", None)

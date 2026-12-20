@@ -1,4 +1,12 @@
-"""离线核对单位、城市与科技政策写指令，并生成 M2 所需的原生参数。"""
+"""离线核对单位、城市与科技政策写指令，并生成 M2 所需的原生参数。
+
+依赖红线
+禁止导入 `civ5_agent_console.{mcp_server,llm_gateway,cli_console}`、
+`civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}`、
+裸包 `mcp_server`、`llm_gateway`、`cli_console` 以及 `langgraph`、`textual`。
+禁止动态导入、直接写入标准输出或直接依赖 `PIL`。
+写通道禁止引入 `HighRiskGrantDTO`，禁止与授权记账或确认预览漂移比对耦合。
+"""
 
 from __future__ import annotations
 

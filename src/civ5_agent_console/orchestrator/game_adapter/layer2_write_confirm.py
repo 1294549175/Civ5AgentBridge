@@ -7,6 +7,13 @@
    确认令牌仅驻留于当前调用协程栈帧局部变量，严禁持久化或挂在实例属性上；
 4. 按阶段精确二分 `confirmation_sent`（`False` / `True`），任何未知或二发后故障/取消均失效缓存、
    写入脱敏未决隔离台账并阻断后续写操作自动重放，且全出口零凭据明文泄漏。
+
+依赖红线
+禁止导入 `civ5_agent_console.{mcp_server,llm_gateway,cli_console}`、
+`civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}`、
+裸包 `mcp_server`、`llm_gateway`、`cli_console` 以及 `langgraph`、`textual`。
+禁止动态导入、直接写入标准输出或直接依赖 `PIL`。
+写通道禁止引入 `HighRiskGrantDTO`，禁止与授权记账或确认预览漂移比对耦合。
 """
 
 from __future__ import annotations
@@ -111,7 +118,9 @@ PostConfirmHook: TypeAlias = Callable[[McpToolCallOutcome[Any], bool], Awaitable
 
 @dataclass(frozen=True, slots=True)
 class WriteDispatchRequest(Generic[TModel]):
-    """发往 `WriteConfirmationKernel` 的单笔写操作不可变调度请求契约。
+    """发往 `WriteConfirmationKernel` 的单笔写操作调度请求契约。
+
+    顶层字段浅冻结。`arguments` 按严格原生 `dict` 契约传递，内核在执行期通过深拷贝隔离入参。
 
     原因：收敛工具名、纯 JSON 入参、期望模型、业务评估器、可选超时、后处理钩子与二发受控拒绝开关，
     避免多参数透传错位，并支持 E5 `end_turn` 的 `BLOCKED_NOT_ENDED` 显式放行。
@@ -132,7 +141,10 @@ class WriteDispatchRequest(Generic[TModel]):
 class WriteExecutionResult(Generic[TModel]):
     """`WriteConfirmationKernel` 单笔写操作的结构化结算结果契约。
 
-    原因：显式记录结算三态、确认发送位、令牌自动核销位、严格下行次数（`0`/`1`/`2`）、
+    正常返回仅承载 `COMMITTED` 和 `ZERO_SIDE_EFFECT_REJECTED` 两态。
+    遇到 `AMBIGUOUS_FAULT`，内核统一抛出 `GameAdapterFaultError`（Fail-Closed），不通过本结构返回。
+
+    本结构还记录确认发送位、令牌自动核销位、严格下行次数（`0`/`1`/`2`）、
     受控回包、业务评估裁定与可选脱敏回执，供上层分发器与收尾协调器确定性消费。
     """
 
