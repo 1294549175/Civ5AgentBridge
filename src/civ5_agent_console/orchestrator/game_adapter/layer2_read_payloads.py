@@ -1,4 +1,12 @@
-"""核对原生只读回包与请求的关联，并投影游戏数据和跨回合证据。"""
+"""核对原生只读回包与请求的关联，并投影游戏数据和跨回合证据。
+
+依赖红线
+禁止导入 civ5_agent_console.{mcp_server,llm_gateway,cli_console}、
+civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}、
+裸包 mcp_server/llm_gateway/cli_console 及 langgraph/textual。
+禁止动态导入、直接标准输出及直接依赖 PIL。通道 B 只读，零游戏写入，
+不核销确认令牌，不发起签约或状态变更写操作，仅复用既有共享校验、脱敏等只读辅助依赖。
+"""
 
 from __future__ import annotations
 
@@ -136,7 +144,10 @@ def _observed_advance(name: str, turn: TurnIdentity, number: Any, *, authoritati
 
 
 def _strip_operational_keys(value: Any) -> Any:
-    """裁剪游戏 DTO 自由字典中的运维键，保留游戏字段和列表次序。"""
+    """仅供 _project_optional_dto 裁剪 get_bridge_status / wait_for_next_turn 内嵌 DTO 的运维键。
+
+    保留游戏字段和列表次序。
+    """
     if isinstance(value, dict):
         return {key: _strip_operational_keys(item) for key, item in value.items() if key not in _OPERATIONAL_KEYS}
     if isinstance(value, list):
@@ -224,6 +235,10 @@ def project_native_result(
         raise _unexpected_confirmation(state, name, outcome)
     if outcome.kind is not McpOutcomeKind.OK:
         raise _protocol_fault(name, "原生只读回包包含未知结果状态。")
+
+    if (outcome.confirm_required is not None or outcome.read_only_blocked is not None
+            or outcome.tool_error is not None):
+        raise _protocol_fault(name, "原生只读 OK 回包不得携带冲突门控或错误字段。")
 
     model, raw = outcome.model, outcome.raw_payload
     if not isinstance(model, definition.expected_model) or not isinstance(raw, Mapping):

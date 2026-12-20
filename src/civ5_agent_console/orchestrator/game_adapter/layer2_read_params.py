@@ -1,4 +1,12 @@
-"""按原生只读目录校验调用参数，并用当前回合视野解析己方实体。"""
+"""按原生只读目录校验调用参数，并用当前回合视野解析己方实体。
+
+依赖红线
+禁止导入 civ5_agent_console.{mcp_server,llm_gateway,cli_console}、
+civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}、
+裸包 mcp_server/llm_gateway/cli_console 及 langgraph/textual。
+禁止动态导入、直接标准输出及直接依赖 PIL。通道 B 只读，零游戏写入，
+不核销确认令牌，不发起签约或状态变更写操作，仅复用既有的参数校验与实体解析只读辅助依赖。
+"""
 
 from __future__ import annotations
 

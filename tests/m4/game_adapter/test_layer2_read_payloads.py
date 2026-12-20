@@ -432,3 +432,11 @@ def test_authoritative_turn_distinguishes_missing_and_explicit_regression(state,
         assert not _project(state, name, {}, replace(outcome, raw_payload=evidence)).turn_advanced_observed
     _assert_fault(state, name, {}, _ok(name, {**raw, field: 0}))
     assert _project(state, name, {}, _ok(name, {**raw, field: 8})).turn_advanced_observed
+
+
+@pytest.mark.parametrize("field", ["confirm_required", "read_only_blocked", "tool_error"])
+def test_ok_rejects_conflicting_fields(state, field):
+    """即使冲突字段为假值，完整的成功载荷也必须判为不可重试的协议故障。"""
+    name = "get_turn_overview"
+    outcome = replace(_ok(name, _OVERVIEW), **{field: False})
+    _assert_fault(state, name, {}, outcome)

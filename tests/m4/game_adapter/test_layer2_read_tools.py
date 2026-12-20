@@ -513,3 +513,108 @@ async def test_extensions_receive_isolated_original_arguments_and_can_observe_ad
     assert state.perception.cache is None and not state.resolve_entity("U1")
     _rejected(await _invoke(ops), "TURN_STALE_RESYNC_REQUIRED")
     assert not rig.script.calls and not rig.script.tail_calls
+
+
+async def _assert_invalid_read_payload(state, monkeypatch, arguments, name=OVERVIEW):
+    """绕过 DTO 的输入转换，确认原生和扩展在入锁及下行之前统一拒绝。"""
+    operation = Mock(side_effect=AssertionError("非法载荷不应入锁"))
+    monkeypatch.setattr(state, "operation", operation)
+    extensions = [_extension(tool) for tool in _EXTENSIONS]
+    ops = ReadOnlyToolOperations(state, extensions=extensions)
+    call = _tool_call(name).model_copy(update={"arguments": arguments})
+    result = await ops.invoke_tool(_ROLES[0], call, game_id=_GAME, turn_number=TURN)
+    _rejected(result, "INVALID_PAYLOAD", name)
+    assert result.is_infra_fault is False
+    assert _PRIVATE not in result.model_dump_json()
+    operation.assert_not_called()
+    for extension in extensions:
+        extension.invoke_in_operation.assert_not_called()
+
+
+@pytest.mark.parametrize("raises", [False, True], ids=["converts", "uncopyable"])
+async def test_read_payload_never_calls_deepcopy(cold_state, monkeypatch, raises):
+    """即使钩子能转为合法列表或抛错，也不允许执行它。"""
+    calls = []
+
+    class Probe:
+        def __deepcopy__(self, memo):
+            """记录任何不应发生的隐式拷贝。"""
+            calls.append(memo)
+            if raises:
+                raise TypeError(_PRIVATE)
+            return []
+
+    await _assert_invalid_read_payload(cold_state, monkeypatch, {"query": [Probe()]})
+    assert not calls
+
+
+@pytest.mark.parametrize("name", [OVERVIEW, *_EXTENSIONS])
+async def test_read_payload_rejects_tuple_before_dispatch(cold_state, monkeypatch, name):
+    """原生和两项扩展使用相同的容器契约。"""
+    await _assert_invalid_read_payload(cold_state, monkeypatch, {"query": (1,)}, name)
+
+
+@pytest.mark.parametrize("case", [
+    "proxy", "nan", "inf", "-inf", "key", "cycle", "depth", "mapping", "root_dict",
+    "dict", "list", "str", "int", "float", "str_key", "broken_proxy",
+])
+async def test_read_payload_rejects_non_json(cold_state, monkeypatch, case):
+    """覆盖深度、环、严格原生类型和顶层代理遍历的异常边界。"""
+    from collections import UserDict
+    from types import MappingProxyType
+
+    class BrokenMapping(dict):
+        def items(self):
+            """模拟遍历中途泄露原始参数的代理。"""
+            yield "first", 1
+            raise RuntimeError(_PRIVATE)
+
+    cycle = []
+    cycle.append({"back": cycle})
+    deep = []
+    for _ in range(127):
+        deep = [deep]
+    values = {
+        "proxy": MappingProxyType({}), "nan": float("nan"), "inf": float("inf"),
+        "-inf": float("-inf"), "key": {1: True}, "cycle": cycle, "depth": deep,
+        "str_key": {type("Key", (str,), {})("key"): None},
+    }
+    for base in (dict, list, str, int, float):
+        values[base.__name__] = type("Derived", (base,), {})()
+    roots = {
+        "mapping": UserDict(), "root_dict": values["dict"],
+        "broken_proxy": MappingProxyType(BrokenMapping()),
+    }
+    arguments = roots[case] if case in roots else {"query": values[case]}
+    await _assert_invalid_read_payload(cold_state, monkeypatch, arguments)
+
+
+async def test_read_payload_clones_proxy_dag_at_depth_limit(rig):
+    """第 127 层容器可含标量，共享字典与列表按出现顺序独立复制。"""
+    from types import MappingProxyType
+
+    shared = [None, True, 3, 4.5, "原值"]
+    branch = {"z": shared, "a": shared}
+    deep = "末端"
+    for _ in range(127):
+        deep = [deep]
+    arguments = MappingProxyType({"query": [branch, branch], "deep": deep})
+    extensions = [_extension(name) for name in _EXTENSIONS]
+    ops = ReadOnlyToolOperations(rig.state, extensions=extensions)
+    call = _tool_call(_EXTENSIONS[0]).model_copy(update={"arguments": arguments})
+    result = await ops.invoke_tool(_ROLES[0], call, game_id=_GAME, turn_number=TURN)
+    assert result.ok
+    clone = extensions[0].invoke_in_operation.await_args.args[-1]
+    assert type(clone) is dict and clone == arguments and list(clone) == ["query", "deep"]
+    left, right = clone["query"]
+    assert list(left) == ["z", "a"] and left is not right and left is not branch
+    assert len({id(shared), id(left["z"]), id(left["a"]), id(right["z"]), id(right["a"])}) == 5
+
+
+@pytest.mark.parametrize("limit", [True, False, -1, 1.5, None])
+def test_read_payload_validates_depth_limit(limit):
+    """布尔值不能作为深度，避免误设上限。"""
+    from civ5_agent_console.orchestrator.game_adapter.layer2_read_tools import _clone_native_read_arguments
+
+    with pytest.raises(ValueError):
+        _clone_native_read_arguments({}, max_depth=limit)
