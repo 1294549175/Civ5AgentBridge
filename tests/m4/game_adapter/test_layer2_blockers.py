@@ -999,3 +999,30 @@ async def test_layer2_blockers_closed_and_faulted_state_fast_fail_zero_calls(blo
         await ops.scan_turn_blockers()
     assert closed_err.value.confirmation_sent is False
     assert script.scan_calls == []
+
+
+def test_blocker_entity_ref_unavailable_returns_raw_id(blocker_rig):
+    """确认适配器故障时在途扫描仍能保留原生编号。"""
+    state, script, _ = blocker_rig
+    script.state = State.FAULTED
+    with pytest.raises(GameAdapterFaultError) as exc_info:
+        state.require_cache()
+    assert exc_info.value.fault.code == "ADAPTER_UNAVAILABLE"
+    assert resolve_blocker_entity_ref(state, unit_id=7) == 7
+
+
+def test_blocker_entity_ref_propagates_other_cache_fault(blocker_rig, monkeypatch):
+    """确认其他缓存故障原样透传，保留异常对象及其上下文。"""
+    from civ5_agent_console.orchestrator.game_adapter.protocol import build_adapter_fault_error
+
+    state, _, _ = blocker_rig
+    original_exc = build_adapter_fault_error(code="STALE_BRANCH", message="分支已失效")
+
+    def fail_cache_read(self):
+        """模拟缓存读取时发生分支故障，隔离实体解析的异常处理。"""
+        raise original_exc
+
+    monkeypatch.setattr(AdapterState, "require_cache", fail_cache_read)
+    with pytest.raises(GameAdapterFaultError) as exc_info:
+        resolve_blocker_entity_ref(state, city_id=3)
+    assert exc_info.value is original_exc

@@ -1,4 +1,11 @@
-"""在调用方持有共享操作锁时，执行回合收尾所需的只读查询。"""
+"""在调用方持有共享操作锁时，执行回合收尾所需的只读查询。
+
+依赖红线：
+    禁止导入 civ5_agent_console.{mcp_server,llm_gateway,cli_console}、
+    civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}、
+    裸包 mcp_server/llm_gateway/cli_console 及 langgraph/textual。
+    禁止动态导入、直接写入标准输出及直接依赖 PIL。
+"""
 
 from __future__ import annotations
 
@@ -25,7 +32,12 @@ from .layer2_blockers import (
     deduplicate_blockers,
 )
 from .layer2_state import AdapterState, TurnIdentity
-from .layer2_tail_payloads import _require_fields, _validate_model, build_diplo_prompt_context
+from .layer2_tail_payloads import (
+    TAIL_WAIT_TRANSPORT_MARGIN_SEC,
+    _require_fields,
+    _validate_model,
+    build_diplo_prompt_context,
+)
 from .layer2_write_faults import collect_state_secrets, normalize_write_fault
 from .protocol import McpOutcomeKind, McpToolCallOutcome
 
@@ -36,7 +48,6 @@ _OVERVIEW = "get_turn_overview"
 _CAPTURE = "get_pending_city_capture"
 _WAIT = "wait_for_next_turn"
 _PROMPT = "get_pending_diplo_prompt"
-_TRANSPORT_TIMEOUT_MARGIN_SEC = 2.0
 _NO_CAPTURE = PendingCityCaptureDTO(has_pending_capture=False)
 
 
@@ -109,7 +120,7 @@ class TailReadOperations:
         ) from None
 
     async def read_baseline_in_operation(self, turn: TurnIdentity) -> int:
-        """读取本次操作的显式基线序号，拒绝由 DTO 默认值补出的序号。"""
+        """读取桥接显式收尾基线序号（turn_overview_auto_seq），拒绝 DTO 默认值补位。"""
         self._state.require_operation(_BRIDGE, confirmation_sent=False)
         bridge, _ = await self._read(
             _BRIDGE, {"include_end_turn_status": True}, BridgeStatusDTO,
@@ -270,7 +281,7 @@ class TailReadOperations:
         except OverflowError:
             raise ValueError("timeout_sec 必须为正有限数值") from None
         call_timeout = max(
-            business_timeout + _TRANSPORT_TIMEOUT_MARGIN_SEC,
+            business_timeout + TAIL_WAIT_TRANSPORT_MARGIN_SEC,
             math.nextafter(business_timeout, math.inf),
         )
         if not math.isfinite(call_timeout):

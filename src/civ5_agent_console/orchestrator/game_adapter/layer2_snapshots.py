@@ -1,4 +1,11 @@
-"""仅供 A 测试扩展复用的 MOCK 快照操作。"""
+"""仅供 A 测试扩展复用的 MOCK 快照操作。
+
+依赖红线：
+    禁止导入 civ5_agent_console.{mcp_server,llm_gateway,cli_console}、
+    civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}、
+    裸包 mcp_server/llm_gateway/cli_console 及 langgraph/textual。
+    禁止动态导入、直接写入标准输出及直接依赖 PIL。
+"""
 
 from __future__ import annotations
 
@@ -198,7 +205,11 @@ class SnapshotOperations:
             return path
 
     async def load_turn_snapshot(self, snapshot_path: str) -> LoadSnapshotResultDTO:
-        """只发起一次加载，发出前屏蔽旧索引，返回或取消时撤销此前分支的请求。"""
+        """只发起一次加载，发出前屏蔽旧索引，返回或取消时切换分支。
+
+        切分支时拒绝未决排队请求入场。若原回合已先达 READY，同基线排队重复请求
+        仅返回既有 READY 回执的深副本，不发起新的下行调用。
+        """
         async with self._state.operation():
             if not isinstance(snapshot_path, str) or not snapshot_path.strip():
                 raise ValueError("snapshot_path 必须是非空路径")

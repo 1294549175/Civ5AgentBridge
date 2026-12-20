@@ -1,4 +1,11 @@
-"""将当前可见实体转换为 M2 参数，并在升级确认后核对继承证据。"""
+"""将当前可见实体转换为 M2 参数，并在升级确认后核对继承证据。
+
+依赖红线：
+    禁止导入 civ5_agent_console.{mcp_server,llm_gateway,cli_console}、
+    civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}、
+    裸包 mcp_server/llm_gateway/cli_console 及 langgraph/textual。
+    禁止动态导入、直接写入标准输出及直接依赖 PIL。
+"""
 
 from __future__ import annotations
 
@@ -100,7 +107,11 @@ async def record_confirmed_upgrade(
     state: AdapterState, source: UpgradeSource, reply: McpToolCallOutcome[UnitMissionResultDTO],
     *, confirmation_sent: bool,
 ) -> None:
-    """在原写操作锁内、下一次感知前执行。失效后仅凭确认回执继承，冲突不得重放。"""
+    """在原写操作锁内、下一次感知前，以确认回执为准核对升级继承。
+
+    仅当缺少 unit_after 或 upgraded_unit_id 时，允许单次只读补读 get_turn_overview
+    概览填空。发现冲突即抛故障，不得重放写操作。
+    """
     if type(confirmation_sent) is not bool:
         raise TypeError("必须明确传入本次调用是否已发出二次确认")
     state.require_operation("execute_unit_mission", confirmation_sent=confirmation_sent)
