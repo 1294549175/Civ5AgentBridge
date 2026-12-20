@@ -1,4 +1,12 @@
-"""构造安全的外交询价工具规格，并在写入前净化其参数。"""
+"""构造安全的外交询价工具规格，并在下行发往只读外交询价前净化参数（强制 `evaluate_only=True`、剥离 `confirm_token`，绝不签约写入）。
+
+依赖红线
+禁止导入 civ5_agent_console.{mcp_server,llm_gateway,cli_console}、
+civ5_agent_console.orchestrator.{foundation,agent_graph,control_plane}、
+裸包 mcp_server/llm_gateway/cli_console 及 langgraph/textual。
+禁止动态导入、直接标准输出及直接依赖 PIL。通道 B 只读，零游戏写入，
+不核销确认令牌，不发起签约或状态变更写操作，仅复用既有的玩家标识解析与交易规范化只读辅助依赖。
+"""
 
 from __future__ import annotations
 
