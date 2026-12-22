@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from base64 import b64encode
-from collections.abc import Mapping, Sequence, Set
+from collections.abc import Iterable, Mapping, Sequence, Set
 import ctypes
 from ctypes import wintypes
 from dataclasses import fields, is_dataclass
@@ -13,7 +13,6 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
-import time
 import uuid
 
 import mcp.client.stdio as stdio_client
@@ -51,6 +50,14 @@ from civ5_agent_console.schemas.orchestrator import (
 )
 
 
+from ._layer2_process_guard import (
+    ProcessIdentity,
+    assert_process_tree_identities_exited,
+    capture_process_tree_identities,
+    process_identity_is_alive,
+    terminate_process_identities,
+)
+
 ROOT = Path(__file__).resolve().parents[3]
 SNAPSHOTS = ROOT / "data" / "snapshots"
 TURN45 = SNAPSHOTS / "default_turn45_ambush.json"
@@ -70,19 +77,6 @@ HIDDEN_TOKENS = (
 )
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 SYNCHRONIZE = 0x00100000
-ERROR_NO_MORE_FILES = 18
-
-
-class _ProcessEntry32W(ctypes.Structure):
-    """定义 Toolhelp 进程快照条目，用于检查真实 MCP 进程的后代退出状态。"""
-
-    _fields_ = [
-        ("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
-        ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
-        ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
-        ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", wintypes.LONG),
-        ("dwFlags", wintypes.DWORD), ("szExeFile", wintypes.WCHAR * 260),
-    ]
 
 
 class _DiskAssetStore:
@@ -165,38 +159,23 @@ class _RecordingMcpSession:
         await self.inner.aclose()
 
 
+def _capture_process_tree_identities(process) -> set[ProcessIdentity]:
+    """趁根进程存活时采集创建时间，排除复用父 PID 的历史分支。"""
+    return capture_process_tree_identities(process)
+
+
+async def _assert_process_tree_identities_exited(
+    identities: Iterable[ProcessIdentity], *, timeout_sec: float = 15.0
+) -> None:
+    """在线程中等待原代进程退出，避免同步轮询阻塞异步管道回收。"""
+    await asyncio.to_thread(
+        assert_process_tree_identities_exited, identities, timeout_sec=timeout_sec
+    )
+
+
 def _process_tree_pids(root_pid: int) -> set[int]:
-    """通过 Windows Toolhelp 快照收集真实 MCP 根 PID 及其所有当前后代。"""
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-    kernel.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ProcessEntry32W)]
-    kernel.Process32FirstW.restype = wintypes.BOOL
-    kernel.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ProcessEntry32W)]
-    kernel.Process32NextW.restype = wintypes.BOOL
-    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    snapshot = kernel.CreateToolhelp32Snapshot(2, 0)
-    if snapshot == ctypes.c_void_p(-1).value:
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        entry, parents = _ProcessEntry32W(), {}
-        entry.dwSize = ctypes.sizeof(entry)
-        found = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
-        while found:
-            parents[entry.th32ProcessID] = entry.th32ParentProcessID
-            found = kernel.Process32NextW(snapshot, ctypes.byref(entry))
-        error = ctypes.get_last_error()
-        if error != ERROR_NO_MORE_FILES:
-            raise ctypes.WinError(error)
-        assert root_pid in parents, f"关闭前的进程快照中缺少 MCP 根 PID：{root_pid}"
-        result = {root_pid}
-        while True:
-            expanded = result | {pid for pid, parent in parents.items() if parent in result}
-            if expanded == result:
-                return result
-            result = expanded
-    finally:
-        kernel.CloseHandle(snapshot)
+    """为旧调用方投影经创建时间校验的 PID，清理时仍须使用完整身份。"""
+    return {item.pid for item in capture_process_tree_identities(root_pid)}
 
 
 def _process_is_alive(pid: int) -> bool:
@@ -221,16 +200,6 @@ def _process_is_alive(pid: int) -> bool:
         raise ctypes.WinError(ctypes.get_last_error())
     finally:
         kernel.CloseHandle(handle)
-
-
-async def _assert_process_tree_exited(pids: set[int]) -> None:
-    """以单调时钟最多等待 15 秒，每 30 毫秒确认采集 PID 均已自然退出。"""
-    deadline = time.monotonic() + 15.0
-    alive = sorted(pid for pid in pids if _process_is_alive(pid))
-    while alive and time.monotonic() < deadline:
-        await asyncio.sleep(0.03)
-        alive = sorted(pid for pid in pids if _process_is_alive(pid))
-    assert not alive, f"进程树中仍有存活 PID：{alive}"
 
 
 def _snapshot_inventory() -> tuple[set[str], set[str], set[str]]:
@@ -545,6 +514,7 @@ async def stdio_processes(monkeypatch):
     """捕获 SDK 创建的真实 stdio 子进程，并在失败时仅作有界兜底回收。"""
     processes = []
     kills = []
+    identities: set[ProcessIdentity] = set()
     original_kill = stdio_client._terminate_process_tree
 
     async def count_kill(process):
@@ -559,18 +529,26 @@ async def stdio_processes(monkeypatch):
         """保留 SDK 原始启动逻辑并记录返回的进程对象。"""
         process = await original(*args, **kwargs)
         processes.append(process)
+        identities.update(_capture_process_tree_identities(process))
         return process
 
     monkeypatch.setattr(stdio_client, "_create_platform_compatible_process", capture)
-    yield processes, kills
-    for process in processes:
-        if process.returncode is None:
-            try:
-                await asyncio.wait_for(process.wait(), 2)
-            except TimeoutError:
-                # 仅异常路径兜底，正常路径必须先通过自然退出断言。
-                process.kill()
-                await asyncio.wait_for(process.wait(), 5)
+    yield processes, kills, identities
+    try:
+        for process in processes:
+            if process.returncode is None:
+                identities.update(_capture_process_tree_identities(process))
+                try:
+                    await asyncio.wait_for(process.wait(), 2)
+                except TimeoutError:
+                    # 正常退出已由主体断言，异常时只通过所持对象回收根进程。
+                    process.kill()
+                    await asyncio.wait_for(process.wait(), 5)
+    finally:
+        # 根已退出时仍可能有后代持有管道，终止前由守卫再次核验创建时间。
+        remaining = {item for item in identities if process_identity_is_alive(item)}
+        if remaining:
+            await terminate_process_identities(remaining)
 
 
 @pytest.mark.asyncio
@@ -602,8 +580,7 @@ async def test_real_mock_perception_end_to_end(
         session, assets,
         config=PerceptionServiceConfig(page_size=10),
     )
-    processes, kills = stdio_processes
-    process_pids: set[int] = set()
+    processes, kills, identities = stdio_processes
     close_completed = False
     try:
         status_outcome = await manager.call_tool("get_bridge_status", {"include_end_turn_status": True},
@@ -855,14 +832,14 @@ async def test_real_mock_perception_end_to_end(
 
         assert processes
         for process in processes:
-            process_pids.update(_process_tree_pids(process.pid))
+            identities.update(_capture_process_tree_identities(process))
         await asyncio.wait_for(manager.aclose(), 15.0)
         close_completed = True
         for process in processes:
             await asyncio.wait_for(process.wait(), 10.0)
             assert process.returncode == 0
         assert kills == []
-        await _assert_process_tree_exited(process_pids)
+        await _assert_process_tree_identities_exited(identities)
         assert hashlib.sha256(snapshot.read_bytes()).hexdigest() == snapshot_hash
         assert _snapshot_inventory() == data_before
     finally:
