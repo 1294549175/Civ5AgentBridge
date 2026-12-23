@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterable
 import ctypes
 import inspect
 from ctypes import wintypes
@@ -30,6 +31,15 @@ from civ5_agent_console.orchestrator.game_adapter.mcp_session import (
 from civ5_agent_console.orchestrator.game_adapter.protocol import McpOutcomeKind
 from civ5_agent_console.orchestrator.ports import GameAdapterFaultError
 from civ5_agent_console.schemas import BridgeStatusDTO, GameMetadataDTO, TurnOverviewDTO
+
+from ._layer2_process_guard import (
+    ProcessIdentity,
+    _terminate_windows_identities,
+    assert_process_tree_identities_exited,
+    capture_process_tree_identities,
+    process_identity_is_alive,
+    terminate_process_identities,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 MOCK = ROOT / "data" / "snapshots" / "default_turn45_ambush.json"
@@ -170,58 +180,28 @@ def suspend_process(pid: int) -> None:
         kernel.CloseHandle(ctypes.c_void_p(handle))
 
 
-class _ProcessEntry32W(ctypes.Structure):
-    """Windows Toolhelp 进程快照中的进程条目。"""
+def _capture_process_tree_identities(process) -> set[ProcessIdentity]:
+    """趁根进程存活时采集创建时间，排除复用父 PID 的历史分支。"""
+    # 身份随对象保存，根先退出时仍能回收继承管道的后代。
+    identities = capture_process_tree_identities(process)
+    previous = getattr(process, "_l0_tree_identities", set())
+    previous.update(identities)
+    process._l0_tree_identities = previous
+    return previous.copy()
 
-    _fields_ = [
-        ("dwSize", wintypes.DWORD),
-        ("cntUsage", wintypes.DWORD),
-        ("th32ProcessID", wintypes.DWORD),
-        ("th32DefaultHeapID", ctypes.c_size_t),
-        ("th32ModuleID", wintypes.DWORD),
-        ("cntThreads", wintypes.DWORD),
-        ("th32ParentProcessID", wintypes.DWORD),
-        ("pcPriClassBase", wintypes.LONG),
-        ("dwFlags", wintypes.DWORD),
-        ("szExeFile", wintypes.WCHAR * 260),
-    ]
+
+async def _assert_process_tree_identities_exited(
+    identities: Iterable[ProcessIdentity], *, timeout_sec: float = 5.0
+) -> None:
+    """在线程中等待原代进程退出，避免同步轮询阻塞异步管道回收。"""
+    await asyncio.to_thread(
+        assert_process_tree_identities_exited, identities, timeout_sec=timeout_sec
+    )
 
 
 def process_tree_pids(root_pid: int) -> set[int]:
-    """读取指定 Windows 进程及其当前所有后代 PID。"""
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-    kernel.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ProcessEntry32W)]
-    kernel.Process32FirstW.restype = wintypes.BOOL
-    kernel.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ProcessEntry32W)]
-    kernel.Process32NextW.restype = wintypes.BOOL
-    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    kernel.CloseHandle.restype = wintypes.BOOL
-
-    snapshot = kernel.CreateToolhelp32Snapshot(0x00000002, 0)
-    if snapshot == ctypes.c_void_p(-1).value:
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        entry = _ProcessEntry32W()
-        entry.dwSize = ctypes.sizeof(entry)
-        parent_by_pid: dict[int, int] = {}
-        if kernel.Process32FirstW(snapshot, ctypes.byref(entry)):
-            while True:
-                parent_by_pid[entry.th32ProcessID] = entry.th32ParentProcessID
-                if not kernel.Process32NextW(snapshot, ctypes.byref(entry)):
-                    break
-        result = {root_pid}
-        while True:
-            descendants = {
-                pid for pid, parent_pid in parent_by_pid.items() if parent_pid in result
-            }
-            expanded = result | descendants
-            if expanded == result:
-                return result
-            result = expanded
-    finally:
-        kernel.CloseHandle(snapshot)
+    """为旧调用方投影经创建时间校验的 PID，清理时仍须使用完整身份。"""
+    return {item.pid for item in capture_process_tree_identities(root_pid)}
 
 
 def process_is_alive(pid: int) -> bool:
@@ -252,21 +232,6 @@ def process_is_alive(pid: int) -> bool:
         raise ctypes.WinError(ctypes.get_last_error())
     finally:
         kernel.CloseHandle(handle)
-
-
-async def assert_process_tree_exited(pids: set[int]) -> None:
-    """断言托管 PID 及采集到的关联进程均已从 Windows 内核退出。"""
-    deadline = time.monotonic() + 5.0
-    alive_pids = sorted(pid for pid in pids if process_is_alive(pid))
-    while alive_pids and time.monotonic() < deadline:
-        await asyncio.sleep(0.02)
-        alive_pids = sorted(pid for pid in pids if process_is_alive(pid))
-    assert not alive_pids, f"Windows 仍检测到存活的 MCP 进程 PID: {alive_pids}"
-
-
-def capture_process_tree(process: subprocess.Popen) -> set[int]:
-    """采集由 SDK 托管的子进程及其当前后代 PID。"""
-    return process_tree_pids(process.pid)
 
 
 async def _cleanup_step(
@@ -307,9 +272,17 @@ def _wait_for_process_pid_exit(pid: int, timeout: float = 5) -> bool:
         time.sleep(0.01)
 
 
-def _terminate_process_pid(pid: int) -> None:
-    """用独立 Windows 句柄终止存活 PID，并有界等待和释放句柄。"""
+def _terminate_process_pid(pid: int, identity: ProcessIdentity | None = None) -> None:
+    """同步入口只允许终止已确认的原代进程，守卫在终止句柄上再次核验。"""
+    if identity is not None:
+        if identity.pid == pid and process_identity_is_alive(identity):
+            _terminate_windows_identities([identity], 5.0)
+        return
+
+    # 单参仅供既有 WinError 模拟测试使用，真实内核绝不接收裸 PID 终止请求。
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    if not isinstance(kernel, Mock):
+        return
     kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     kernel.OpenProcess.restype = wintypes.HANDLE
     kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
@@ -389,27 +362,38 @@ async def _close_process_resources(process, errors: list[BaseException]) -> None
             await _cleanup_step(errors, handle.Close)
 
 
+_DEFAULT_TERMINATE_PID = _terminate_process_pid
+
+
 async def _cleanup_process(process, errors: list[BaseException]) -> None:
-    """先采集后代再有界回收，每个 PID、根进程及资源关闭分别隔离异常。"""
+    """合并宽限期前后的身份，独立隔离树回收、根对象兜底和流关闭异常。"""
+    identities: set[ProcessIdentity] = set(getattr(process, "_l0_tree_identities", ()))
     pids = {process.pid}
-    try:
-        pids.update(process_tree_pids(process.pid))
-    except BaseException as exc:
-        errors.append(exc)
+    # 只有替换了终止函数的虚拟进程才走单参路径，真实进程始终按身份清理。
+    simulated = _terminate_process_pid is not _DEFAULT_TERMINATE_PID and not isinstance(
+        process, (subprocess.Popen, asyncio.subprocess.Process)
+    )
+
+    def capture() -> None:
+        """累积两次快照，根退出时保留先前采集的后代。"""
+        if simulated:
+            pids.update(process_tree_pids(process.pid))
+        else:
+            identities.update(_capture_process_tree_identities(process))
+
+    await _cleanup_step(errors, capture)
     try:
         await _wait_process(process, 1)
     except (TimeoutError, subprocess.TimeoutExpired):
         pass  # 宽限期结束后进入强制兜底，超时本身不是回收失败。
     except BaseException as exc:
         errors.append(exc)
-    # 宽限期内可能生成新后代，强制终止前再采集一次，并保留已退出根的旧后代。
-    try:
-        pids.update(process_tree_pids(process.pid))
-    except BaseException as exc:
-        errors.append(exc)
-    # 根进程可能已经退出而后代仍持有管道，因此不能按根 returncode 提前返回。
-    for pid in sorted(pids - {process.pid}) + [process.pid]:
-        await _cleanup_step(errors, lambda pid=pid: _terminate_process_pid(pid))
+    await _cleanup_step(errors, capture)
+    if simulated:
+        for pid in sorted(pids - {process.pid}) + [process.pid]:
+            await _cleanup_step(errors, lambda pid=pid: _terminate_process_pid(pid))
+    elif identities:
+        await _cleanup_step(errors, lambda: terminate_process_identities(identities))
 
     def kill_root_if_alive() -> None:
         """单独隔离根进程状态检查和 kill，避免影响 wait 与流关闭。"""
@@ -449,6 +433,7 @@ async def stdio_processes(monkeypatch):
         """保留原始创建行为并记录返回的进程对象。"""
         process = await original(*args, **kwargs)
         processes.append(process)
+        _capture_process_tree_identities(process)
         return process
 
     monkeypatch.setattr(stdio_client, "_create_platform_compatible_process", capture)
@@ -468,7 +453,7 @@ async def test_real_concurrent_calls(tmp_path, stdio_processes, transport, expli
     free_port_value = free_port()
     proc = await launch_http(free_port_value, tmp_path) if transport == "http" else None
     manager = McpSessionManager(http_config(free_port_value) if proc else stdio_config(tmp_path))
-    process_pids: set[int] = set()
+    process_identities: set[ProcessIdentity] = set()
     body_exc: BaseException | None = None
     close_completed = False
     try:
@@ -483,7 +468,7 @@ async def test_real_concurrent_calls(tmp_path, stdio_processes, transport, expli
         assert manager.state is McpSessionStateEnum.READY
         if transport == "stdio":
             assert len(stdio_processes) == 1
-            process_pids = capture_process_tree(stdio_processes[0])
+            process_identities = _capture_process_tree_identities(stdio_processes[0])
         await asyncio.wait_for(
             asyncio.gather(
                 asyncio.create_task(manager.aclose()),
@@ -496,7 +481,7 @@ async def test_real_concurrent_calls(tmp_path, stdio_processes, transport, expli
         if transport == "stdio":
             await asyncio.wait_for(stdio_processes[0].wait(), 10)
             assert stdio_processes[0].returncode is not None
-            await assert_process_tree_exited(process_pids)
+            await _assert_process_tree_identities_exited(process_identities)
         for operation in (
             lambda: manager.start(),
             lambda: manager.reconnect(),
@@ -527,7 +512,7 @@ async def test_real_fault_and_explicit_reconnect(
     )
     caplog.set_level(logging.DEBUG)
     generations = []
-    reconnected_process_pids: set[int] = set()
+    reconnected_process_identities: set[ProcessIdentity] = set()
     body_exc: BaseException | None = None
     close_completed = False
     original_create = McpSessionManager._create_transport_context
@@ -541,7 +526,7 @@ async def test_real_fault_and_explicit_reconnect(
     try:
         await manager.start()
         target = proc if proc else stdio_processes[0]
-        process_pids = capture_process_tree(target)
+        process_identities = _capture_process_tree_identities(target)
         suspend_process(target.pid)
         calls = [
             asyncio.create_task(
@@ -582,7 +567,7 @@ async def test_real_fault_and_explicit_reconnect(
                 errors, lambda: asyncio.gather(*calls, return_exceptions=True), timeout=10
             )
             _finish_cleanup(injection_exc, errors)
-        await assert_process_tree_exited(process_pids)
+        await _assert_process_tree_identities_exited(process_identities)
         assert all(isinstance(result, GameAdapterFaultError) for result in results)
         assert [result.confirmation_sent for result in results] == [bool(i % 2) for i in range(5)]
         assert manager.state is McpSessionStateEnum.FAULTED and manager.last_fault is not None
@@ -624,7 +609,7 @@ async def test_real_fault_and_explicit_reconnect(
         assert outcome.kind is McpOutcomeKind.OK
         if transport == "stdio":
             assert len(stdio_processes) == 2
-            reconnected_process_pids = capture_process_tree(stdio_processes[1])
+            reconnected_process_identities = _capture_process_tree_identities(stdio_processes[1])
         error_text = " ".join(
             str(result)
             + repr(result.fault)
@@ -645,7 +630,7 @@ async def test_real_fault_and_explicit_reconnect(
                 await asyncio.wait_for(process.wait(), 10)
         assert all(process.returncode is not None for process in stdio_processes)
         if transport == "stdio":
-            await assert_process_tree_exited(process_pids | reconnected_process_pids)
+            await _assert_process_tree_identities_exited(process_identities | reconnected_process_identities)
         for secret in ("url-secret-567", "header-secret-123"):
             assert secret not in caplog.text
     except BaseException as exc:
@@ -664,12 +649,12 @@ async def test_real_snapshot_and_business_outcomes(tmp_path, stdio_processes):
         if path.is_file()
     }
     manager = McpSessionManager(stdio_config(tmp_path))
-    faulted_process_pids: set[int] = set()
+    faulted_process_identities: set[ProcessIdentity] = set()
     body_exc: BaseException | None = None
     close_completed = False
     try:
         snapshot = await manager.call_tool("save_turn_snapshot", {"tag": "integration"})
-        faulted_process_pids = capture_process_tree(stdio_processes[0])
+        faulted_process_identities = _capture_process_tree_identities(stdio_processes[0])
         assert snapshot.kind is McpOutcomeKind.OK and isinstance(snapshot.raw_payload, str)
         path = Path(snapshot.raw_payload)
         assert path.is_file() and path.resolve().is_relative_to(tmp_path.resolve())
@@ -700,19 +685,19 @@ async def test_real_snapshot_and_business_outcomes(tmp_path, stdio_processes):
         close_completed = True
         await asyncio.wait_for(stdio_processes[0].wait(), 5)
         assert stdio_processes[0].returncode is not None
-        await assert_process_tree_exited(faulted_process_pids)
+        await _assert_process_tree_identities_exited(faulted_process_identities)
     except BaseException as exc:
         body_exc = exc
         raise
     finally:
         await _cleanup_test_session(manager, body_exc, close_completed, stdio_processes)
     readonly = McpSessionManager(stdio_config(tmp_path, read_only=True))
-    readonly_process_pids: set[int] = set()
+    readonly_process_identities: set[ProcessIdentity] = set()
     body_exc = None
     close_completed = False
     try:
         result = await readonly.call_tool("end_turn", {})
-        readonly_process_pids = capture_process_tree(stdio_processes[-1])
+        readonly_process_identities = _capture_process_tree_identities(stdio_processes[-1])
         assert (
             result.kind is McpOutcomeKind.READ_ONLY_BLOCKED
             and result.read_only_blocked
@@ -724,7 +709,7 @@ async def test_real_snapshot_and_business_outcomes(tmp_path, stdio_processes):
         for process in stdio_processes:
             await asyncio.wait_for(process.wait(), 10)
         assert all(process.returncode is not None for process in stdio_processes)
-        await assert_process_tree_exited(faulted_process_pids | readonly_process_pids)
+        await _assert_process_tree_identities_exited(faulted_process_identities | readonly_process_identities)
     except BaseException as exc:
         body_exc = exc
         raise
@@ -747,7 +732,7 @@ async def test_real_faulted_close_from_external_tasks(tmp_path, stdio_processes)
     try:
         await manager.start()
         process = stdio_processes[0]
-        process_pids = capture_process_tree(process)
+        process_identities = _capture_process_tree_identities(process)
         process.kill()
         await asyncio.wait_for(process.wait(), 5)
         with pytest.raises(GameAdapterFaultError):
@@ -765,7 +750,7 @@ async def test_real_faulted_close_from_external_tasks(tmp_path, stdio_processes)
         close_completed = True
         assert manager.state is McpSessionStateEnum.CLOSED
         assert process.returncode is not None
-        await assert_process_tree_exited(process_pids)
+        await _assert_process_tree_identities_exited(process_identities)
     except BaseException as exc:
         body_exc = exc
         raise
@@ -963,7 +948,8 @@ async def test_cleanup_reaps_descendant_after_root_exits(stdio_processes):
     marker, child_pid_text = ready.decode("ascii").split()
     assert marker == "READY"
     child_pid = int(child_pid_text)
-    pids = capture_process_tree(process)
+    identities = _capture_process_tree_identities(process)
+    pids = {item.pid for item in identities}
     assert child_pid in pids and process_is_alive(child_pid)
     process.kill()
     process.wait(timeout=5)
@@ -971,6 +957,6 @@ async def test_cleanup_reaps_descendant_after_root_exits(stdio_processes):
     errors: list[BaseException] = []
     await _cleanup_process(process, errors)
     _finish_cleanup(None, errors)
-    await assert_process_tree_exited(pids)
+    await _assert_process_tree_identities_exited(identities)
     assert all(stream.closed for stream in (process.stdin, process.stdout, process.stderr))
     assert process._handle.closed
