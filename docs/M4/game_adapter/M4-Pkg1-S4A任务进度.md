@@ -90,7 +90,7 @@ flowchart LR
 | **`E6`** | **中文注释规范与历史评审闭环审计** | `E5` | **`S4A-AC-10`** | 核验全部 `orchestrator/game_adapter/**/*.py` 源码与 `tests/run_m4pkg1_tests.py` 100% AST 中文 docstring 覆盖率 + 人工语义审阅（职责、原因、依赖红线，禁空壳注释）；核验 `Plan` / `S1` / `S2` / `S3` 审批与独立跨模型评审/整改 `PASS` 全链路可追溯证据 | 轻量~中等 | 语义抽检空壳注释时可自主扩样覆检 | `✅ 通过` |
 | **`E7`** | **五命令同会话总跑与候审包锁定** | `E6` | **`S4A-AC-11`** | 在固定 `$s4aCand` 上同一 PowerShell 会话依次执行 `C0` → `C1`/`C2`/`C3+`/`C3-`/`C4` → `H1`；验证原样 `python` 自动切入 `.venv`、`C1`/`C2`/`C4` 节点零差集（总数 `3745 + N`）、`C3+` 实质命中并执行 `>= N > 0` 项、`C3-` 非零退出仅由 pytest 退出码 5 零匹配归一化、模拟六子进程回归汇总（顺序/参数/全成功/任一失败/缺脚本/主入口短路/退出码汇总）、零警告与零残留；汇总 §六 证据索引并锁定候审包交付 `V1` | 中等 | 全量证据交叉对账需零误差，可自主增加汇总自检轮次 | `✅ 通过` |
 | **`V1`** | **独立只读全量验收** | `E7` | **`S4A-AC-12`** | 在固定 `$s4aCand` SHA 上独立只读完整重验 `C0` ~ `H1`，逐项复核 `S4A-AC-01` ~ `S4A-AC-12` 及 `S4A-AC-13` 前置条件、全部 `S4A-D3` 授权差异、写权限边界（含核对本进度文档仅改获准记录区域、冻结锚点段零改动）及 `P1-CR-02`/`P1-CR-03` 审计材料，输出逐条 `PASS` / `REJECT`（遵循 `S4A-D4` 自主组织）；任一 `REJECT` 按受控返工回退 `E1` | 偏重（全量重验与逐条裁定） | 遵循 `S4A-D4`，由验收会话自主决定是否引入多视角或独立交叉复核 | `✅ 通过`（新候选 `$s4aCand = fe8d791651514ad649ff053ffb525a371a3206e1` 独立同会话 PID `34540` 五命令重跑与全条款核验全部 `PASS`；`S4A-AC-01~12` 全 `PASS`，`S4A-AC-13` 前置满足，允许进入 `Z1`） |
-| **`Z1`** | **总结签收、授权回写、`H1Z` 守卫与交接 `S4-B`** | `V1`（全量 `PASS`） | **`S4A-AC-13`** | 确认候选版无漂移，完成 `S4-A` 专项签收、包级 `M4-Pkg1验收要求.md` §四 授权单元格回写、包级 `M4-Pkg1任务进度.md` 看板/阶段行/清单/§七 交接窗口更新；执行 **`H1Z` 回写后守卫**；最终签结 `S4A-AC-13`（无上位映射，专项闭环条款）；交付 `S4-B` 交接包与 `P1-CR-03` 双重冲突说明 | 轻量~中等 | 回写包级文档后务必逐行核验 `H1Z` 三文档差异基线，防止误改冻结区 | `⏳ 待验收`（前置已满足，允许进入 `Z1`，`H1Z` `⏳ 待验收`） |
+| **`Z1`** | **总结签收、授权回写、`H1Z` 守卫与交接 `S4-B`** | `V1`（全量 `PASS`） | **`S4A-AC-13`** | 确认候选版无漂移，完成 `S4-A` 专项签收、包级 `M4-Pkg1验收要求.md` §四 授权单元格回写、包级 `M4-Pkg1任务进度.md` 看板/阶段行/清单/§七 交接窗口更新；执行 **`H1Z` 回写后守卫**；最终签结 `S4A-AC-13`（无上位映射，专项闭环条款）；交付 `S4-B` 交接包与 `P1-CR-03` 双重冲突说明 | 轻量~中等 | 回写包级文档后务必逐行核验 `H1Z` 三文档差异基线，防止误改冻结区 | `✅ 通过`（候选版 `$s4aCand = fe8d791651514ad649ff053ffb525a371a3206e1` 零漂移，三份获准文档按 `S4A-D5` 完成精确回写，`H1Z` 回写后终审守卫 `PASS`，`S4A-AC-13` 最终签结 `PASS`，`S4-B` 交接包与 `P1-CR-03` 双重冲突说明已交付，`S4-B` 启动前须取得用户书面裁定） |
 
 ---
 
@@ -138,23 +138,23 @@ flowchart LR
 ### 4.1 S4-A 专项验收签收台账（`S4A-AC-01` ~ `S4A-AC-13`）
 
 > 所有实际签收结论与证据编号均登记于本表；[`M4-Pkg1-S4A验收要求.md`](M4-Pkg1-S4A验收要求.md) 整文件冻结，不设签收状态填写栏。
-> 新候选 `fe8d791` 已完成 `V1` 独立全量验收（`AC-01~12` 全部 `PASS`、`AC-13` 前置满足并放行 `Z1`，见 `Session 11` 与 `EV-V1R-4`、`EV-V1R-5`）。原候选 `7eda3dc` 首轮 `AC-01~10` `PASS`、`AC-11~12` `REJECT`，见 `Session 9` 和 `EV-V1-1` 至 `EV-V1-5`。
+> 新候选 `fe8d791` 已完成 `V1` 独立全量验收（`AC-01~12` 全部 `PASS`、`AC-13` 前置满足并放行 `Z1`，见 `Session 11` 与 `EV-V1R-4`、`EV-V1R-5`）。原候选 `7eda3dc` 首轮 `AC-01~10` `PASS`、`AC-11~12` `REJECT`，见 `Session 9` 和 `EV-V1-1` 至 `EV-V1-5`。 Z1 已完成三文档授权回写、H1Z 终审守卫 PASS 与 S4A-AC-01~13 全部终审签结（见 Session 12 与 EV-Z1-PRE、EV-Z1-WB、EV-Z1-H1Z）。
 
 | 专项编号 | 验收条款概要 | 上位映射 | 唯一主责阶段 | E 阶段自测状态 | V1 独立判定（`PASS` / `REJECT`） | Z1 最终签结 | 证据索引 ID |
 | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`S4A-AC-01`** | AST 静态红线、层间单向依赖、零 `fakes/` 与零急切加载 | `AC-01`（S4-A 部分） | `E1` | `✅ 通过` | `PASS` | `⏳ 待验收` | `EV-E1-AC01`、`EV-V1-2`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5` |
-| **`S4A-AC-02`** | 三大对外端口逐符号对齐（3 同步+7 异步）、2 快照扩展与非法配置 | `AC-02` | `E1` | `✅ 通过` | `PASS` | `⏳ 待验收` | `EV-E1-AC02`、`EV-V1-2`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5` |
-| **`S4A-AC-03`** | Layer 0 双传输单协程 Owner Task、并发串行、跨 Task 幂等关闭与零孤儿 | `AC-03` | `E2` | `✅ 通过` | `PASS` | `⏳ 待验收` | `EV-E2-AC03-UNIT, EV-E2-AC03-REAL`、`EV-V1-2`、`EV-R1-1`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5` |
-| **`S4A-AC-04`** | Layer 0 正常 DTO + 四类受控业务门控态（含第四类 3 样本）、自愈/故障分层与脱敏 | `AC-04` | `E2` | `✅ 通过` | `PASS` | `⏳ 待验收` | `EV-E2-AC04-DTO, EV-E2-AC04-FAULT, EV-E2-AC04-REDACT`、`EV-V1-2`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5` |
-| **`S4A-AC-05`** | Layer 1 五类短码、六种城邦前缀、升级箭头、未知人口、粘性、迷雾、旧资产拒绝与 D1 覆盖 | `AC-05` | `E3` | `✅ 通过` | `PASS` | `⏳ 待验收` | `EV-E3-AC05-CODE, EV-E3-AC05-D1, EV-E3-AC05-FOG, EV-E3-AC05-LEGACY`、`EV-V1-2`、`EV-R1-1`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5` |
-| **`S4A-AC-06`** | Layer 1 分页 `<=400`、双视口 PNG、8 叠加层、3 边河流、零 HUD、迷雾遮罩、落盘与存活快照 | `AC-06` | `E3` | `✅ 通过` | `PASS` | `⏳ 待验收` | `EV-E3-AC06-PAGE, EV-E3-AC06-RENDER, EV-E3-AC06-MASK, EV-E3-AC06-ASSET, EV-E3-AC06-SURVIVAL, EV-E3-AC06-REAL`、`EV-V1-2`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5` |
-| **`S4A-AC-07`** | Layer 2 通道 A 真 MOCK 同步、战术 0/1/16/17 边界、24 类阻塞与占领、四态收尾与快照零污染 | `AC-07` | `E4` | `✅ 通过` | `PASS` | `⏳ 待验收` | `EV-E4-AC07-SNAPSHOT, EV-E4-AC07-SYNC, EV-E4-AC07-TACTICAL, EV-E4-AC07-BLOCKERS, EV-E4-AC07-TAIL-PAYLOAD, EV-E4-AC07-FOUR-STATES, EV-E4-AC07-ENDTURN, EV-E4-ENTITY-ISOLATION`、`EV-V1-3`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5` |
-| **`S4A-AC-08`** | Layer 2 通道 A 13 类/26 路/8 域写确认、零授权耦合、两阶段故障（含 `AC-04` 迁入项）与零重放 | `AC-08` | `E4` | `✅ 通过` | `PASS` | `⏳ 待验收` | `EV-E4-AC08-ROUTES, EV-E4-AC08-PRECHECK, EV-E4-AC08-CONFIRM, EV-E4-AC08-FAULT-FIRST, EV-E4-AC08-FAULT-SECOND, EV-E4-AC08-MIGRATED, EV-E4-AC08-REAL, EV-E4-AC08-RECEIPTS`、`EV-V1-3`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5` |
-| **`S4A-AC-09`** | Layer 2 通道 B 双角色共享 27 项白名单、25 项真 `--read-only`、恶意询价抓包隔离与自愈回执 | `AC-09` | `E5` | `✅ 通过` | `PASS` | `⏳ 待验收` | `EV-E5-CATALOG, EV-E5-BOUNDARY, EV-E5-DEAL-MEMORY, EV-E5-READONLY, EV-E5-REAL-DEAL-MAP, EV-E5-MAP-RECEIPTS, EV-E5-CROSS`、`EV-V1-3`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5` |
-| **`S4A-AC-10`** | 全源码与运行器 100% AST 中文 docstring + 语义审阅、Plan/S1/S2/S3 评审闭环可追溯 | `AC-10` | `E6` | `✅ 通过` | `PASS` | `⏳ 待验收` | `EV-E6-AST, EV-E6-SEM-L0, EV-E6-SEM-L1, EV-E6-SEM-L2A, EV-E6-SEM-L2B, EV-E6-SEM-L2C, EV-E6-HISTORY`、`EV-V1-4`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5` |
-| **`S4A-AC-11`** | `.venv` 自举、C1~C4 五命令同会话实测、`3745 + N` 零差集、C3+/C3- 与模拟六子进程回归汇总 | `AC-11`（S4-A 部分） | `E7` | `✅ 通过` | `PASS` | `⏳ 待验收` | `EV-E7-C0, EV-E7-MATRIX, EV-E7-NODES, EV-E7-FILTER, EV-E7-MOCK, EV-E7-H1`、`EV-V1-1, EV-V1-2, EV-V1-4`、`EV-R1-1`、`EV-R1-3A`、`EV-V1R-4`、`EV-V1R-5` |
-| **`S4A-AC-12`** | S4-A 局部基线保护（`$e0StrictRefreeze`/受审零漂移/零 `??`/零残留）与 `P1-CR-02`/`P1-CR-03` 审计准备 | `AC-12`（仅局部准备，**严禁代签**） | `V1` | —（由 V1 主责） | `PASS` | `⏳ 待验收` | `EV-V1-2, EV-V1-4, EV-V1-5`、`EV-R1-1`、`EV-R1-2`、`EV-R1-3A`、`EV-V1R-4`、`EV-V1R-5` |
-| **`S4A-AC-13`** | S4-A 候选版零漂移确认、授权回写包级文档、`H1Z` 回写后守卫与 `S4-B` 交接闭环 | 无上位映射（专项闭环条款） | `Z1` | —（V1 验前置） | `⏳ 待验收`（前置条件已全部满足，允许进入 `Z1`，不代签 `AC-13`） | `⏳ 待验收` | `EV-V1-4`、`EV-R1-3A`、`EV-V1R-4`、`EV-V1R-5` |
+| **`S4A-AC-01`** | AST 静态红线、层间单向依赖、零 `fakes/` 与零急切加载 | `AC-01`（S4-A 部分） | `E1` | `✅ 通过` | `PASS` | `PASS` | `EV-E1-AC01`、`EV-V1-2`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5`、`EV-Z1-WB`、`EV-Z1-H1Z` |
+| **`S4A-AC-02`** | 三大对外端口逐符号对齐（3 同步+7 异步）、2 快照扩展与非法配置 | `AC-02` | `E1` | `✅ 通过` | `PASS` | `PASS` | `EV-E1-AC02`、`EV-V1-2`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5`、`EV-Z1-WB`、`EV-Z1-H1Z` |
+| **`S4A-AC-03`** | Layer 0 双传输单协程 Owner Task、并发串行、跨 Task 幂等关闭与零孤儿 | `AC-03` | `E2` | `✅ 通过` | `PASS` | `PASS` | `EV-E2-AC03-UNIT, EV-E2-AC03-REAL`、`EV-V1-2`、`EV-R1-1`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5`、`EV-Z1-WB`、`EV-Z1-H1Z` |
+| **`S4A-AC-04`** | Layer 0 正常 DTO + 四类受控业务门控态（含第四类 3 样本）、自愈/故障分层与脱敏 | `AC-04` | `E2` | `✅ 通过` | `PASS` | `PASS` | `EV-E2-AC04-DTO, EV-E2-AC04-FAULT, EV-E2-AC04-REDACT`、`EV-V1-2`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5`、`EV-Z1-WB`、`EV-Z1-H1Z` |
+| **`S4A-AC-05`** | Layer 1 五类短码、六种城邦前缀、升级箭头、未知人口、粘性、迷雾、旧资产拒绝与 D1 覆盖 | `AC-05` | `E3` | `✅ 通过` | `PASS` | `PASS` | `EV-E3-AC05-CODE, EV-E3-AC05-D1, EV-E3-AC05-FOG, EV-E3-AC05-LEGACY`、`EV-V1-2`、`EV-R1-1`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5`、`EV-Z1-WB`、`EV-Z1-H1Z` |
+| **`S4A-AC-06`** | Layer 1 分页 `<=400`、双视口 PNG、8 叠加层、3 边河流、零 HUD、迷雾遮罩、落盘与存活快照 | `AC-06` | `E3` | `✅ 通过` | `PASS` | `PASS` | `EV-E3-AC06-PAGE, EV-E3-AC06-RENDER, EV-E3-AC06-MASK, EV-E3-AC06-ASSET, EV-E3-AC06-SURVIVAL, EV-E3-AC06-REAL`、`EV-V1-2`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5`、`EV-Z1-WB`、`EV-Z1-H1Z` |
+| **`S4A-AC-07`** | Layer 2 通道 A 真 MOCK 同步、战术 0/1/16/17 边界、24 类阻塞与占领、四态收尾与快照零污染 | `AC-07` | `E4` | `✅ 通过` | `PASS` | `PASS` | `EV-E4-AC07-SNAPSHOT, EV-E4-AC07-SYNC, EV-E4-AC07-TACTICAL, EV-E4-AC07-BLOCKERS, EV-E4-AC07-TAIL-PAYLOAD, EV-E4-AC07-FOUR-STATES, EV-E4-AC07-ENDTURN, EV-E4-ENTITY-ISOLATION`、`EV-V1-3`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5`、`EV-Z1-WB`、`EV-Z1-H1Z` |
+| **`S4A-AC-08`** | Layer 2 通道 A 13 类/26 路/8 域写确认、零授权耦合、两阶段故障（含 `AC-04` 迁入项）与零重放 | `AC-08` | `E4` | `✅ 通过` | `PASS` | `PASS` | `EV-E4-AC08-ROUTES, EV-E4-AC08-PRECHECK, EV-E4-AC08-CONFIRM, EV-E4-AC08-FAULT-FIRST, EV-E4-AC08-FAULT-SECOND, EV-E4-AC08-MIGRATED, EV-E4-AC08-REAL, EV-E4-AC08-RECEIPTS`、`EV-V1-3`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5`、`EV-Z1-WB`、`EV-Z1-H1Z` |
+| **`S4A-AC-09`** | Layer 2 通道 B 双角色共享 27 项白名单、25 项真 `--read-only`、恶意询价抓包隔离与自愈回执 | `AC-09` | `E5` | `✅ 通过` | `PASS` | `PASS` | `EV-E5-CATALOG, EV-E5-BOUNDARY, EV-E5-DEAL-MEMORY, EV-E5-READONLY, EV-E5-REAL-DEAL-MAP, EV-E5-MAP-RECEIPTS, EV-E5-CROSS`、`EV-V1-3`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5`、`EV-Z1-WB`、`EV-Z1-H1Z` |
+| **`S4A-AC-10`** | 全源码与运行器 100% AST 中文 docstring + 语义审阅、Plan/S1/S2/S3 评审闭环可追溯 | `AC-10` | `E6` | `✅ 通过` | `PASS` | `PASS` | `EV-E6-AST, EV-E6-SEM-L0, EV-E6-SEM-L1, EV-E6-SEM-L2A, EV-E6-SEM-L2B, EV-E6-SEM-L2C, EV-E6-HISTORY`、`EV-V1-4`、`EV-R1-2`、`EV-V1R-4`、`EV-V1R-5`、`EV-Z1-WB`、`EV-Z1-H1Z` |
+| **`S4A-AC-11`** | `.venv` 自举、C1~C4 五命令同会话实测、`3745 + N` 零差集、C3+/C3- 与模拟六子进程回归汇总 | `AC-11`（S4-A 部分） | `E7` | `✅ 通过` | `PASS` | `PASS` | `EV-E7-C0, EV-E7-MATRIX, EV-E7-NODES, EV-E7-FILTER, EV-E7-MOCK, EV-E7-H1`、`EV-V1-1, EV-V1-2, EV-V1-4`、`EV-R1-1`、`EV-R1-3A`、`EV-V1R-4`、`EV-V1R-5`、`EV-Z1-WB`、`EV-Z1-H1Z` |
+| **`S4A-AC-12`** | S4-A 局部基线保护（`$e0StrictRefreeze`/受审零漂移/零 `??`/零残留）与 `P1-CR-02`/`P1-CR-03` 审计准备 | `AC-12`（仅局部准备，**严禁代签**） | `V1` | —（由 V1 主责） | `PASS` | `PASS` | `EV-V1-2, EV-V1-4, EV-V1-5`、`EV-R1-1`、`EV-R1-2`、`EV-R1-3A`、`EV-V1R-4`、`EV-V1R-5`、`EV-Z1-WB`、`EV-Z1-H1Z` |
+| **`S4A-AC-13`** | S4-A 候选版零漂移确认、授权回写包级文档、`H1Z` 回写后守卫与 `S4-B` 交接闭环 | 无上位映射（专项闭环条款） | `Z1` | —（V1 验前置） | `⏳ 待验收`（前置条件已全部满足，允许进入 `Z1`，不代签 `AC-13`） | `PASS` | `EV-V1-4`、`EV-R1-3A`、`EV-V1R-4`、`EV-V1R-5`、`EV-Z1-PRE`、`EV-Z1-WB`、`EV-Z1-H1Z` |
 
 ### 4.2 包级 [`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md) §四 12 条固定回写目标表（仅 `Z1` 执行）
 
@@ -166,18 +166,18 @@ flowchart LR
 
 | 包级验收编号 | 所属验收批次 | 关联 S4-A 条款 | `Z1` 固定回写目标状态 | 回写状态与校验备注 |
 | :---: | :---: | :---: | :---: | :--- |
-| **`AC-01`** | `S4-A` / `S4-B` | `S4A-AC-01` | `🔶 S4-A 分项通过（待 S4-B）` | ⏳ 待 Z1 回写（过渡状态，由 `S4-B` 翻转 `✅ 通过`） |
-| **`AC-02`** | `S4-A` | `S4A-AC-02` | `✅ 通过` | ⏳ 待 Z1 回写 |
-| **`AC-03`** | `S4-A` | `S4A-AC-03` | `✅ 通过` | ⏳ 待 Z1 回写 |
-| **`AC-04`** | `S4-A` | `S4A-AC-04` | `✅ 通过` | ⏳ 待 Z1 回写 |
-| **`AC-05`** | `S4-A` | `S4A-AC-05` | `✅ 通过` | ⏳ 待 Z1 回写 |
-| **`AC-06`** | `S4-A` | `S4A-AC-06` | `✅ 通过` | ⏳ 待 Z1 回写 |
-| **`AC-07`** | `S4-A` | `S4A-AC-07` | `✅ 通过` | ⏳ 待 Z1 回写 |
-| **`AC-08`** | `S4-A` | `S4A-AC-08` | `✅ 通过` | ⏳ 待 Z1 回写 |
-| **`AC-09`** | `S4-A` | `S4A-AC-09` | `✅ 通过` | ⏳ 待 Z1 回写 |
-| **`AC-10`** | `S4-A` | `S4A-AC-10` | `✅ 通过` | ⏳ 待 Z1 回写 |
-| **`AC-11`** | `S4-A` / `S4-B` | `S4A-AC-11` | `🔶 S4-A 分项通过（待 S4-B）` | ⏳ 待 Z1 回写（过渡状态，由 `S4-B` 翻转 `✅ 通过`） |
-| **`AC-12`** | `S4-B` / `S5` | `S4A-AC-12`（仅局部准备） | `⏳ 待验收` | 保持不动（`S4-A` 严禁代签 `AC-12`） |
+| **`AC-01`** | `S4-A` / `S4-B` | `S4A-AC-01` | `🔶 S4-A 分项通过（待 S4-B）` | `✅ 通过`（Z1 已按 `S4A-D5` 回写阶段过渡状态 `🔶 S4-A 分项通过（待 S4-B）`，经 `Z1-1` 与 `H1Z` 校验零越界，待 `S4-B` 翻转 `✅ 通过`） |
+| **`AC-02`** | `S4-A` | `S4A-AC-02` | `✅ 通过` | `✅ 通过`（Z1 已按 `S4A-D5` 回写 `✅ 通过`，经 `Z1-1` 与 `H1Z` 校验零越界） |
+| **`AC-03`** | `S4-A` | `S4A-AC-03` | `✅ 通过` | `✅ 通过`（Z1 已按 `S4A-D5` 回写 `✅ 通过`，经 `Z1-1` 与 `H1Z` 校验零越界） |
+| **`AC-04`** | `S4-A` | `S4A-AC-04` | `✅ 通过` | `✅ 通过`（Z1 已按 `S4A-D5` 回写 `✅ 通过`，经 `Z1-1` 与 `H1Z` 校验零越界） |
+| **`AC-05`** | `S4-A` | `S4A-AC-05` | `✅ 通过` | `✅ 通过`（Z1 已按 `S4A-D5` 回写 `✅ 通过`，经 `Z1-1` 与 `H1Z` 校验零越界） |
+| **`AC-06`** | `S4-A` | `S4A-AC-06` | `✅ 通过` | `✅ 通过`（Z1 已按 `S4A-D5` 回写 `✅ 通过`，经 `Z1-1` 与 `H1Z` 校验零越界） |
+| **`AC-07`** | `S4-A` | `S4A-AC-07` | `✅ 通过` | `✅ 通过`（Z1 已按 `S4A-D5` 回写 `✅ 通过`，经 `Z1-1` 与 `H1Z` 校验零越界） |
+| **`AC-08`** | `S4-A` | `S4A-AC-08` | `✅ 通过` | `✅ 通过`（Z1 已按 `S4A-D5` 回写 `✅ 通过`，经 `Z1-1` 与 `H1Z` 校验零越界） |
+| **`AC-09`** | `S4-A` | `S4A-AC-09` | `✅ 通过` | `✅ 通过`（Z1 已按 `S4A-D5` 回写 `✅ 通过`，经 `Z1-1` 与 `H1Z` 校验零越界） |
+| **`AC-10`** | `S4-A` | `S4A-AC-10` | `✅ 通过` | `✅ 通过`（Z1 已按 `S4A-D5` 回写 `✅ 通过`，经 `Z1-1` 与 `H1Z` 校验零越界） |
+| **`AC-11`** | `S4-A` / `S4-B` | `S4A-AC-11` | `🔶 S4-A 分项通过（待 S4-B）` | `✅ 通过`（Z1 已按 `S4A-D5` 回写阶段过渡状态 `🔶 S4-A 分项通过（待 S4-B）`，经 `Z1-1` 与 `H1Z` 校验零越界，待 `S4-B` 翻转 `✅ 通过`） |
+| **`AC-12`** | `S4-B` / `S5` | `S4A-AC-12`（仅局部准备） | `⏳ 待验收` | 保持 `⏳ 待验收` 原样不动（经 `Z1-1` 与 `H1Z` 校验零改动，`S4-A` 严禁代签 `AC-12`） |
 
 ---
 
@@ -311,6 +311,9 @@ flowchart LR
 | `EV-R1-3A` | `R1-3A` / E7、AC-11~13 前置 | `fe8d791` | `pwsh` PID `30872`，`C0 → C1 → C2 → C3+ → C3- → C4 → H1 A/B/C` | 依次 `0/0/0/0/1/0/0/0/0`。C1/C2/C4 各 `3814 passed` / 51 文件，六方向零差集。C3+ `3 passed`，C3- 零匹配 `5→1` | `f040057` / `5140ae8` `PASS`，零警告，`data/` 263 文件零写入，独立 MCP 0 | `C:\Users\Chen\AppData\Local\Temp\Civ5AgentBridge-S4A-R1-20261223\R1-3A` 下 `r1_3a_summary.json` SHA-256 `BFCE8AF5438E6BA10E26652C5B7B6F90F5128848227B0F36E7DF28C74EE73F0B`、`SHA256SUMS.txt` SHA-256 `C138411D107E4383430A75803316F3F3ACD6E8A652EA82533550E722492ECE41` | `PASS` |
 | `EV-V1R-4` | `R1-4` / `V1` / AC-01~12 全量重跑及 AC-13 前置取证 | `fe8d791` | 独立 V1 单会话 PID `34540`，按五命令矩阵完成 `C0 → C1 → C2 → C3+ → C3- → C4`，并执行 `H1 A/B/C` | 退出码依次 `0/0/0/0/1/0`。C1/C2/C4 各 `3814 passed`，51 文件，六方向零差集；C3+ `3 passed`；C3- 零匹配 `5→1`；H1 `0/0/0` | `e46a4c0` / `13ec999` `PASS`，零警告，逐条裁定见 `EV-V1R-5`，`data/` 263 文件零写入，独立 MCP 0 | `C:\Users\Chen\AppData\Local\Temp\Civ5AgentBridge-S4A-R1-20261223\R1-4`；`r1_4_summary.json` SHA-256 `5E960D2D8D54AD0D48755A53CA402F4117A3302D1DA880FF43342D750DCF2813`；`SHA256SUMS.txt` SHA-256 `79593481DF03B75B98A11E6D0186B767827A83E6C33B7D88094E9B1422524155` | `PASS` |
 | `EV-V1R-5` | `R1-5` / `V1` / AC-01~12 与 AC-13 前置 | `fe8d791` | `R1-5` 整改执行与异构复验，14 项进程守卫探针、8 项 L0/L1 防历史掩盖探针及后置 `H1 A/B/C` | `PASS`；`S4A-AC-01~12` 全 `PASS`，`AC-13` 前置满足；14/14、8/8 全绿；H1 `0/0/0` | `119aca7` / `eb6001e` `REJECT`，补齐证据后 `4e6f1fb` / `d2aacf1` `PASS`；`P1-CR-03` 保持未解决，未代签 `AC-13`、`Z1` 或包级 `AC-12` | `C:\Users\Chen\AppData\Local\Temp\Civ5AgentBridge-S4A-R1-20261223\R1-5`；`r1_5_verdict.json` SHA-256 `D4F03CF20969411F376051332D035E05B5209CCEC2838CE332B1062ECEB4C6DA`；`r1_5_remediation_audit.json` SHA-256 `EC68990CDE44643A66872C0819F9ABAFB1580BED52A675E8C9F88288CC5B0F30`；`SHA256SUMS.txt` SHA-256 `FEE0BAB8EE96443D5ECF54F10ED3EF49BAB599787B93AA365527DF7214D17718` | `PASS` |
+| `EV-Z1-PRE` | `Z1-1` / `S4A-AC-13` 前置 | `fe8d791` | `C0.2`、`H1 A/B/C` 回写前取证与前置锚点封存 | `0/0/0`，`data/` 基线 263 文件，独立 MCP 0 | 初始执行提交 `7733e73` 的守卫与证据锚点已锁定 | `C:\Users\Chen\AppData\Local\Temp\Civ5AgentBridge-S4A-Z1-20261223\Z1-1` 下 `pre_capture_anchor.json` SHA-256 `4416C9D8A84A245340E99F69922CC1F499546737E210B722B080BE919FACD2BE`、`SHA256SUMS.txt` SHA-256 `07A05067CF0248EA8B14912F8788655B96B9940B9ABBF207911735383068F4F7` | `PASS` |
+| `EV-Z1-WB` | `Z1-1` / `S4A-D5` 包级回写 | `fe8d791` | 包级验收要求与任务进度按各自基线核验，校验回写与清单完备性 | 包级 11 项授权状态回写，`AC-12` 零改动，`P9` 通过 | 执行提交 `9e03851`，验收签结 `d5ad535` | `C:\Users\Chen\AppData\Local\Temp\Civ5AgentBridge-S4A-Z1-20261223\Z1-1` 下 `z1_1_writeback_audit.json` SHA-256 `CD8B91588C1BC530DFAE98831EEDA4BE46A75C74DC1D39D0B124C8A563DC1C2A`、`SHA256SUMS.txt` SHA-256 `07A05067CF0248EA8B14912F8788655B96B9940B9ABBF207911735383068F4F7` | `PASS` |
+| `EV-Z1-H1Z` | `Z1-2` / `S4A-AC-01~13` 终审 | `fe8d791` | 提交后干净工作区执行 `H1 A + H1Z`、`P1`～`P9` | `H1 A / H1Z` 退出码 `0/0`，三份文档净增删行三方一致 | 专项 13 条最终签结，证据提交追溯见 `Session 12` | `C:\Users\Chen\AppData\Local\Temp\Civ5AgentBridge-S4A-Z1-20261223\Z1-2` 下 `h1_a.log/.exit`、`h1z.log/.exit`、`z1_2_h1z_audit.json` 与 `SHA256SUMS.txt` | `PASS` |
 
 ---
 
@@ -524,3 +527,20 @@ flowchart LR
 * **V1 独立签结**：新候选在独立同会话 PID `34540` 完成五命令重跑，经 R1-5 逐条核验，`S4A-AC-01` ~ `S4A-AC-12` 全部 `PASS`，`S4A-AC-13` 前置条件全部满足，`V1-BLOCK-01` 闭环，允许进入 `Z1`。`P1-CR-02` 不冲突，`P1-CR-03` 保持未解决，作为 `S4-B` 启动前用户书面裁定硬前置；`S4-B`、`S5` 与包级 `AC-12` 未签结。
 * **证据与守卫**：`R1-4`/`R1-5` 独立证据已登记为 `EV-V1R-4`/`EV-V1R-5`，分别覆盖 `3814/51` 六方向零差集、14/14 进程守卫探针、8/8 L0/L1 防历史掩盖探针及后置 `H1 A/B/C` `0/0/0`。本段仅在获准记录区追加登记，未代签 `S4A-AC-13`、`Z1` 终审列或包级 `AC-12`。
 * **`Z1` 起手指令**：核对 `$s4aCand = fe8d791651514ad649ff053ffb525a371a3206e1` 与全部 `V1 PASS` 证据，回写前执行 `H1 A/B/C` 确认无漂移。按 `S4A-D5` 在包级 `M4-Pkg1验收要求.md` §四 仅回写获准单元格：`AC-01`/`AC-11` 填 `🔶 S4-A 分项通过（待 S4-B）`，`AC-02`~`AC-10` 填 `✅ 通过`，`AC-12` 保持 `⏳ 待验收`。仅更新包级 `M4-Pkg1任务进度.md` 看板、S4-A 阶段行、检查清单及 §七 追加交接窗口。交付 `P1-CR-02`/`P1-CR-03` 双重冲突说明与 `S4-B` 交接清单，完成后执行 `H1Z` 回写后终审守卫。
+
+### 交接窗口 Session 12 — 2026-12-23（Z1：总结签收、三文档授权回写、H1Z 终审守卫与交接 S4-B）
+
+开头状态总览卡 L1~L36 依 `S4A-AC-13` L275 获准区域定义及 `E2`~`V1` 保守写权限惯例保持原样零改动；`M4-Pkg1-S4A` 全阶段结项终态以 §二 表 2.2、§四 表 4.1/4.2 及本交接窗口为准。
+
+1. **S4-B 启动硬前置**　`P1-CR-03`（`eb0386f51931fc4d962b3fa69c21c41da82c8fe3`，`eb0386f`，2026-12-16 获书面特批）同批涉及 14 份文件。其中 `src/civ5_agent_console/mcp_server/_mock_v2_diplo.py` 触及包级 `AC-12.1` 的已封版目录，`tests/m2/test_m2v2_wpd_diplomacy.py` 超出交付白名单及 `S2-E0` 受控例外，构成封版与白名单双重冲突，在 `S4-A` / `Z1` 保持未解决。启动 `S4-B` 前须取得用户书面裁定，明确基于 `8ec5f08` 的审计豁免口径、受控升版或回退处置。取得裁定前，`S4-B` 保持待启动，包级 `AC-12.1` 审计命令保持原样。
+2. **历史特批与锁定锚点**　`P1-CR-02`（`2d1c52d501553c88e63ba504456da89c1c953eea`，`2d1c52d`，2026-12-15 获书面特批）的 `src/civ5_agent_console/orchestrator/game_adapter/protocol.py` 与同批其余文件共 7 份，全部位于 `P1-D6` 白名单内，与包级封版审计无冲突。`$planBase = 8ec5f084fc40b884898d559258fe5d430f49cb41`，`$e0 = beee221774cdb4ee64fe922a2c7eb39eca65ab66`，`$s4aBase = 41a54bf49e13302acb56f773f04b319aae61d7af`，`$s4aCand = fe8d791651514ad649ff053ffb525a371a3206e1`，`$s4aFrozenSha256 = 4B38C376E686075E254818829409E175D0B62B4F77E401F7E4C0380BF726D54A`。
+3. **测试账本**　`tests/m4/game_adapter/` 始终为 51 个测试文件。`3745 + 11 + 50 + 8 = 3814`，依次为 `S3` 基线、`E1` `S4A-D3` 预授权（`3 + 1 + 7`）、`E6` `F1~F3` 书面特批（`16 + 4 + 30`）与 `V1-R1` 书面特批（`8`）。独立 `V1` 实测 `C1`、`C2`、`C4` 各 `3814 passed`，六方向零差集。`C3+`（`-k "ShortCode"`）命中 3 项，`C3-` 零匹配由 pytest 退出码 `5` 归一化为 `1`，符合契约预期。
+4. **专项终审与包级衔接**　`Z1-1` 执行 `9e03851`、验收 `d5ad535`。`Z1-2` 执行 `H1 A + H1Z`（退出码 `0/0`），`S4A-AC-01`～`S4A-AC-13` 最终签结 `PASS`。包级 `AC-02`～`AC-10` 为 `✅ 通过`，`AC-01`、`AC-11` 为 `🔶 S4-A 分项通过（待 S4-B）`，待 `S4-B` 完成全仓零回归与 `8ec5f08` 审计后翻转为 `✅ 通过`。包级 `AC-12` 保持 `⏳ 待验收`，基线审计与结项交付分别由 `S4-B` 和 `S5` 承接。执行与验收提交用 `git log --oneline --grep=':Z1-2]' d5ad535..HEAD` 追溯。
+5. **仓外证据保留至 S4-B / S5 结项**
+   * 首轮 `V1` 目录 `C:\Users\Chen\AppData\Local\Temp\Civ5AgentBridge-S4A-V1-20261223\`（`V1-1`～`V1-5`）。
+   * `V1-R1` 重冻及独立 `V1 PASS` 目录 `C:\Users\Chen\AppData\Local\Temp\Civ5AgentBridge-S4A-R1-20261223\`（`R1-1`～`R1-6`）。`R1-4\r1_4_summary.json` SHA-256 `5E960D2D8D54AD0D48755A53CA402F4117A3302D1DA880FF43342D750DCF2813`，`R1-5\r1_5_verdict.json` SHA-256 `D4F03CF20969411F376051332D035E05B5209CCEC2838CE332B1062ECEB4C6DA`。
+   * `Z1` 目录 `C:\Users\Chen\AppData\Local\Temp\Civ5AgentBridge-S4A-Z1-20261223\`（`Z1-1`、`Z1-2`），见 `EV-Z1-PRE`、`EV-Z1-WB`、`EV-Z1-H1Z`。
+6. **S4-B 获书面裁定后的接力顺序**　按 [包级验收要求](M4-Pkg1验收要求.md) §三执行以下命令和审计。
+   1. 运行上游验收脚本 `run_m2_tests.py`、`run_m3_tests.py`、`run_m4p1_tests.py`、`run_m4p2_tests.py`、`run_m4c0_tests.py --strict-all`、`run_m4pkg4_tests.py --strict-all`，并执行 `run_m4pkg1_tests.py --with-regression` 真子进程联跑。
+   2. 在仓库根目录执行 `.\.venv\Scripts\pytest.exe` 全仓默认测试，覆盖 `tests/m2`、`tests/m3`、`tests/m4`。运行 M2 WP-E `test_wpe_mock_fog_of_war_state_machine_and_snapshot_roundtrip` 时，核查 `data/snapshots/` 临时快照是否留下未跟踪文件，并比对 `S4-B` 前后 `data/` 快照及 Git 未跟踪状态。
+   3. 按 `8ec5f08` 与 `beee221` 审计封版路径、交付白名单、`schemas/orchestrator.py` 唯一契约差异、5 份 `$e0S4BStrictRefreeze` 的零差异与零后续提交历史，以及包级验收文档 §四的受控差异。按用户对 `P1-CR-03` 的书面裁定核验相关路径。
