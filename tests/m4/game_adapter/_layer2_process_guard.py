@@ -173,37 +173,61 @@ def _collect_tree_identities(
 
 def capture_process_tree_identities(
     process_or_pid: subprocess.Popen | asyncio.subprocess.Process | int,
+    *,
+    require_root: bool = False,
 ) -> set[ProcessIdentity]:
-    """捕获当前可核验的父子进程身份，缺少 Win32 创建时间时安全降级为空集。"""
-    if sys.platform != "win32":
-        return set()
+    """捕获当前可核验的父子进程身份，严格模式对根身份缺失直接失败。"""
     process = None if isinstance(process_or_pid, int) else process_or_pid
-    if isinstance(process, subprocess.Popen):
-        # Popen 持有原始句柄，可在按 PID 打开查询句柄前检查原进程的退出状态。
-        if process.poll() is not None:
-            return set()
-    elif process is not None and process.returncode is not None:
-        return set()
     root_pid = process.pid if process is not None else process_or_pid
+    if sys.platform != "win32":
+        if require_root:
+            raise AssertionError(f"根进程 PID {root_pid} 所在平台 {sys.platform!r} 不支持 Win32 守卫")
+        return set()
+
+    # 先检查原对象，避免在原进程退出后按 PID 绑定到另一代进程。
+    if process is not None:
+        status = process.poll() if isinstance(process, subprocess.Popen) else process.returncode
+        if status is not None:
+            if require_root:
+                raise AssertionError(f"根进程 PID {root_pid} 已退出，禁止重新绑定可能复用的 PID")
+            return set()
 
     kernel = _kernel32()
     with ExitStack() as handles:
         def read_creation_time(pid: int) -> int | None:
             """保留查询句柄到快照比对完成，使已采集的身份持续关联同一个内核对象。"""
             handle = _open_process(kernel, handles, pid, _PROCESS_QUERY_LIMITED_INFORMATION)
-            return _active_creation_time(kernel, handle) if handle is not None else None
+            if handle is None:
+                # 后代可并发退出，严格验收仅要求根进程可查询。
+                if require_root and pid == root_pid:
+                    raise AssertionError(f"根进程 PID {pid} 无法打开查询句柄")
+                return None
+            return _active_creation_time(kernel, handle)
 
-        root_creation = read_creation_time(root_pid)
+        try:
+            root_creation = read_creation_time(root_pid)
+        except OSError as exc:
+            # 其他系统错误在严格验收时附带根 PID，宽松调用保留原异常。
+            if require_root:
+                raise AssertionError(f"根进程 PID {root_pid} 查询失败：{exc}") from exc
+            raise
         if root_creation is None:
+            if require_root:
+                raise AssertionError(f"根进程 PID {root_pid} 创建时间不可得")
             return set()
         root = ProcessIdentity(root_pid, root_creation)
         initial_parents = _snapshot_parent_pids(kernel)
+        # 遍历会自动加入根身份，必须在仅根返回前独立核对快照。
+        if require_root and root_pid not in initial_parents:
+            raise AssertionError(f"根进程 PID {root_pid} 不在首次 Toolhelp 快照中")
         captured = _collect_tree_identities(root, initial_parents, read_creation_time)
         if len(captured) == 1:
             return captured
 
         # 用采集句柄后的快照复核每条边，排除首次快照到 OpenProcess 之间的子 PID 复用。
         current_parents = _snapshot_parent_pids(kernel)
+        if require_root and root_pid not in current_parents:
+            raise AssertionError(f"根进程 PID {root_pid} 不在二次 Toolhelp 快照中")
         confirmed_parents = {
             pid: parent_pid
             for pid, parent_pid in initial_parents.items()
@@ -235,10 +259,12 @@ def process_identity_is_alive(identity: ProcessIdentity) -> bool:
 
 
 def assert_process_tree_identities_exited(
-    identities: Iterable[ProcessIdentity], *, timeout_sec: float = 5.0
+    identities: Iterable[ProcessIdentity], *, timeout_sec: float = 5.0, require_nonempty: bool = False
 ) -> None:
-    """有界轮询原进程身份，超时时列出尚存活的 PID 和创建时间以供定位。"""
+    """有界轮询原进程身份，严格模式拒绝空集合静默通过。"""
     pending = set(identities)
+    if require_nonempty and not pending:
+        raise AssertionError("进程树身份集合为空，无法确认任何原代进程已退出")
     deadline = time.monotonic() + timeout_sec
     while pending:
         pending = {identity for identity in pending if process_identity_is_alive(identity)}

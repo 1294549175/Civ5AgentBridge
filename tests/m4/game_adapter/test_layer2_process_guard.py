@@ -138,3 +138,82 @@ async def test_layer2_process_guard_skips_unavailable_process(
     assert not guard.process_identity_is_alive(unavailable)
     guard.assert_process_tree_identities_exited([unavailable], timeout_sec=0)
     await guard.terminate_process_identities([unavailable])
+
+
+@_WINDOWS_ONLY
+def test_required_root_missing_from_initial_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """严格捕获必须在首次快照中确认根 PID，避免仅根提前返回掩盖快照缺失。"""
+    monkeypatch.setattr(guard, "_open_process", lambda _kernel, _handles, pid, _access: pid)
+    monkeypatch.setattr(guard, "_active_creation_time", lambda *_args: 100)
+    monkeypatch.setattr(guard, "_snapshot_parent_pids", lambda *_args: {})
+    with pytest.raises(AssertionError, match="首次 Toolhelp 快照"):
+        guard.capture_process_tree_identities(10, require_root=True)
+
+
+@_WINDOWS_ONLY
+def test_required_root_missing_from_second_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """严格捕获必须在二次快照中再次确认根 PID，避免复核期间根身份消失。"""
+    monkeypatch.setattr(guard, "_open_process", lambda _kernel, _handles, pid, _access: pid)
+    snapshots = iter(({1: 0, 10: 1, 20: 10}, {20: 10}))
+    monkeypatch.setattr(guard, "_active_creation_time", lambda _kernel, _handle: 100)
+    monkeypatch.setattr(guard, "_snapshot_parent_pids", lambda _kernel: next(snapshots))
+    with pytest.raises(AssertionError, match="二次 Toolhelp 快照"):
+        guard.capture_process_tree_identities(10, require_root=True)
+
+
+@_WINDOWS_ONLY
+@pytest.mark.parametrize("winerror", [5, 87], ids=["access-denied", "invalid-parameter"])
+def test_required_root_open_unavailable(
+    monkeypatch: pytest.MonkeyPatch, winerror: int
+) -> None:
+    """严格模式报告根查询句柄不可用，宽松模式仍返回兼容空集。"""
+    def refuse_open(*_args: object) -> None:
+        """让真实的句柄封装读取指定错误码，覆盖两种不可用分支。"""
+        ctypes.set_last_error(winerror)
+
+    monkeypatch.setattr(guard._kernel32(), "OpenProcess", refuse_open)
+    with pytest.raises(AssertionError, match="根进程 PID 10 无法打开查询句柄"):
+        guard.capture_process_tree_identities(10, require_root=True)
+    assert guard.capture_process_tree_identities(10) == set()
+
+
+@_WINDOWS_ONLY
+def test_required_root_creation_time_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """严格模式拒绝已打开句柄却无法读取创建时间的根进程。"""
+    monkeypatch.setattr(guard, "_open_process", lambda *_args: 1)
+    monkeypatch.setattr(guard, "_active_creation_time", lambda *_args: None)
+    with pytest.raises(AssertionError, match="创建时间"):
+        guard.capture_process_tree_identities(10, require_root=True)
+
+
+@_WINDOWS_ONLY
+def test_required_root_already_exited(monkeypatch: pytest.MonkeyPatch) -> None:
+    """严格模式在原进程对象退出后立即失败，禁止重新绑定复用 PID。"""
+    from types import SimpleNamespace
+
+    process = SimpleNamespace(pid=10, returncode=0)
+    monkeypatch.setattr(guard, "_open_process", lambda *_args: pytest.fail("禁止重新打开 PID"))
+    with pytest.raises(AssertionError, match="已退出"):
+        guard.capture_process_tree_identities(process, require_root=True)
+
+
+def test_required_exit_rejects_empty_identities() -> None:
+    """严格退出确认拒绝空身份集合，默认模式继续兼容空集静默返回。"""
+    with pytest.raises(AssertionError, match="身份集合为空"):
+        guard.assert_process_tree_identities_exited([], require_nonempty=True)
+    guard.assert_process_tree_identities_exited([])
+
+
+@_WINDOWS_ONLY
+def test_required_capture_rejects_reused_child_pid(monkeypatch: pytest.MonkeyPatch) -> None:
+    """双快照父子边变化时排除复用子 PID，仅保留仍匹配的根身份。"""
+    monkeypatch.setattr(guard, "_open_process", lambda _kernel, _handles, pid, _access: pid)
+    snapshots = iter(({1: 0, 10: 1, 20: 10}, {1: 0, 10: 1, 20: 99}))
+    creation_times = iter((100, 200))
+    monkeypatch.setattr(
+        guard, "_active_creation_time", lambda _kernel, _handle: next(creation_times)
+    )
+    monkeypatch.setattr(guard, "_snapshot_parent_pids", lambda _kernel: next(snapshots))
+    assert guard.capture_process_tree_identities(10, require_root=True) == {
+        guard.ProcessIdentity(10, 100)
+    }

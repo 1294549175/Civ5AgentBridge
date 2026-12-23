@@ -159,9 +159,11 @@ class _RecordingMcpSession:
         await self.inner.aclose()
 
 
-def _capture_process_tree_identities(process) -> set[ProcessIdentity]:
-    """趁根进程存活时采集创建时间，排除复用父 PID 的历史分支。"""
-    return capture_process_tree_identities(process)
+def _capture_process_tree_identities(
+    process, *, require_root: bool = True
+) -> set[ProcessIdentity]:
+    """趁根进程存活时严格采集创建时间，防止历史集合掩盖本次失败。"""
+    return capture_process_tree_identities(process, require_root=require_root)
 
 
 async def _assert_process_tree_identities_exited(
@@ -169,13 +171,14 @@ async def _assert_process_tree_identities_exited(
 ) -> None:
     """在线程中等待原代进程退出，避免同步轮询阻塞异步管道回收。"""
     await asyncio.to_thread(
-        assert_process_tree_identities_exited, identities, timeout_sec=timeout_sec
+        assert_process_tree_identities_exited, identities,
+        timeout_sec=timeout_sec, require_nonempty=True
     )
 
 
 def _process_tree_pids(root_pid: int) -> set[int]:
     """为旧调用方投影经创建时间校验的 PID，清理时仍须使用完整身份。"""
-    return {item.pid for item in capture_process_tree_identities(root_pid)}
+    return {item.pid for item in capture_process_tree_identities(root_pid, require_root=True)}
 
 
 def _process_is_alive(pid: int) -> bool:
@@ -537,7 +540,7 @@ async def stdio_processes(monkeypatch):
     try:
         for process in processes:
             if process.returncode is None:
-                identities.update(_capture_process_tree_identities(process))
+                identities.update(_capture_process_tree_identities(process, require_root=False))
                 try:
                     await asyncio.wait_for(process.wait(), 2)
                 except TimeoutError:

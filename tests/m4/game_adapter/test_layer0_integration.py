@@ -180,10 +180,12 @@ def suspend_process(pid: int) -> None:
         kernel.CloseHandle(ctypes.c_void_p(handle))
 
 
-def _capture_process_tree_identities(process) -> set[ProcessIdentity]:
-    """趁根进程存活时采集创建时间，排除复用父 PID 的历史分支。"""
+def _capture_process_tree_identities(
+    process, *, require_root: bool = True
+) -> set[ProcessIdentity]:
+    """趁根进程存活时严格采集创建时间，再并入历史身份集合。"""
     # 身份随对象保存，根先退出时仍能回收继承管道的后代。
-    identities = capture_process_tree_identities(process)
+    identities = capture_process_tree_identities(process, require_root=require_root)
     previous = getattr(process, "_l0_tree_identities", set())
     previous.update(identities)
     process._l0_tree_identities = previous
@@ -195,13 +197,14 @@ async def _assert_process_tree_identities_exited(
 ) -> None:
     """在线程中等待原代进程退出，避免同步轮询阻塞异步管道回收。"""
     await asyncio.to_thread(
-        assert_process_tree_identities_exited, identities, timeout_sec=timeout_sec
+        assert_process_tree_identities_exited, identities,
+        timeout_sec=timeout_sec, require_nonempty=True
     )
 
 
 def process_tree_pids(root_pid: int) -> set[int]:
     """为旧调用方投影经创建时间校验的 PID，清理时仍须使用完整身份。"""
-    return {item.pid for item in capture_process_tree_identities(root_pid)}
+    return {item.pid for item in capture_process_tree_identities(root_pid, require_root=True)}
 
 
 def process_is_alive(pid: int) -> bool:
@@ -379,7 +382,7 @@ async def _cleanup_process(process, errors: list[BaseException]) -> None:
         if simulated:
             pids.update(process_tree_pids(process.pid))
         else:
-            identities.update(_capture_process_tree_identities(process))
+            identities.update(_capture_process_tree_identities(process, require_root=False))
 
     await _cleanup_step(errors, capture)
     try:
