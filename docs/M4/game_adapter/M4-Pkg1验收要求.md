@@ -4,10 +4,11 @@
 > **【冻结锁定声明 · 计划阶段定稿，开发阶段严禁擅自修改】**
 > 本文档已完成 Codex `gpt-6.2-sol`（`medium`）第 2 轮全量复审 `VERDICT: PASS` 并经用户确认正式冻结（**冻结基线版本 `v1.0`，正式锁定日期 `2026-12-12`**）。
 > **`v1.1` 受控升版与再冻结**（`2026-12-13`）经用户书面批准 `P1-CR-01` / `M4-SYNC-04`，仅在 `S2-E0` 窗口一次性受控修订本次特批项并立即重新冻结。修订范围仅限本次获批契约与配套审计口径，其余条款 100% 不变，后续继续严格锁定。`S2-E0` 完工提交锚点记为 `$e0`，后续分层锁定规则见 §一与 `AC-12.1`。
+> **`v1.2` 受控升版与再冻结**（批准日期 `2026-12-25`，落地日期 `2026-12-26`）经用户书面裁定批准 `P1-CR-03` 两单文件受控升版 `v1.2`，于 `S4-B E0` 窗口一次性落盘 `P1-CR-03` 精确豁免及 `19b9f90`/`a6fc638`（`M4-S1工作计划.md`）合并拓扑历史事实审计口径澄清（非业务豁免），仅修订顶部冻结声明、§一、`AC-12.1`、§三 `S4-B` 审计脚本与 §五记录表共五处获批区域，其余条款（含 `AC-01` ~ `AC-11`、`AC-12.2` 与 §四签收表）100% 不变并立即重新冻结。本次升版提交确立的新自锁比较基线记为 `$e0v12`（动态锚点统一登记于专项台账 [`M4-Pkg1-S4B任务进度.md`](M4-Pkg1-S4B任务进度.md) 状态总览 B 区及 §五，本文档内不自填提交 SHA），`v1.2` 自锁三规则见 §一与 `AC-12.1`。
 > 1. 在后续所有开发阶段（`S1` ~ `S3`）、独立全量验收测试阶段（`S4-A` / `S4-B`）与结项文档阶段（`S5`）中，**严禁任何会话私自删减、改写、降级或放宽本文档中的任一验收条款（`AC-01` ~ `AC-12`）**；
 > 2. 若验收测试发现任一条款未通过，**必须修复代码或补齐测试直至 100% 满足条款**，绝不允许为迎合当前实现而修改验收要求；
 > 3. **唯一例外变更通道**：仅当遇到客观不可抗力（如上游第三方库破坏性变更或与上位架构裁定存在真实冲突）时，执行会话须先在 [`M4-Pkg1任务进度.md`](M4-Pkg1任务进度.md) §六「待审批验收/契约变更申请台账」中登记原因与备选方案，**暂停变更并等待用户显式书面批准**；获批后方可在本文档 §五「受控修订审批记录表」留痕并受控更新；
-> 4. 在 `S4` / `S5` 阶段，仅允许填写 §四「分会话验收证据签收表」中的**验收状态、实测输出摘要与签收会话/日期**，不得改动 §二 中的验收条款正文。
+> 4. 在 `S4` / `S5` 阶段，除本次经用户书面裁定的一次性 `S4-B E0` 受控升版 `v1.2` 例外外，仅允许按既定授权填写 §四「分会话验收证据签收表」中的**验收状态、实测输出摘要与签收会话/日期**（`S4-B Z1` 及 `S5` 均须严格遵循 §一与 `AC-12.1` 确立的 `v1.2` 自锁三规则），不得改动 §二 中的验收条款正文。
 >
 > **颗粒度边界说明（四锁四不锁）**：本文档刚性锁定**架构红线、对外端口与 DTO 不变量、业务安全铁律及工程回归门禁**；显式不锁死 `Layer 0` / `Layer 1` / `Layer 2` 内部的私有 `.py` 文件拆分、内部辅助类名、渲染像素配色细节及自愈纠偏提示词措辞，留待各层专项详细设计会话自主决策。
 
@@ -31,8 +32,10 @@
 * **`S2-E0` 一次性获批受控例外（`P1-CR-01` / `M4-SYNC-04`）**。仅允许在该窗口修订以下 6 份文件，路径均相对 `Civ5AgentBridge/`。`S2-E0` 完工后立即以 `$e0` 再冻结，`S2-E1` ~ `S2-V1` 期间全部 6 份 `$e0Refreeze` 必须相对 `$e0` 整文件零净差异且无后续提交历史。
   * **全周期永久再冻结 4 文件（`$e0PermanentRefreeze`）**。`src/civ5_agent_console/schemas/orchestrator.py`（仅 `ShortCodeEntryDTO.entity_id` 契约、对应校验与中文注释）、`tests/m4/test_m4c0_orchestrator_schemas.py`、`tests/m4/foundation/test_media_asset_store.py`、`docs/M4/docs/模块4内部接口说明.md`，自 `$e0` 至 `S5` 结束始终整文件零净差异、零后续提交历史。
   * **分阶段受控锁定文件 `docs/M4/docs/模块4设计进度.md`**。`S2-E0` 仅登记 §4.3 `M4-SYNC-04`，`S2-E1` ~ `S4-B` 期间相对 `$e0` 整文件零净差异、零后续提交历史。仅在 `S5` 结项阶段允许回写 `M4-Pkg1` 完成状态与结项日志，严禁改动 §4.3 `M4-SYNC-04` 及之前既有记录。上列既有 `S5` 回写权限受此边界约束。
-  * **分阶段受控锁定文件 `docs/M4/game_adapter/M4-Pkg1验收要求.md`**。`S2-E0` 仅受控升版至 `v1.1`，`S2-E1` ~ `S3` 期间相对 `$e0` 整文件零净差异、零后续提交历史。`S4-A` / `S4-B` / `S5` 仅按既有授权填写 §四签收表中的验收状态、实测输出摘要与签收会话/日期，冻结声明、§一、§二条款正文、§三及§五 100% 永久锁定。
+  * **分阶段受控锁定文件 `docs/M4/game_adapter/M4-Pkg1验收要求.md`（`v1.2` 自锁三规则）**。`S2-E0` 受控升版至 `v1.1`（`$e0 = beee221`），`S2-E1` ~ `S3` 期间相对 `$e0` 整文件零净差异、零后续提交历史；`S4-A` 按授权完成 §四分项签收。经用户 2026-12-25 书面裁定于 `S4-B E0` 一次性受控升版至 `v1.2`（确立新自锁比较基线 `$e0v12`，动态锚点统一登记于 [`M4-Pkg1-S4B任务进度.md`](M4-Pkg1-S4B任务进度.md) 状态总览 B 区及 §五），此后严格执行 **`v1.2` 自锁三规则**：① `$e0`（`beee221`）`..$e0v12` 对本文档仅含既有 `S4-A` §四签收（`beee221..$s4bStart`）与 `S4-B E0` 五处获批修订（`$s4bStart..$e0v12`）；② `$e0v12..HEAD` 在 `S4-B Z1` 前保持整文件零净差异、零非空修改提交，`Z1` 仅允许修改 §四 `AC-01`、`AC-11`、`AC-12` 三行第 4～6 列（前两项翻转为 `✅ 通过`，`AC-12` 置为过渡态 `🔶 S4-B 审计通过（待 S5）`），冻结声明、§一、§二条款正文、§三及§五永久锁定；③ `S5` 继续沿用 `$e0v12` 作为比较基线，保留原 `S5` 说明书定稿、上位回写与最终签收责任（`AC-12` 最终翻转为 `✅ 通过` 归属 `S5`）。
   * `docs/M4/game_adapter/M4-Pkg1任务进度.md` 按既定台账权限在 `S2-E0` 与各阶段结项回写，不属于上述 6 份特批再冻结文件。`模块4设计说明.md` 仍保持零改动，本例外不得扩展至其他封版路径。
+* **`P1-CR-03` 两单文件精确例外（经用户 2026-12-25 书面裁定，于 `S4-B E0` 随 `v1.2` 落地）**：仅精确豁免 `src/civ5_agent_console/mcp_server/_mock_v2_diplo.py` 与 `tests/m2/test_m2v2_wpd_diplomacy.py` 两单文件（严禁放宽至所属目录）。要求 `8ec5f08..HEAD` 对该两文件的非合并修改提交集合严格等于 `{eb0386f51931fc4d962b3fa69c21c41da82c8fe3}`，`8ec5f08..eb0386f^` 与 `eb0386f..HEAD` 对两文件净差异均为零，且 `eb0386f` 对两文件的修改仅限 MOCK 询价零副作用（`applied=False`）修复与对应回归断言（`eb0386f` 其余 12 个文件按原 `P1-D6` 目录级交付白名单审计）。另注：`P1-CR-02`（`2d1c52d501553c88e63ba504456da89c1c953eea`）属白名单内历史特批，无需新增例外。
+* **Git 合并拓扑历史事实审计口径澄清（非业务豁免）**：提交 `19b9f90d7fec1157269003036d9f0f372ed912fe` 的第一父并入预基线提交 `a6fc638dea39ee75b1f7fa46f9ef6af641e1f574`（且 `8ec5f08` 为 `19b9f90^2` 的祖先），致使 `8ec5f08..HEAD` 双点历史较 `--ancestry-path 8ec5f08..HEAD` 多出唯一额外路径 `docs/M4/docs/M4-S1工作计划.md`。该文件相对 `a6fc638` 必须同时满足**零净差异、零非合并修改提交（`--no-merges` 为空）、零组合差异路径（`--diff-merges=combined` 为空）**，审计时配合 `--ancestry-path` 核验 `P1-D6` 白名单，不扩大任何业务交付范围。
 
 ---
 
@@ -179,10 +182,10 @@
 ### `AC-12`：基于基线 `8ec5f08` 的目录白名单、封版零侵入与 `S5` 结项交付验收
 * **验收标准**：
   1. **基线提交历史与封版零侵入审计（`S4-B`）**：以 `Plan` 起始基线提交 **`8ec5f08`** 为锚点，同时执行 `git -C Civ5AgentBridge log --name-status 8ec5f08..HEAD`、`git -C Civ5AgentBridge diff --stat 8ec5f08` 与 `git -C Civ5AgentBridge status --short --ignored=matching`：
-     * 已封版目录与上游契约 `mod/`、`src/civ5_agent_console/mcp_server/`、`src/civ5_agent_console/llm_gateway/`、`src/civ5_agent_console/orchestrator/foundation/`、既有 `src/civ5_agent_console/schemas/`、`src/civ5_agent_console/orchestrator/__init__.py`、`src/civ5_agent_console/orchestrator/ports.py` 及 `pyproject.toml` 相对 `8ec5f08` **100% 零改动且无修改提交历史**。仅精确排除 `S2-E0` 唯一获批契约特例 `src/civ5_agent_console/schemas/orchestrator.py`，严禁排除整个 `schemas/`。其 `8ec5f08..$e0` 差异必须仅限 `ShortCodeEntryDTO.entity_id` 契约修订（含对应校验与中文注释）。
-     * 自 `8ec5f08` 起全部新增与修改文件严格限定于 §一 目录级交付白名单与明确列出的 `S2-E0` 六文件一次性受控例外内，例外不得扩大到其他文件或其他变更内容。
+     * 已封版目录与上游契约 `mod/`、`src/civ5_agent_console/mcp_server/`、`src/civ5_agent_console/llm_gateway/`、`src/civ5_agent_console/orchestrator/foundation/`、既有 `src/civ5_agent_console/schemas/`、`src/civ5_agent_console/orchestrator/__init__.py`、`src/civ5_agent_console/orchestrator/ports.py` 及 `pyproject.toml` 相对 `8ec5f08` **100% 零改动且无非合并修改提交历史**。仅精确排除两单文件：`S2-E0` 获批契约特例 `src/civ5_agent_console/schemas/orchestrator.py`（`$e0 = beee221`）与 `P1-CR-03` 获批特例 `src/civ5_agent_console/mcp_server/_mock_v2_diplo.py`（`$cr03 = eb0386f`），严禁排除整个 `schemas/` 或 `mcp_server/`。其中 `schemas/orchestrator.py` 在 `8ec5f08..$e0` 的非合并修改提交仅 `{$e0}` 且差异仅限 `ShortCodeEntryDTO.entity_id` 契约修订（含对应校验与中文注释）。
+     * 自 `8ec5f08` 起全部新增与修改文件严格限定于 §一 目录级交付白名单、`S2-E0` 六文件一次性受控例外与 `P1-CR-03` 两单文件精确例外内，例外不得扩大到其他文件或其他变更内容：`src/civ5_agent_console/mcp_server/_mock_v2_diplo.py` 与 `tests/m2/test_m2v2_wpd_diplomacy.py` 在 `8ec5f08..HEAD` 的非合并修改提交集合严格等于 `{eb0386f51931fc4d962b3fa69c21c41da82c8fe3}`，`8ec5f08..eb0386f^` 与 `eb0386f..HEAD` 净差异均为零，且 `eb0386f` 对该两文件的修改仅限 MOCK 询价零副作用（`applied=False`）修复与对应回归断言。同时按 §一合并拓扑历史事实审计口径配合 `--ancestry-path 8ec5f08..HEAD` 审计 `P1-D6` 白名单 ∪ `$e0` 六文件 ∪ `$cr03` 两文件，双点唯一额外路径 `docs/M4/docs/M4-S1工作计划.md`（源自 `19b9f90^1 == a6fc638`，`8ec5f08` 为 `19b9f90^2` 祖先）相对 `a6fc638` 必须满足零净差异、零非合并修改提交（`--no-merges` 为空）、零组合差异路径（`--diff-merges=combined` 为空）。
      * `$e0` 为从 `M4-Pkg1-S2任务进度.md` 交接日志取得的 `S2-E0` 再冻结提交 SHA。`S2-E1` ~ `S2-V1` 按已冻结 `M4-Pkg1-S2验收要求.md` §三 4.1 对全部 6 份 `$e0Refreeze` 执行相对 `$e0` 整文件零净差异、零后续提交历史审计。
-     * 全周期至 `S4-B` / `S5`，§一明确列出的 4 份 `$e0PermanentRefreeze` 自 `$e0` 至 `S5` 结束始终整文件零净差异、零后续提交历史。`docs/M4/docs/模块4设计进度.md` 在 `S2-E1` ~ `S4-B` 期间同样零净差异、零后续提交历史，仅 `S5` 可回写完成状态与结项日志，§4.3 `M4-SYNC-04` 及之前既有记录永久不变。`docs/M4/game_adapter/M4-Pkg1验收要求.md` 在 `S2-E1` ~ `S3` 期间同样整文件零净差异、零后续提交历史，仅 `S4-A` / `S4-B` / `S5` 可按既有授权填写 §四签收表，冻结声明、§一、§二条款正文、§三及§五永久零改动。`S4-B` 必须单独检查本文档相对 `$e0` 的所有差异均严格位于 §四签收表内。
+     * 全周期至 `S4-B` / `S5`，§一明确列出的 4 份 `$e0PermanentRefreeze` 自 `$e0` 至 `S5` 结束始终整文件零净差异、零后续非合并提交历史。`docs/M4/docs/模块4设计进度.md` 在 `S2-E1` ~ `S4-B` 期间同样相对 `$e0` 整文件零净差异、零后续非合并提交历史，仅 `S5` 可按授权回写完成状态与结项日志，§4.3 `M4-SYNC-04` 及之前既有记录永久不变。`docs/M4/game_adapter/M4-Pkg1验收要求.md` 自 `S4-B E0` 升版 `v1.2` 起按 **`v1.2` 自锁三规则** 审计（比较基线 `$e0v12` 从专项台账 [`M4-Pkg1-S4B任务进度.md`](M4-Pkg1-S4B任务进度.md) 状态总览 B 区/§五 读取）：`$e0..$e0v12` 仅含既有 `S4-A` §四签收（`beee221..$s4bStart`）与 `S4-B E0` 五处获批修订（`$s4bStart..$e0v12`）；`$e0v12..HEAD` 在 `Z1` 前零净差异、零非空修改提交，`Z1` 仅允许改 §四 `AC-01`、`AC-11`、`AC-12` 三行第 4～6 列（冻结声明、§一、§二条款正文、§三及§五永久零改动）；`S5` 继续沿用 `$e0v12` 为比较基线完成最终签收。
      * 核实运行全部测试后 `Civ5AgentBridge/data/`（含 `data/snapshots/`、`data/m4_foundation/` 等）零未跟踪或被忽略的测试残留污染文件；
   2. **`S5` 结项文档与上位台账交付（`S5`）**：
      * 交付 `Civ5AgentBridge/docs/M4/game_adapter/M4-Pkg1功能与调用接口说明书.md`，完整涵盖三层架构与排除边界、MCP 双传输与超时配置、三大对外端口与通道 A 快照扩展方法签名/入参/返回值/异常契约、整局粘性短码与空间渲染视口/图层规范、13 类原子写指令与全量只读工具速查及面向 `agent_graph`/`control_plane`/`M6-Lite` 的标准调用指引，并通过独立跨模型复审 `PASS`；
@@ -227,47 +230,164 @@ Push-Location "Civ5AgentBridge"
 & ".\.venv\Scripts\pytest.exe"
 Pop-Location
 
-# 3. 以 Plan 起始基线 8ec5f08 为锚点核查逐提交历史路径、净差异白名单、封版零改动与 data/ 零测试残留
-git -C "Civ5AgentBridge" log --name-status --format="=== %h %s ===" 8ec5f08..HEAD
-git -C "Civ5AgentBridge" diff --stat 8ec5f08
-git -C "Civ5AgentBridge" diff --exit-code 8ec5f08 -- mod/ src/civ5_agent_console/mcp_server/ src/civ5_agent_console/llm_gateway/ src/civ5_agent_console/orchestrator/foundation/ src/civ5_agent_console/schemas/ src/civ5_agent_console/orchestrator/__init__.py src/civ5_agent_console/orchestrator/ports.py pyproject.toml ':(exclude)src/civ5_agent_console/schemas/orchestrator.py'
-if ($LASTEXITCODE -ne 0) { throw '违规：相对 8ec5f08 的封版路径存在净差异或审计命令失败' }
-$sealedHistory = @(git -C "Civ5AgentBridge" log --oneline 8ec5f08..HEAD -- mod/ src/civ5_agent_console/mcp_server/ src/civ5_agent_console/llm_gateway/ src/civ5_agent_console/orchestrator/foundation/ src/civ5_agent_console/schemas/ src/civ5_agent_console/orchestrator/__init__.py src/civ5_agent_console/orchestrator/ports.py pyproject.toml ':(exclude)src/civ5_agent_console/schemas/orchestrator.py')
-if ($LASTEXITCODE -ne 0) { throw '封版路径提交历史审计命令失败' }
-if (@($sealedHistory | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $sealedHistory; throw '违规：封版路径存在后续提交历史' }
-git -C "Civ5AgentBridge" status --short --ignored=matching
+# 3. 以 Plan 起始基线 8ec5f08 与 v1.2 自锁基线 $e0v12 为锚点执行全周期白名单、封版零侵入与 v1.2 自锁审计（非交互式，支持从工作区根目录或仓库根目录运行）
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
+$env:PYTHONIOENCODING = 'utf-8'
 
-# 4. 从 M4-Pkg1-S2任务进度.md 交接日志取得 S2-E0 再冻结提交 SHA 后填写 $e0
-$repo = 'Civ5AgentBridge'
-$e0 = '<填写交接日志记录的 S2-E0 再冻结提交 SHA>'
-git -C $repo rev-parse --verify "$e0^{commit}"
-if ($LASTEXITCODE -ne 0) { throw '必须使用交接日志中有效的 S2-E0 再冻结提交 SHA' }
+$pushed = $false
+if (Test-Path -LiteralPath 'Civ5AgentBridge\.git') {
+    Push-Location -LiteralPath 'Civ5AgentBridge'
+    $pushed = $true
+} elseif (-not (Test-Path -LiteralPath '.git')) {
+    throw '请在工作区根目录或 Civ5AgentBridge 仓库根目录执行本审计脚本'
+}
 
-# 4.1 必须人工/评审逐块确认差异仅限 ShortCodeEntryDTO.entity_id 契约、对应校验与中文注释
-git -C $repo diff "8ec5f08..$e0" -- src/civ5_agent_console/schemas/orchestrator.py
-if ($LASTEXITCODE -ne 0) { throw 'S2-E0 唯一获批契约差异审计命令失败' }
-# 出现其他 DTO 或其他逻辑变更即判失败，禁止签收 AC-12.1
+try {
+    # 固定历史锚点（与 M4-Pkg1-S4B验收要求.md §二一致）
+    $planBase  = '8ec5f084fc40b884898d559258fe5d430f49cb41'
+    $e0        = 'beee221774cdb4ee64fe922a2c7eb39eca65ab66'
+    $s2v1      = 'da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6'
+    $cr03      = 'eb0386f51931fc4d962b3fa69c21c41da82c8fe3'
+    $s4aCand   = 'fe8d791651514ad649ff053ffb525a371a3206e1'
+    $topoBase  = 'a6fc638dea39ee75b1f7fa46f9ef6af641e1f574'
+    $topoMerge = '19b9f90d7fec1157269003036d9f0f372ed912fe'
 
-# 4.2 全周期永久再冻结 4 文件，加上 S4-B 时尚未进入 S5 的模块4设计进度.md，合计严格再冻结 5 文件
-$e0PermanentRefreeze = @(
-  'src/civ5_agent_console/schemas/orchestrator.py',
-  'tests/m4/test_m4c0_orchestrator_schemas.py',
-  'tests/m4/foundation/test_media_asset_store.py',
-  'docs/M4/docs/模块4内部接口说明.md'
-)
-$e0S4BStrictRefreeze = @($e0PermanentRefreeze) + @('docs/M4/docs/模块4设计进度.md')
-git -C $repo diff --exit-code $e0 -- @e0S4BStrictRefreeze
-if ($LASTEXITCODE -ne 0) { throw '违规：S4-B 严格再冻结文件相对 S2-E0 存在净差异或审计命令失败' }
-$e0AfterHistory = @(git -C $repo log --oneline "$e0..HEAD" -- @e0S4BStrictRefreeze)
-if ($LASTEXITCODE -ne 0) { throw 'S4-B 严格再冻结文件后续提交历史审计命令失败' }
-if (@($e0AfterHistory | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $e0AfterHistory; throw '违规：S4-B 严格再冻结文件在 S2-E0 后存在额外提交历史' }
+    # 从专项台账 T 状态总览 B 区读取动态锚点（非交互，亦可按需提前显式赋值覆盖）
+    $tPath = 'docs/M4/game_adapter/M4-Pkg1-S4B任务进度.md'
+    $tContent = Get-Content -LiteralPath $tPath -Raw -Encoding UTF8
+    function Get-S4BAnchor([string]$name, [string]$raw) {
+        $pattern = '\|\s*`\$' + [regex]::Escape($name) + '`\s*\|\s*`([0-9a-f]{40})`\s*\|'
+        $m = [regex]::Match($raw, $pattern)
+        if ($m.Success) { return $m.Groups[1].Value }
+        return $null
+    }
+    if (-not $s4bStart) { $s4bStart = Get-S4BAnchor 's4bStart' $tContent }
+    if (-not $e0v12)    { $e0v12    = Get-S4BAnchor 'e0v12'    $tContent }
+    if (-not $e0Reg)    { $e0Reg    = Get-S4BAnchor 'e0Reg'    $tContent }
 
-# 4.3 单独核验本验收文档，S4-A 已提交签收表时，人工/评审确认全部差异严格局限于 §四获准填写的单元格
-git -C $repo diff $e0 -- docs/M4/game_adapter/M4-Pkg1验收要求.md
-if ($LASTEXITCODE -ne 0) { throw '验收文档受控签收差异审计命令失败' }
-# 冻结声明、§一、§二条款正文、§三与§五必须零改动，越界即判失败，禁止签收 AC-12.1
-# S2-V1 阶段另按 M4-Pkg1-S2验收要求.md §三 4.1 对全部 6 份 $e0Refreeze 执行整文件零净差异、零后续提交历史检查
-# S5 继续对 $e0PermanentRefreeze 执行上述零净差异、零历史检查，并核验两份分阶段受控文件仅有各自获准的结项/签收回写
+    # 3.1 AC-12.1 全周期必查输出留存（逐提交历史、净差异统计、工作区状态）
+    git -c core.quotepath=false log --name-status --format="=== %h %s ===" "$planBase..HEAD"
+    if ($LASTEXITCODE -ne 0) { throw 'AC-12.1 全周期提交历史输出命令失败' }
+    git -c core.quotepath=false diff --stat $planBase
+    if ($LASTEXITCODE -ne 0) { throw 'AC-12.1 全周期 diff --stat 命令失败' }
+    git -c core.quotepath=false status --short --ignored=matching
+    if ($LASTEXITCODE -ne 0) { throw 'AC-12.1 工作区状态核查命令失败' }
+
+    # 3.2 封版路径双精确排除（仅 schemas/orchestrator.py 与 _mock_v2_diplo.py）零净差异且无非合并历史（G-07）
+    $sealedArgs = @(
+        'mod/',
+        'src/civ5_agent_console/mcp_server/',
+        'src/civ5_agent_console/llm_gateway/',
+        'src/civ5_agent_console/orchestrator/foundation/',
+        'src/civ5_agent_console/schemas/',
+        'src/civ5_agent_console/orchestrator/__init__.py',
+        'src/civ5_agent_console/orchestrator/ports.py',
+        'pyproject.toml',
+        ':(exclude)src/civ5_agent_console/schemas/orchestrator.py',
+        ':(exclude)src/civ5_agent_console/mcp_server/_mock_v2_diplo.py'
+    )
+    git -c core.quotepath=false diff --exit-code $planBase HEAD -- @sealedArgs
+    if ($LASTEXITCODE -ne 0) { throw '违规：相对 8ec5f08 的封版路径存在净差异或审计命令失败' }
+    $sealedHistory = @(git -c core.quotepath=false log --full-history --no-merges --format=%H "$planBase..HEAD" -- @sealedArgs)
+    if ($LASTEXITCODE -ne 0) { throw '封版路径非合并提交历史审计命令失败' }
+    if (@($sealedHistory | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $sealedHistory; throw '违规：封版路径存在后续非合并提交历史' }
+
+    # 3.3 S2 再冻结体系：五文件严格再冻结（含模块4设计进度.md）+ 8ec5f08..$e0 契约核验 + $e0..$s2v1 六文件窗口（G-08）
+    $null = git -c core.quotepath=false rev-parse --verify "$e0^{commit}"
+    if ($LASTEXITCODE -ne 0) { throw '无效的 S2-E0 再冻结提交 SHA' }
+    $orchLog = @(git -c core.quotepath=false log --full-history --no-merges --format=%H "$planBase..$e0" -- 'src/civ5_agent_console/schemas/orchestrator.py')
+    if ($LASTEXITCODE -ne 0) { throw 'S2-E0 schemas/orchestrator.py 提交历史审计失败' }
+    $orchCommits = @($orchLog | Where-Object { $_.Trim() -ne '' })
+    if ($orchCommits.Count -ne 1 -or $orchCommits[0].Trim() -ne $e0) { $orchCommits; throw '违规：8ec5f08..$e0 对 schemas/orchestrator.py 的非合并提交集合不等于 {$e0}' }
+    # 必须人工/评审逐块确认差异仅限 ShortCodeEntryDTO.entity_id 契约、对应校验与中文注释
+    git -c core.quotepath=false diff --unified=0 "$planBase" "$e0" -- 'src/civ5_agent_console/schemas/orchestrator.py'
+    if ($LASTEXITCODE -ne 0) { throw 'S2-E0 唯一获批契约差异审计命令失败' }
+
+    $e0PermanentRefreeze = @(
+        'src/civ5_agent_console/schemas/orchestrator.py',
+        'tests/m4/test_m4c0_orchestrator_schemas.py',
+        'tests/m4/foundation/test_media_asset_store.py',
+        'docs/M4/docs/模块4内部接口说明.md'
+    )
+    $e0S4BStrictRefreeze = @($e0PermanentRefreeze) + @('docs/M4/docs/模块4设计进度.md')
+    git -c core.quotepath=false diff --exit-code $e0 HEAD -- @e0S4BStrictRefreeze
+    if ($LASTEXITCODE -ne 0) { throw '违规：S4-B 严格再冻结 5 文件相对 S2-E0 存在净差异或审计命令失败' }
+    $e0AfterHistory = @(git -c core.quotepath=false log --full-history --no-merges --format=%H "$e0..HEAD" -- @e0S4BStrictRefreeze)
+    if ($LASTEXITCODE -ne 0) { throw 'S4-B 严格再冻结 5 文件后续提交历史审计命令失败' }
+    if (@($e0AfterHistory | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $e0AfterHistory; throw '违规：S4-B 严格再冻结 5 文件在 S2-E0 后存在非合并提交历史' }
+    $e0S2SixFiles = @($e0S4BStrictRefreeze) + @('docs/M4/game_adapter/M4-Pkg1验收要求.md')
+    git -c core.quotepath=false diff --exit-code $e0 $s2v1 -- @e0S2SixFiles
+    if ($LASTEXITCODE -ne 0) { throw '违规：beee221..da30e4e 窗口内 S2 六文件存在净差异' }
+
+    # 3.4 P1-CR-03 两单文件唯一提交 {$cr03} 与前后零差异审计（G-09）
+    $cr03Files = @(
+        'src/civ5_agent_console/mcp_server/_mock_v2_diplo.py',
+        'tests/m2/test_m2v2_wpd_diplomacy.py'
+    )
+    $cr03Log = @(git -c core.quotepath=false log --full-history --no-merges --format=%H "$planBase..HEAD" -- @cr03Files)
+    if ($LASTEXITCODE -ne 0) { throw 'P1-CR-03 两单文件提交历史审计命令失败' }
+    $cr03Commits = @($cr03Log | Where-Object { $_.Trim() -ne '' })
+    if ($cr03Commits.Count -ne 1 -or $cr03Commits[0].Trim() -ne $cr03) { $cr03Commits; throw '违规：P1-CR-03 两单文件非合并提交集合不严格等于 {$cr03}' }
+    git -c core.quotepath=false diff --exit-code "$planBase" "$cr03^" -- @cr03Files
+    if ($LASTEXITCODE -ne 0) { throw '违规：8ec5f08..eb0386f^ 对 P1-CR-03 两文件存在净差异' }
+    git -c core.quotepath=false diff --exit-code "$cr03" HEAD -- @cr03Files
+    if ($LASTEXITCODE -ne 0) { throw '违规：eb0386f..HEAD 对 P1-CR-03 两文件存在净差异' }
+    # 人工/评审确认 eb0386f 对两文件修改仅限 MOCK 询价零副作用（applied=False）修复与对应回归断言
+    git -c core.quotepath=false diff --unified=0 "$cr03^" "$cr03" -- @cr03Files
+    if ($LASTEXITCODE -ne 0) { throw 'P1-CR-03 差异展示命令失败' }
+
+    # 3.5 合并拓扑（19b9f90^1 == a6fc638，M4-S1工作计划.md 三零约束）与 --ancestry-path 白名单审计（G-10）
+    $p1 = (git -c core.quotepath=false rev-parse "$topoMerge^1").Trim()
+    if ($LASTEXITCODE -ne 0 -or $p1 -ne $topoBase) { throw "违规：合并拓扑第一父不等于 $topoBase（实测 $p1）" }
+    git -c core.quotepath=false merge-base --is-ancestor $planBase "$topoMerge^2"
+    if ($LASTEXITCODE -ne 0) { throw '违规：8ec5f08 不是 19b9f90^2 的祖先' }
+    $topoDoc = 'docs/M4/docs/M4-S1工作计划.md'
+    git -c core.quotepath=false diff --exit-code $topoBase HEAD -- $topoDoc
+    if ($LASTEXITCODE -ne 0) { throw '违规：M4-S1工作计划.md 相对 a6fc638 存在净差异' }
+    $topoNoMerge = @(git -c core.quotepath=false log --no-merges --format=%H "$topoBase..HEAD" -- $topoDoc)
+    if ($LASTEXITCODE -ne 0) { throw 'M4-S1工作计划.md --no-merges 审计失败' }
+    if (@($topoNoMerge | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $topoNoMerge; throw '违规：M4-S1工作计划.md 存在非合并修改提交' }
+    $topoComb = @(git -c core.quotepath=false log --diff-merges=combined --no-renames --format="" --name-only "$topoBase..HEAD" -- $topoDoc)
+    if ($LASTEXITCODE -ne 0) { throw 'M4-S1工作计划.md --diff-merges=combined 审计失败' }
+    if (@($topoComb | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $topoComb; throw '违规：M4-S1工作计划.md 存在组合差异路径' }
+    # 输出祖先链路径，人工/脚本逐条核验全部落入 P1-D6 白名单 ∪ $e0 六文件 ∪ $cr03 两文件
+    $ancRaw = @(git -c core.quotepath=false log --diff-merges=combined --no-renames --format="" --name-only --ancestry-path "$planBase..HEAD")
+    if ($LASTEXITCODE -ne 0) { throw '--ancestry-path 路径审计命令失败' }
+    $ancPaths = @($ancRaw | Where-Object { $_.Trim() -ne '' } | Sort-Object -Unique)
+    $ancPaths
+
+    # 3.6 包内代码/测试/运行器/说明书相对 S4-A 候选 fe8d791 零漂移（G-06）
+    $pkgPaths = @(
+        'src/civ5_agent_console/orchestrator/game_adapter/',
+        'tests/m4/game_adapter/',
+        'tests/run_m4pkg1_tests.py',
+        'docs/M4/game_adapter/M4-Pkg1功能与调用接口说明书.md'
+    )
+    git -c core.quotepath=false diff --exit-code $s4aCand HEAD -- @pkgPaths
+    if ($LASTEXITCODE -ne 0) { throw '违规：包内代码/测试/运行器/说明书相对 fe8d791 存在净差异' }
+    $pkgLog = @(git -c core.quotepath=false log --full-history --no-merges --format=%H "$s4aCand..HEAD" -- @pkgPaths)
+    if ($LASTEXITCODE -ne 0) { throw '包内路径非合并历史审计命令失败' }
+    if (@($pkgLog | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $pkgLog; throw '违规：包内代码/测试/运行器/说明书相对 fe8d791 存在非合并修改提交' }
+
+    # 3.7 本文档 A 的 v1.2 自锁三规则检查（以 T 登记的 $s4bStart 与 $e0v12 为基线）
+    if (-not $s4bStart -or -not $e0v12) { throw '请先完成 E0-B 在 T 状态总览 B 区登记 $s4bStart 与 $e0v12（或显式赋值）' }
+    $docA = 'docs/M4/game_adapter/M4-Pkg1验收要求.md'
+    git -c core.quotepath=false diff --unified=0 $e0 $s4bStart -- $docA
+    if ($LASTEXITCODE -ne 0) { throw 'beee221..$s4bStart 区间 A 差异审计命令失败' }
+    git -c core.quotepath=false diff --unified=0 $s4bStart $e0v12 -- $docA
+    if ($LASTEXITCODE -ne 0) { throw '$s4bStart..$e0v12 区间 A 差异审计命令失败' }
+    # Z1 回写前执行以下零改动断言；Z1 终审与 S5 改用 git diff --unified=0 $e0v12 HEAD -- $docA 逐块核验仅改 §四获准列
+    git -c core.quotepath=false diff --exit-code $e0v12 HEAD -- $docA
+    if ($LASTEXITCODE -ne 0) { throw '提示/违规：$e0v12..HEAD 对 A 存在净差异（仅 Z1 终审或 S5 签收阶段允许且须逐块复核 §四）' }
+    $aAfter = @(git -c core.quotepath=false log --full-history --no-merges --format=%H "$e0v12..HEAD" -- $docA)
+    if ($LASTEXITCODE -ne 0) { throw '$e0v12..HEAD 对 A 历史审计命令失败' }
+    if (@($aAfter | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $aAfter; throw '提示/违规：$e0v12..HEAD 对 A 存在非合并修改提交（Z1 前禁止）' }
+    # S5 继续沿用 $e0v12 为比较基线，并对 $e0PermanentRefreeze 保持零净差异、零非合并历史检查
+} finally {
+    if ($pushed) { Pop-Location }
+}
 ```
 
 ---
@@ -300,3 +420,4 @@ if ($LASTEXITCODE -ne 0) { throw '验收文档受控签收差异审计命令失�
 | `v0.9` | 2026-12-12 | 初始草案 | `Plan` 阶段初始编制，经 Codex `gpt-6.2-sol`（`medium`）R1（2×P1/1×P2 全修）→ R2 全量复审 `VERDICT: PASS` | `Session 0` `/grill-me` 锁定 `P1-D1`~`P1-D6` |
 | `v1.0` | 2026-12-12 | 正式冻结 | 经用户确认无异议，正式冻结锁定 `AC-01` ~ `AC-12` 为 `M4-Pkg1` 开发与验收刚性基线 | 用户书面确认冻结（基线 `8ec5f08`） |
 | `v1.1` | 2026-12-13 | `P1-CR-01` / `M4-SYNC-04` | `S2-E0` 一次性同步 `ShortCodeEntryDTO.entity_id: str` 语义契约、兼容解析与旧资产拒绝规则，明确六文件再冻结及全周期分层锁定审计，其余条款与 §四签收表不变，完工立即再冻结 | 用户书面批准 `P1-CR-01` / `M4-SYNC-04`（2026-12-13，`S2-E0` 受控修订授权） |
+| `v1.2` | 2026-12-25 | `P1-CR-03` / 拓扑口径澄清 | `2026-12-26` 于 `S4-B E0` 落地：精确豁免 `P1-CR-03` 两单文件（唯一提交 `eb0386f`）、落盘 `19b9f90`/`a6fc638`（`M4-S1工作计划.md`）合并拓扑历史事实审计口径澄清（非业务豁免）、确立 `v1.2` 自锁三规则（`$e0v12` 供 `S4-B`/`S5` 共用，锚点登记于 `T` 状态总览 B 区）并升级 §三 `S4-B` 审计脚本（仅改五处获批区域，未触碰 §四）；消除 `v1.1` 封版口径与 `eb0386f`/`19b9f90` 历史事实的审计冲突，同时完整保留 `v1.1` 全部冻结与零回归义务 | 用户书面裁定（2026-12-25，`S4-B E0` `2026-12-26` 落地）与 `M4-Pkg1-S4B` 冻结规划（`T` / `F v1.0`，`$s4bStart=5509244`） |
