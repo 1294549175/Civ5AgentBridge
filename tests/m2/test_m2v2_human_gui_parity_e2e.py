@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 from typing import Any
 
@@ -35,7 +36,7 @@ if _THIS_DIR not in sys.path:
 
 from simulated_lua_worker import SimulatedLuaWorkerProcess  # noqa: E402
 
-from civ5_agent_console.mcp_server.cli import EXIT_OK, EXIT_RUNTIME_ERROR, main as cli_main
+from civ5_agent_console.mcp_server.cli import EXIT_OK, EXIT_RUNTIME_ERROR
 from civ5_agent_console.schemas import (
     ActionExecutionResultDTO,
     AdoptPolicyResultDTO,
@@ -185,6 +186,38 @@ def _subprocess_env() -> dict[str, str]:
     env["PYTHONPATH"] = f"{src_str}{os.pathsep}{existing}" if existing else src_str
     env["PYTHONIOENCODING"] = "utf-8"
     return env
+
+
+def _run_oracle_cli(args: list[str]) -> subprocess.CompletedProcess[str]:
+    """将含子命令的参数列表交给独立进程，隔离生产 CLI 对全局日志级别和输出流的修改。
+
+    返回退出码及 UTF-8 标准输出和错误输出，供调用方核对成功与拒绝场景。
+    超时或输出含日志故障、异常堆栈时直接令测试失败，保留现场诊断。
+    """
+    command = [sys.executable, "-m", "civ5_agent_console.mcp_server", *args]
+    try:
+        result = subprocess.run(
+            command,
+            cwd=REPO_ROOT,
+            env=_subprocess_env(),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="strict",
+            check=False,
+            timeout=60,
+            stdin=subprocess.DEVNULL,
+        )
+    except subprocess.TimeoutExpired as exc:
+        pytest.fail(
+            f"Oracle CLI 超时（{exc.timeout} 秒），命令 {exc.cmd!r}\n"
+            f"stdout={exc.stdout!r}\nstderr={exc.stderr!r}"
+        )
+
+    for stream in (result.stdout, result.stderr):
+        for marker in ("Logging error", "I/O operation on closed file", "Traceback"):
+            assert marker not in stream, result
+    return result
 
 
 def _extract_text(result: Any) -> str:
@@ -1366,7 +1399,7 @@ def test_human_gui_parity_anti_cheat_oracle_cli_audit_both_states(tmp_path: Path
     # 1. 默认闭锁态（生产默认）
     db_closed = tmp_path / "closed.db"
     with SimulatedLuaWorkerProcess(db_closed, poll_interval=0.01, enable_oracle_channel=False):
-        code_closed = cli_main(
+        closed_result = _run_oracle_cli(
             [
                 "oracle-snapshot",
                 "--live-db",
@@ -1376,13 +1409,14 @@ def test_human_gui_parity_anti_cheat_oracle_cli_audit_both_states(tmp_path: Path
                 "--json",
             ]
         )
-        assert code_closed == EXIT_RUNTIME_ERROR
+        assert closed_result.returncode == EXIT_RUNTIME_ERROR
+        assert json.loads(closed_result.stdout)["ok"] is False
 
     # 2. 放行态（独立评判环境）
     db_open = tmp_path / "open.db"
     out_file = tmp_path / "oracle_out.json"
     with SimulatedLuaWorkerProcess(db_open, poll_interval=0.01, enable_oracle_channel=True):
-        code_open = cli_main(
+        open_result = _run_oracle_cli(
             [
                 "oracle-snapshot",
                 "--live-db",
@@ -1394,7 +1428,8 @@ def test_human_gui_parity_anti_cheat_oracle_cli_audit_both_states(tmp_path: Path
                 "--json",
             ]
         )
-        assert code_open == EXIT_OK
+        assert open_result.returncode == EXIT_OK
+        assert json.loads(open_result.stdout)["ok"] is True
         assert out_file.is_file()
 
     records = [

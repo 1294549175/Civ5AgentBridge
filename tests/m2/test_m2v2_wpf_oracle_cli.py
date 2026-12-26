@@ -19,7 +19,9 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 from typing import Any
 
@@ -32,7 +34,7 @@ if _THIS_DIR not in sys.path:
 from simulated_lua_worker import SimulatedLuaWorkerProcess  # noqa: E402
 
 import civ5_agent_console.mcp_server as mcp_server_pkg
-from civ5_agent_console.mcp_server.cli import EXIT_OK, EXIT_RUNTIME_ERROR, EXIT_USAGE_ERROR, main as cli_main
+from civ5_agent_console.mcp_server.cli import EXIT_OK, EXIT_RUNTIME_ERROR, EXIT_USAGE_ERROR
 from civ5_agent_console.mcp_server.config import McpServerConfig, resolve_default_mock_snapshot_path
 from civ5_agent_console.mcp_server.normalizer import LivePayloadNormalizer
 from civ5_agent_console.mcp_server.runtime import Civ5BridgeRuntime
@@ -51,6 +53,51 @@ from civ5_agent_console.schemas import (
     OracleOwnerPlotCountDTO,
     OracleUnitDTO,
 )
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SRC_ROOT = REPO_ROOT / "src"
+
+
+def _subprocess_env() -> dict[str, str]:
+    """构造带 `PYTHONPATH` 与 UTF-8 IO 编码的子进程环境变量。"""
+    env = dict(os.environ)
+    existing = env.get("PYTHONPATH", "")
+    src_str = str(SRC_ROOT)
+    env["PYTHONPATH"] = f"{src_str}{os.pathsep}{existing}" if existing else src_str
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
+def _run_oracle_cli(args: list[str]) -> subprocess.CompletedProcess[str]:
+    """将含子命令的参数列表交给独立进程，隔离生产 CLI 对全局日志级别和输出流的修改。
+
+    返回退出码及 UTF-8 标准输出和错误输出，供调用方核对成功与拒绝场景。
+    超时或输出含日志故障、异常堆栈时直接令测试失败，保留现场诊断。
+    """
+    command = [sys.executable, "-m", "civ5_agent_console.mcp_server", *args]
+    try:
+        result = subprocess.run(
+            command,
+            cwd=REPO_ROOT,
+            env=_subprocess_env(),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="strict",
+            check=False,
+            timeout=60,
+            stdin=subprocess.DEVNULL,
+        )
+    except subprocess.TimeoutExpired as exc:
+        pytest.fail(
+            f"Oracle CLI 超时（{exc.timeout} 秒），命令 {exc.cmd!r}\n"
+            f"stdout={exc.stdout!r}\nstderr={exc.stderr!r}"
+        )
+
+    for stream in (result.stdout, result.stderr):
+        for marker in ("Logging error", "I/O operation on closed file", "Traceback"):
+            assert marker not in stream, result
+    return result
 
 
 def _read_audit_records(audit_log: Path) -> list[OracleAuditRecordDTO]:
@@ -155,7 +202,6 @@ def test_wpf_anti_cheat_mcp_zero_oracle_exposure() -> None:
 
 def test_wpf_fail_closed_unwritable_audit_and_invalid_params(
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """验证 Fail-Closed 审计预检（目录路径直接阻断）与非法参数校验（`EXIT_USAGE_ERROR`）。"""
     unwritable_dir = tmp_path / "audit_as_dir"
@@ -163,7 +209,7 @@ def test_wpf_fail_closed_unwritable_audit_and_invalid_params(
     missing_db = tmp_path / "should_never_be_opened.db"
 
     # 1. 审计路径为目录 -> 立即中止并返回 EXIT_RUNTIME_ERROR，错误码为 ORACLE_AUDIT_UNWRITABLE
-    rc_dir = cli_main(
+    result_dir = _run_oracle_cli(
         [
             "oracle-snapshot",
             "--live-db",
@@ -173,15 +219,14 @@ def test_wpf_fail_closed_unwritable_audit_and_invalid_params(
             "--json",
         ]
     )
-    captured_dir = capsys.readouterr()
-    assert rc_dir == EXIT_RUNTIME_ERROR
-    err_payload = json.loads(captured_dir.out)
+    assert result_dir.returncode == EXIT_RUNTIME_ERROR
+    err_payload = json.loads(result_dir.stdout)
     assert err_payload["ok"] is False
     assert err_payload["error"]["code"] == "ORACLE_AUDIT_UNWRITABLE"
 
     # 2. 非法 max_units_per_player=0 -> 参数校验即拦截，返回 EXIT_USAGE_ERROR 且不写审计日志
     valid_audit = tmp_path / "audit_invalid_param.jsonl"
-    rc_bad = cli_main(
+    result_bad = _run_oracle_cli(
         [
             "oracle-snapshot",
             "--live-db",
@@ -193,9 +238,8 @@ def test_wpf_fail_closed_unwritable_audit_and_invalid_params(
             "--json",
         ]
     )
-    captured_bad = capsys.readouterr()
-    assert rc_bad == EXIT_USAGE_ERROR
-    bad_payload = json.loads(captured_bad.out)
+    assert result_bad.returncode == EXIT_USAGE_ERROR
+    bad_payload = json.loads(result_bad.stdout)
     assert bad_payload["ok"] is False
     assert bad_payload["error"]["code"] == "CONFIG_INVALID"
     assert not valid_audit.exists()
@@ -203,14 +247,13 @@ def test_wpf_fail_closed_unwritable_audit_and_invalid_params(
 
 def test_wpf_cli_disabled_by_m1_records_audit(
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """双进程闭锁态验证：默认 `enable_oracle_channel=False` 时安全拒绝并落盘 `DISABLED_BY_M1`。"""
     db_path = tmp_path / "oracle_disabled.db"
     audit_log = tmp_path / "oracle_audit.jsonl"
 
     with SimulatedLuaWorkerProcess(db_path, initial_turn=45, enable_oracle_channel=False):
-        rc = cli_main(
+        result = _run_oracle_cli(
             [
                 "oracle-snapshot",
                 "--live-db",
@@ -221,14 +264,13 @@ def test_wpf_cli_disabled_by_m1_records_audit(
             ]
         )
 
-    captured = capsys.readouterr()
-    assert rc == EXIT_RUNTIME_ERROR
-    payload = json.loads(captured.out)
+    assert result.returncode == EXIT_RUNTIME_ERROR
+    payload = json.loads(result.stdout)
     assert payload["ok"] is False
     assert payload["error"]["code"] == "LUA_RPC_ERROR"
     assert "disabled" in payload["error"]["message"].lower()
-    assert "[ORACLE_AUDIT]" in captured.err
-    assert "outcome=DISABLED_BY_M1" in captured.err
+    assert "[ORACLE_AUDIT]" in result.stderr
+    assert "outcome=DISABLED_BY_M1" in result.stderr
 
     records = _read_audit_records(audit_log)
     assert len(records) == 1
@@ -242,7 +284,6 @@ def test_wpf_cli_disabled_by_m1_records_audit(
 
 def test_wpf_cli_enabled_full_and_trimmed_with_output_and_audit(
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """双进程放行态验证：完整拉取 + `--output` 原子落盘 + 裁剪开关 + 单位截断 + 审计留痕。"""
     db_path = tmp_path / "oracle_enabled.db"
@@ -251,7 +292,7 @@ def test_wpf_cli_enabled_full_and_trimmed_with_output_and_audit(
 
     with SimulatedLuaWorkerProcess(db_path, initial_turn=48, enable_oracle_channel=True):
         # 1. 全量采集 + 原子写文件 + JSON 输出
-        rc_full = cli_main(
+        result_full = _run_oracle_cli(
             [
                 "oracle-snapshot",
                 "--live-db",
@@ -263,12 +304,11 @@ def test_wpf_cli_enabled_full_and_trimmed_with_output_and_audit(
                 "--json",
             ]
         )
-        cap_full = capsys.readouterr()
-        assert rc_full == EXIT_OK
-        assert "[ORACLE_AUDIT]" in cap_full.err
-        assert "outcome=OK" in cap_full.err
+        assert result_full.returncode == EXIT_OK
+        assert "[ORACLE_AUDIT]" in result_full.stderr
+        assert "outcome=OK" in result_full.stderr
 
-        out_obj = json.loads(cap_full.out)
+        out_obj = json.loads(result_full.stdout)
         assert out_obj["ok"] is True
         snap = OracleEvalSnapshotDTO.model_validate(out_obj["snapshot"])
         assert snap.oracle_channel is True
@@ -289,7 +329,7 @@ def test_wpf_cli_enabled_full_and_trimmed_with_output_and_audit(
         assert disk_snap.eval_features.active_score_rank == 1
 
         # 2. 裁剪开关 + max_units_per_player=1 截断 + 人类可读摘要输出
-        rc_trim = cli_main(
+        result_trim = _run_oracle_cli(
             [
                 "oracle-snapshot",
                 "--live-db",
@@ -305,9 +345,8 @@ def test_wpf_cli_enabled_full_and_trimmed_with_output_and_audit(
                 "--json",
             ]
         )
-        cap_trim = capsys.readouterr()
-        assert rc_trim == EXIT_OK
-        trim_obj = json.loads(cap_trim.out)
+        assert result_trim.returncode == EXIT_OK
+        trim_obj = json.loads(result_trim.stdout)
         trim_snap = OracleEvalSnapshotDTO.model_validate(trim_obj["snapshot"])
         assert trim_snap.map_summary is None
         assert trim_snap.minor_civs is None
@@ -317,7 +356,7 @@ def test_wpf_cli_enabled_full_and_trimmed_with_output_and_audit(
         assert trim_snap.major_civs[1].diplomacy_to_active is None
 
         # 3. 人类可读摘要模式（非 --json）
-        rc_human = cli_main(
+        result_human = _run_oracle_cli(
             [
                 "oracle-snapshot",
                 "--live-db",
@@ -326,10 +365,9 @@ def test_wpf_cli_enabled_full_and_trimmed_with_output_and_audit(
                 str(audit_log),
             ]
         )
-        cap_human = capsys.readouterr()
-        assert rc_human == EXIT_OK
-        assert "Oracle 评判快照采集成功" in cap_human.out
-        assert "turn=48/500" in cap_human.out
+        assert result_human.returncode == EXIT_OK
+        assert "Oracle 评判快照采集成功" in result_human.stdout
+        assert "turn=48/500" in result_human.stdout
 
     records = _read_audit_records(audit_log)
     assert len(records) == 3
@@ -341,13 +379,12 @@ def test_wpf_cli_enabled_full_and_trimmed_with_output_and_audit(
 
 def test_wpf_cli_transport_error_still_appends_audit(
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """传输异常态验证：目标 DB 不存在时仍须在 `finally` 落盘 `outcome="ERROR"` 审计记录。"""
     missing_db = tmp_path / "nonexistent_oracle.db"
     audit_log = tmp_path / "oracle_error_audit.jsonl"
 
-    rc = cli_main(
+    result = _run_oracle_cli(
         [
             "oracle-snapshot",
             "--live-db",
@@ -357,13 +394,12 @@ def test_wpf_cli_transport_error_still_appends_audit(
             "--json",
         ]
     )
-    captured = capsys.readouterr()
-    assert rc == EXIT_RUNTIME_ERROR
-    payload = json.loads(captured.out)
+    assert result.returncode == EXIT_RUNTIME_ERROR
+    payload = json.loads(result.stdout)
     assert payload["ok"] is False
     assert payload["error"]["code"] == "BRIDGE_UNAVAILABLE"
-    assert "[ORACLE_AUDIT]" in captured.err
-    assert "outcome=ERROR" in captured.err
+    assert "[ORACLE_AUDIT]" in result.stderr
+    assert "outcome=ERROR" in result.stderr
 
     records = _read_audit_records(audit_log)
     assert len(records) == 1
