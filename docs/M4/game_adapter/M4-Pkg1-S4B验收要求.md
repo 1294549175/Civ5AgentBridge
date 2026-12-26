@@ -1,0 +1,105 @@
+# M4-Pkg1-S4B（全仓上游零回归与基线审计）冻结验收要求
+
+## 一、 整文件冻结声明
+> [!CAUTION]
+> 本文档（记作 `F`，版本 `v1.0`）经用户确认后，以 Plan 阶段最后一次修改 `F` 的冻结提交 `$s4bStart` 及专项台账 [`M4-Pkg1-S4B任务进度.md`](M4-Pkg1-S4B任务进度.md)（记作 `T`）登记的 Git Blob 内容哈希 `FrozenBlobOID` 为刚性冻结依据（工作树字节哈希仅作参考记录，抗 CRLF 检出漂移）。
+> `E0`～`Z1` 全阶段 `F` 整文件只读，不设签收状态或证据填写栏；全部执行记录、动态锚点登记与签收结论一律写入 `T` 及对应阶段附录。
+> 每阶段必须核验 `git -c core.quotepath=false rev-parse "${s4bStart}:docs/M4/game_adapter/M4-Pkg1-S4B验收要求.md"` 与工作树 `git -c core.quotepath=false -c core.autocrlf=true hash-object --path="docs/M4/game_adapter/M4-Pkg1-S4B验收要求.md" -- "docs/M4/game_adapter/M4-Pkg1-S4B验收要求.md"` 均严格等于 `FrozenBlobOID`，且 `$s4bStart..HEAD` 对 `F` 零净差异、零修改提交；违者立即终止签收。
+
+## 二、 双层锚点与唯一事实源定义
+| 锚点变量 | 锁定值或唯一事实源（动态锚点一律从 `T` 状态总览 B 区及 §五 读取，禁止用 `--diff-filter=A` 推断） | 审计用途 |
+| :--- | :--- | :--- |
+| `$planBase` | `8ec5f084fc40b884898d559258fe5d430f49cb41`（`8ec5f08`） | 包级全周期封版零侵入与 `P1-D6` 白名单起点 |
+| `$e0` / `$s2v1` | `beee221774cdb4ee64fe922a2c7eb39eca65ab66` / `da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6` | `S2-E0` 六文件受控例外、五文件严格再冻结与 `S2-V1` 窗口 |
+| `$cr02` | `2d1c52d501553c88e63ba504456da89c1c953eea`（`2d1c52d`） | `P1-D6` 白名单内 `protocol.py` 历史已闭环特批 |
+| `$cr03` | `eb0386f51931fc4d962b3fa69c21c41da82c8fe3`（`eb0386f`） | `P1-CR-03` 两单文件在 `8ec5f08..HEAD` 的唯一特批提交 |
+| `$s4aCand` / `$s4aDone` | `fe8d791651514ad649ff053ffb525a371a3206e1` / `f2dd481c0a9f0da3e55151ecdee0a1adb4e9a785` | 包内代码/测试/运行器/说明书零漂移基线 / `S4-A` 完工点 |
+| `$topoBase` / `$topoMerge` | `a6fc638dea39ee75b1f7fa46f9ef6af641e1f574` / `19b9f90d7fec1157269003036d9f0f372ed912fe` | `M4-S1工作计划.md` 预基线来源与合并拓扑核验锚点 |
+| `$s4bFrozenBlob` | `T` 状态总览 `FrozenBlobOID`（40 位 Git Blob OID） | `F` 整文件抗 CRLF 内容冻结刚性指纹 |
+| `$s4bStart` | `T` 状态总览登记值（`E0-B` 写入）：Plan 最后一次修改 `F` 的冻结提交 | `S4-B` 专项全仓写白名单审计起点（允许前序多轮 Plan 修订） |
+| `$e0v12` | `T` 状态总览登记值（`E0-B` 写入）：`E0-A` 升版包级验收要求 `A` 至 `v1.2` 的提交 | 包级验收要求 `A` 新自锁比较基线（`S4-B` 与 `S5` 共用） |
+| `$e0Reg` | `T` 状态总览登记值（`E1` 写入）：`E0-B` 台账登记提交 | 包级任务进度 `P` 在 `E1`～`V1` 零改动起点与 `Z1` 回写比较基线 |
+| `$s4bCand` | `T` 状态总览登记值（`E3-B` 替换占位符写入）：`E3-A` 候选锁定提交 | `V1` 独立全量重验固定目标基线 |
+| `$s4bCandReg` | `T` 状态总览登记值（`V1` 写入）：`E3-B` 纯占位符→SHA 替换提交 | 候选登记边界核验与 `V1` 阶段写范围起点 |
+> **拓扑解耦与文档代号**：**`A`**=[`M4-Pkg1验收要求.md`](M4-Pkg1验收要求.md)，**`P`**=[`M4-Pkg1任务进度.md`](M4-Pkg1任务进度.md)，**`T`**=[`M4-Pkg1-S4B任务进度.md`](M4-Pkg1-S4B任务进度.md)，**`F`**=本文件，**`XE0`～`XZ1`**=六份固定阶段附录（均位于 `docs/M4/game_adapter/`）。读取 `T` 登记锚点后仅校验拓扑祖先序与区间授权文件集；放行 `[plan:]`/`[verify:]` 等空提交及组合 diff 为空的合并提交，不要求紧邻父子单提交或 `HEAD` 等于某登记提交。
+
+## 三、 刚性验收判据（S4B-AC-01 ～ S4B-AC-09）
+| 编号 | 主责 | 上位映射 | 必须同时满足的刚性判据（任一缺证、跳过、非零退出或越界即判 `REJECT`） |
+| :---: | :---: | :---: | :--- |
+| **`S4B-AC-01`** | `E0` | `AC-12.1` 前置 | 获用户书面批准 `P1-CR-03` 两单文件豁免与 `19b9f90`/`a6fc638` 合并拓扑口径；`E0-A`（`$e0v12`）仅改 `A` 五处获批区域（顶部声明、§一、`AC-12.1`、§三 `S4-B` 块、§五 `v1.2` 行），确立 `v1.2` 自锁三规则；`E0-B`（`$e0Reg`）仅改 `P` §一基线状态与 §六 `P1-CR-03` 落地注记（禁碰 §三/§五/§七）、`T` 获准区与 `XE0`；经独立只读复核 `PASS`（返工须再批重锁）。 |
+| **`S4B-AC-02`** | `E1`（`V1` 重验） | `AC-01` | `run_m4pkg1_tests.py --with-regression` 阶段 1 全部静态检查通过（禁导红线、单向依赖、100% 中文 docstring、无 `tests/m4/fakes/`、普通/优化双模式干净子进程零急切加载）；包内全代码白名单（`orchestrator/game_adapter/`、`tests/m4/game_adapter/`、`tests/run_m4pkg1_tests.py`）相对 `fe8d791` 零净差异且零非空修改提交。 |
+| **`S4B-AC-03`** | `E1` | `AC-11.2` | 按序独立实跑 §4.1 前 6 套上游验收脚本（`run_m2`、`run_m3`、`run_m4p1`、`run_m4p2`、`run_m4c0 --strict-all`、`run_m4pkg4 --strict-all`），全部退出码 `0`、零失败。 |
+| **`S4B-AC-04`** | `E1`（`V1` 重验） | `AC-01` / `AC-11.1~2` | 原样 `python` 启动 `run_m4pkg1_tests.py --with-regression` 并证实自举切入 `.venv`；阶段 1 全绿、阶段 2 为 `3814` 项（`51` 文件）全通过零警告、阶段 3 真实子进程按序联跑 6 套上游脚本全部退出码 `0`。 |
+| **`S4B-AC-05`** | `E2`（`V1` 重验） | `AC-11.3` | 在 `Civ5AgentBridge` 根目录执行 `.\.venv\Scripts\pytest.exe` 单进程统一收集运行 `tests/m2`、`m3`、`m4` 全量，退出码 `0`、零失败、零跨包状态污染，实测总数如实登记于附录 `§A2`。 |
+| **`S4B-AC-06`** | `E3`（`V1` 重验） | `AC-12.1` | 通过 §4.3 全部双层 Git 审计：`$s4bStart` 专项写白名单合规且 `F` 零漂移；`8ec5f08` 封版路径排除 2 特批单文件后零差异零历史；`S2` 五份严格再冻结文件（含 `模块4设计进度.md`）零漂移；`CR-03` 两文件提交集合严格等于 `{$cr03}`；合并拓扑与 `P1-D6` 合规；说明书相对 `fe8d791` 零漂移；`$e0v12..$s4bCand` 对 `A` 零差异。 |
+| **`S4B-AC-07`** | `E1`/`E2` 实跑<br>`E3` 静态复核 | `AC-12.1` | `E1`、`E2`（及 `V1` 重跑）每轮测试前后按 §4.2 核验 `data/` 全量递归清单（相对路径+字节数+`SHA-256`）零差集、工作区零 `??`、跑后残留 `civ5-mcp` 进程为 `0`；`E3` 不跑测试，静态复核已跟踪快照相对 `8ec5f08` 零差异、无 `data/m4_foundation/`、零 `??`、零残留进程及 `XE1`/`XE2` `§A3` 完整性。 |
+| **`S4B-AC-08`** | `V1` | 独立质量门禁 | 锚定 `$s4bCand` 独立重跑 §4.1 第 7、8 条命令、§4.2 环境守卫与 §4.3 全套审计（独立实现或独立复核审计脚本）；复核 `E0`～`E3` 附录证据及 `E3-B` 纯占位符→SHA 替换边界；逐条裁定 `S4B-AC-01`～`08` `PASS` 且确认 `S4B-AC-09` 前置满足。 |
+| **`S4B-AC-09`** | `Z1` | 总结与 `S5` 移交 | `V1` 全 `PASS` 后精确回写：`A` 仅改 §四 `AC-01`/`11`（→ `✅ 通过`）与 `AC-12`（→ `🔶 S4-B 审计通过（待 S5）`）三行第 4～6 列；`P` 仅改 §一/§三 `S4-B` 行/§五 `S4-B` 项/§七交接卡；禁碰 `模块4设计进度.md` 与说明书；通过 `H1Z-S4B` 终审并明确 `S5` 沿用 `$e0v12`。 |
+> **自动化脚本自理声明**：具体自动化审计辅助脚本由各阶段会话自理并置于仓外临时目录，在当阶段附录 `§A4` 登记绝对路径与 `SHA-256`；`V1` 须独立实现或独立逐行复核脚本逻辑后执行。
+
+## 四、 标准校验命令、环境守卫与 Git 审计契约
+> 以下全部命令均以仓库根目录 **`Civ5AgentBridge`** 为当前工作目录（PowerShell），禁用交互式 `Read-Host`（锚点统一从 `T` 读取，尚未到达下一阶段登记窗口的当步自检直接由非交互变量赋值）。
+
+### 4.1 回归与联跑标准测试命令（8 条，退出码均须为 0）
+```powershell
+python tests/run_m2_tests.py                                  # [1] E1: M2 独立回归
+python tests/run_m3_tests.py                                  # [2] E1: M3 独立回归
+python tests/run_m4p1_tests.py                                # [3] E1: M4-P1 独立回归
+python tests/run_m4p2_tests.py                                # [4] E1: M4-P2 独立回归
+python tests/run_m4c0_tests.py --strict-all                   # [5] E1: M4-C0 严格全量回归
+python tests/run_m4pkg4_tests.py --strict-all                 # [6] E1: M4-Pkg4 严格全量回归
+python tests/run_m4pkg1_tests.py --with-regression            # [7] E1 & V1: Pkg1 三阶段真子进程联跑
+& .\.venv\Scripts\pytest.exe                                  # [8] E2 & V1: 根目录默认 pytest 全仓单进程
+```
+
+### 4.2 环境守卫契约与 UTF-8 / data 清单参考
+1. **编码初始化（强制）**：所有 PowerShell 会话与自理脚本开头必须同时设置 `[Console]::OutputEncoding` 与 `$OutputEncoding` 为无 BOM UTF-8（见下框），配合 `$env:PYTHONIOENCODING='utf-8'` 与 `git -c core.quotepath=false`，严防中文路径乱码或转义误判。
+2. **跑前守卫（`E1`/`E2`/`V1` 每轮测试前）**：① 先在未产生未提交文档前核验 `git -c core.quotepath=false status --porcelain=v1 -uall` 为空、`data/m4_foundation` 不存在、`git -c core.quotepath=false diff --exit-code 8ec5f08 -- data/snapshots/` 为 `0`；② 检查系统 `civ5-mcp` 进程（含 `civ5-mcp(.exe)` 及命令行含 `civ5-mcp` 或 `civ5_agent_console[./\\]mcp_server` 的 `python`/`py`/`uv` 进程）：若跑前已存在外部合法进程，须先确认无冲突后停止并在附录 `§A3` 登记 PID 与原因，确认归零后再采样 `$before = Get-S4BDataMap`。
+3. **跑后守卫（含 `try/finally` 异常路径）**：① 跑后立即核验 `civ5-mcp` 相关进程数严格为 `0`（残留即判泄漏失败，禁止静默强杀掩盖）且无 `data/m4_foundation`；② 采样 `$after = Get-S4BDataMap` 计算差集：任何既有文件（含 `data/runtime/` 与已跟踪快照）被删改一律判失败；③ 仅当新增文件确认为本轮生成、来源明确且属未跟踪 `?? data/snapshots/<name>.json` 普通文件（非目录/重解析点）时，允许逐文件受控删除并在 `§A3` 记录路径、字节数、`SHA-256` 与来源证据，删除后复算 `Get-S4BDataMap` 必须与 `$before` **严格零差集**（`data/runtime/` 被 `.gitignore` 忽略而不触发 `??`，其任何增删改均由 `Get-S4BDataMap` 零差集兜底拦截）。
+4. **跨阶段数量记录**：`data/` 文件总数不写死在契约中，每阶段在 `§A3` 如实记录基线数量；若会话间隙因正常使用导致基线数量较前阶段变化，须先在 `T` §五 登记说明。
+```powershell
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
+$env:PYTHONIOENCODING = 'utf-8'
+function Get-S4BDataMap {
+    $map = @{}; $root = (Resolve-Path -LiteralPath '.').Path
+    foreach ($f in Get-ChildItem -LiteralPath 'data' -Recurse -Force -File) {
+        $rel = $f.FullName.Substring($root.Length + 1).Replace('\', '/')
+        $sha = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
+        $map[$rel] = "$($f.Length) $sha"
+    }
+    return $map
+}
+```
+
+### 4.3 Git 审计断言契约表
+> 空提交与组合 diff 为空的合并提交自动放行；各阶段按适用范围执行并在附录 `§A2` 留存命令输出摘要与逐块核验结论。
+| 断言项 | 核心单行命令（均在 `Civ5AgentBridge` 根目录执行，统一启用 `git -c core.quotepath=false`） | 刚性期望结果 |
+| :--- | :--- | :--- |
+| **G-01 锚点拓扑序** | `git -c core.quotepath=false merge-base --is-ancestor <前序锚点> <后继锚点>`（动态锚点从 `T` 读取） | `8ec5f08 → beee221 → da30e4e → 2d1c52d → eb0386f → fe8d791 → f2dd481 → $s4bStart → $e0v12 → $e0Reg → $s4bCand → $s4bCandReg → HEAD`（至当阶段）全为 `0` |
+| **G-02 `F` 冻结指纹** | `git -c core.quotepath=false rev-parse "${s4bStart}:docs/M4/game_adapter/M4-Pkg1-S4B验收要求.md"` 及 `-c core.autocrlf=true hash-object --path=...` | 两者均严格等于 `T` 登记的 `FrozenBlobOID`，且 `$s4bStart..HEAD` 对 `F` 的 `git diff` 与 `--full-history --no-merges` 日志均为空 |
+| **G-03 Plan 写边界** | `git -c core.quotepath=false log --diff-merges=combined --no-renames --format="" --name-only "f2dd481..$e0v12^"` | 非空路径集合 `⊆ {T, F}`（允许 Plan 多轮修订与 `[plan:]` 空提交），且 `$e0v12^..$e0v12` 仅含 `{A}` |
+| **G-04 专项写白名单** | `git -c core.quotepath=false log --diff-merges=combined --no-renames --format="" --name-only "$s4bStart..HEAD"`（配合 `git diff --name-only`） | 非空路径 `⊆ {T, A, P, XE0..XZ1}` ∪ `T` §五 获批精确 `R` 附录名；`F` 与全仓代码/测试/运行器零出现 |
+| **G-05 `T` 只读区保护** | 对比 `git -c core.quotepath=false show "${e0v12}:docs/M4/game_adapter/M4-Pkg1-S4B任务进度.md"` 与当前 `T`（LF 规范化） | `<!-- S4B-FIXED-BEGIN/END -->` 历史冻结区、§一、§四逐字零变化；`V1`/`Z1` 对 `T` 的 `diff --unified=0` 仅限获准区 |
+| **G-06 包内代码零漂移** | `git -c core.quotepath=false diff --exit-code fe8d791 HEAD -- src/civ5_agent_console/orchestrator/game_adapter/ tests/m4/game_adapter/ tests/run_m4pkg1_tests.py docs/M4/game_adapter/M4-Pkg1功能与调用接口说明书.md` | `diff` 退出码 `0`，且同路径 `fe8d791..HEAD` 的 `--full-history --no-merges` 提交集合为空 |
+| **G-07 封版路径零侵入** | `git -c core.quotepath=false diff --exit-code 8ec5f08 HEAD -- mod/ src/civ5_agent_console/mcp_server/ src/civ5_agent_console/llm_gateway/ src/civ5_agent_console/orchestrator/foundation/ src/civ5_agent_console/schemas/ src/civ5_agent_console/orchestrator/__init__.py src/civ5_agent_console/orchestrator/ports.py pyproject.toml ":(exclude)src/civ5_agent_console/schemas/orchestrator.py" ":(exclude)src/civ5_agent_console/mcp_server/_mock_v2_diplo.py"` | `diff` 退出码 `0`，且同 pathspec 在 `8ec5f08..HEAD` 的 `git log --full-history --no-merges --format=%H` 输出为空 |
+| **G-08 `S2` 再冻结体系** | `git -c core.quotepath=false diff --exit-code beee221 HEAD -- src/civ5_agent_console/schemas/orchestrator.py tests/m4/test_m4c0_orchestrator_schemas.py tests/m4/foundation/test_media_asset_store.py docs/M4/docs/模块4内部接口说明.md docs/M4/docs/模块4设计进度.md` | 5 文件 `diff` 退出码 `0` 且 `beee221..HEAD` 无非合并提交；`beee221^..beee221` 仅含 5 文件+`A`（`orchestrator.py` 仅改 `ShortCodeEntryDTO.entity_id`），`beee221..da30e4e` 6 文件零改动 |
+| **G-09 `CR-03` 唯一提交** | `git -c core.quotepath=false log --full-history --no-merges --format=%H 8ec5f08..HEAD -- src/civ5_agent_console/mcp_server/_mock_v2_diplo.py tests/m2/test_m2v2_wpd_diplomacy.py` | 输出集合严格等于 `{eb0386f51931fc4d962b3fa69c21c41da82c8fe3}`；`8ec5f08..eb0386f^` 与 `eb0386f..HEAD` 对两文件 `diff --exit-code` 均为 `0`，`eb0386f` 仅限询价零副作用修复与断言 |
+| **G-10 合并拓扑与 `P1-D6`** | `git -c core.quotepath=false log --diff-merges=combined --no-renames --format="" --name-only --ancestry-path 8ec5f08..HEAD` 及 `diff --exit-code a6fc638 HEAD -- docs/M4/docs/M4-S1工作计划.md` | 祖先链路径全属 `P1-D6` 白名单 ∪ `$e0` 六文件 ∪ `$cr03` 两文件；双点唯一额外路径 `M4-S1工作计划.md` 源自 `19b9f90^1 == a6fc638`（`8ec5f08` 为 `19b9f90^2` 祖先），相对 `a6fc638` 零差异零提交 |
+| **G-11 `E0` 升版与登记** | `git -c core.quotepath=false diff --unified=0 $s4bStart $e0v12 -- docs/M4/game_adapter/M4-Pkg1验收要求.md` 及 `diff --unified=0 $s4bStart $e0Reg -- docs/M4/game_adapter/M4-Pkg1任务进度.md` | 逐块核验并在 `XE0` `§A2` 留痕：`A` 仅改 5 处获批区域（`beee221..$s4bStart` 仅 `S4-A` §四签收）；`$e0v12..$e0Reg` 仅碰 `{P, T, XE0}` 且 `P` 仅改 §一基线状态与 §六 `P1-CR-03` 注记 |
+| **G-12 `E1`～`V1` 锁 `A`/`P`** | `git -c core.quotepath=false diff --exit-code $e0v12 HEAD -- docs/M4/game_adapter/M4-Pkg1验收要求.md` 与 `diff --exit-code $e0Reg HEAD -- docs/M4/game_adapter/M4-Pkg1任务进度.md` | `Z1` 回写前，`A`（自 `$e0v12` 起）与 `P`（自 `$e0Reg` 起）均零净差异且 `--full-history --no-merges` 为空 |
+| **G-13 `E3-B` 与 `V1` 守卫** | `git -c core.quotepath=false diff --word-diff $s4bCand $s4bCandReg` 及 `diff --exit-code $s4bCandReg HEAD -- docs/M4/game_adapter/M4-Pkg1-S4B-附录-E3-基线与封版审计.md` | `$s4bCand..$s4bCandReg` 非空路径仅 `{T, XE3}` 且 `--word-diff` 仅见 4 处占位符 `<S4B_CAND_SHA_PENDING>` → `$s4bCand` SHA 替换（`T` 静态说明文字不出现该字面量，仅 `E3-A` 写入 4 处）；`XE3` 自 `$s4bCandReg` 起零改动；`Z1` 前 `$s4bCandReg..HEAD` 非空路径 `⊆ {T, XV1}` |
+| **G-14 `H1Z-S4B` 终审** | `git -c core.quotepath=false diff --unified=0 $e0v12 HEAD -- docs/M4/game_adapter/M4-Pkg1验收要求.md` 及 `diff --unified=0 $e0Reg HEAD -- docs/M4/game_adapter/M4-Pkg1任务进度.md` | 逐块核验并在 `XZ1` `§A2` 留痕：`A` 相对 `$e0v12` 严格仅改 §四 `AC-01`/`11`（`✅ 通过`）与 `AC-12`（`🔶 S4-B 审计通过（待 S5）`）三行第 4～6 列；`P` 相对 `$e0Reg` 仅改 §一/§三 `S4-B` 行/§五 `S4-B` 项/§七交接卡；`git status --porcelain=v1 -uall` 为空 |
+
+## 五、 异常与受控返工规则
+1. **零降标铁律**：任一测试失败、审计越界、缺证或环境残留均立即暂停签收，严禁通过删改 `F` 或放宽判据消除失败。
+2. **`E0` 升版返工**：若已提交的 `$e0v12` 未通过独立只读复核或需调整，须重新报用户书面批准，保留历史并在 `T` §五 与状态总览 B 区登记重锁的新 `$e0v12`（及对应 `$e0Reg`）。
+3. **`E1`/`E2` 回归失败与代码修复禁令**：未经用户书面批准，严禁修改包内源码、测试、运行器或封版上游；若获批修复代码/测试导致偏离 `fe8d791` 或 `$s4bStart` 文档白名单，必须由用户书面明确新豁免边界并另行升版冻结规则后方可继续。
+4. **`V1` 驳回与候选重建**：`V1` 发现受审问题即判 `REJECT`；按授权返工后须重新执行受影响阶段与 `E3` 双提交，在 `T` §五 登记失效旧锚点、新 `$s4bCand` / `$s4bCandReg` 及获批返工附录**精确文件名** `M4-Pkg1-S4B-附录-R<轮次>-<主题>.md`（禁通配符盲放），保持 `F` 不变并由 `V1` 重验。
+5. **环境异常拦截**：`data/` 既有文件增删改、来源不明未跟踪文件或跑后残留 `civ5-mcp` 进程一律判失败并在 `§A3` 与 `T` §五 留痕，严禁静默清理。
+
+## 六、 受控修订审批记录表
+| 版本 | 日期 | 变更摘要 | 审批与冻结依据 |
+| :---: | :---: | :--- | :--- |
+| `v1.0` | `2026-12-26` | `M4-Pkg1-S4B` 专项验收要求初始正式冻结（不自填提交 SHA 与本文件 Blob OID，统一由 `T` 登记） | 用户书面确认冻结（锚点 `$s4bStart` / `FrozenBlobOID` 见 `T` 状态总览） |
