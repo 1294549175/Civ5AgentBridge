@@ -231,7 +231,7 @@ Push-Location "Civ5AgentBridge"
 Pop-Location
 
 # 3. 以 Plan 起始基线 8ec5f08 与 v1.2 自锁基线 $e0v12 为锚点执行全周期白名单、封版零侵入与 v1.2 自锁审计
-# 说明：直接可执行（支持工作区根或 Civ5AgentBridge 仓库根启动）；始终直读仓内真实台账 T，不设 -LedgerContent/-CallerAnchors 等测试注入后门（阶段专项守卫与测试夹具按 F §三由会话仓外自理）。
+# 说明：直接可执行（支持工作区根或 Civ5AgentBridge 仓库根启动）；始终直读仓内真实台账 T，不接受台账或会话残留值注入（阶段专项守卫与测试夹具按 F §三由会话仓外自理）。
 # 可选前置配置变量（未定义时取默认值；同会话重置请用 Remove-Variable）：
 #   $StepAnchors         默认 @{}；仅在 T B 区对应锚点尚处合法占位且处当步自检窗口时显式传入（如 E0-A 传 @{s4bStart='...';e0v12='...'}，E0-B-Post/E1-Pre 传 @{e0Reg='...'}，E3-A-Post 传 @{s4bCand='...'}，E3-B-Post/V1-Pre 传 @{s4bCandReg='...'}）
 #   $AuditMode           默认 'PreZ1'；仅接受区分大小写 Ordinal 精确匹配 'PreZ1' 或 'Z1Post'
@@ -271,7 +271,7 @@ $gvR = Get-Variable -Name 'ApprovedRAppendices' -ErrorAction SilentlyContinue; $
 if ($cfgApprovedR -isnot [System.Array]) { throw '配置错误：$ApprovedRAppendices 必须为数组（默认 @()）' }
 $approvedRSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
 foreach ($rItem in $cfgApprovedR) {
-    if (($rItem -isnot [string]) -or (-not [regex]::IsMatch($rItem, '\AM4-Pkg1-S4B-附录-R[1-9][0-9]*-[^\s\u00AD\p{Cc}\p{Cf}/\\:*?"<>|`'']+\.md\z'))) { throw "非法的 `$ApprovedRAppendices 文件名：$rItem" }
+    if (($rItem -isnot [string]) -or [System.Management.Automation.WildcardPattern]::ContainsWildcardCharacters($rItem) -or (-not [regex]::IsMatch($rItem, '\AM4-Pkg1-S4B-附录-R[1-9][0-9]*-[^\s\u00AD\p{Cc}\p{Cf}\[\]/\\:*?"<>|`'']+\.md\z'))) { throw "非法的 `$ApprovedRAppendices 文件名：$rItem" }
     if (-not $approvedRSet.Add('docs/M4/game_adapter/' + $rItem)) { throw "重复的 `$ApprovedRAppendices 条目：$rItem" }
 }
 
@@ -282,6 +282,39 @@ function Invoke-S4BGitLines([string[]]$GitArgs, [string]$ErrMsg) {
 function Invoke-S4BGitShow([string[]]$GitArgs, [string]$ErrMsg) {
     # 透传输出 Git 命令结果并强制先验退出码为 0，用于 AC-12.1 / G-11 / G-14 审计输出留存
     git -c core.quotepath=false @GitArgs; if ($LASTEXITCODE -ne 0) { throw "$ErrMsg（git 退出码：$LASTEXITCODE）" }
+}
+
+function Get-S4BGitBlobText([string]$CommitSha, [string]$RelPath, [string]$ErrMsg) {
+    # 仅向子进程传 ASCII 对象名，直接解码字节以保留 BOM、行尾和末尾换行。
+    $oid = Invoke-S4BGitLines @('rev-parse', '--verify', "${CommitSha}:$RelPath") $ErrMsg
+    if ($oid.Count -ne 1 -or -not [regex]::IsMatch($oid[0], '\A[0-9a-f]{40}\z')) { throw "$ErrMsg（Blob OID 非法）" }
+    $proc = [System.Diagnostics.Process]::new(); $buf = [System.IO.MemoryStream]::new()
+    try {
+        $proc.StartInfo.FileName = 'git'; $proc.StartInfo.Arguments = "cat-file blob $($oid[0])"
+        $proc.StartInfo.WorkingDirectory = (Get-Location).ProviderPath
+        $proc.StartInfo.UseShellExecute = $false; $proc.StartInfo.CreateNoWindow = $true
+        $proc.StartInfo.RedirectStandardOutput = $true; $proc.StartInfo.RedirectStandardError = $true
+        if (-not $proc.Start()) { throw $ErrMsg }
+        $stderr = $proc.StandardError.ReadToEndAsync()
+        $proc.StandardOutput.BaseStream.CopyTo($buf); $proc.WaitForExit()
+        $detail = $stderr.GetAwaiter().GetResult()
+        if ($proc.ExitCode -ne 0) { throw "$ErrMsg（$detail）" }
+        return [System.Text.UTF8Encoding]::new($false, $true).GetString($buf.ToArray())
+    } finally { $proc.Dispose(); $buf.Dispose() }
+}
+function Get-S4BPaths([string]$Range, [switch]$Single) {
+    # 单提交取父子差异，区间逐提交取并集，保留改后还原的路径与组合差异。
+    $cmd = if ($Single) { @('diff', '--no-renames', '--name-only', "$Range^", $Range) }
+           else { @('log', '--diff-merges=combined', '--no-renames', '--format=', '--name-only', $Range) }
+    $paths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($pathLine in (Invoke-S4BGitLines $cmd "路径核查失败：$Range")) { if ($pathLine.Length -gt 0) { $null = $paths.Add($pathLine) } }
+    return ,$paths
+}
+function Assert-S4BLocked([string]$FromSha, [string]$RelPath, [string]$Guard) {
+    # 同时核对净差异与非合并历史，防止先改再还原。
+    $null = Invoke-S4BGitLines @('diff', '--exit-code', $FromSha, 'HEAD', '--', $RelPath) "违规（$Guard）：$RelPath 存在净差异"
+    $history = Invoke-S4BGitLines @('log', '--full-history', '--no-merges', '--format=%H', "$FromSha..HEAD", '--', $RelPath) "$Guard 历史核查失败"
+    if ($history.Count -gt 0) { throw "违规（$Guard）：$RelPath 存在非合并修改提交" }
 }
 
 $pushedRepoRoot = $false
@@ -352,11 +385,13 @@ try {
     }
     if ($bState['e0Reg'] -eq 'Registered') { $effAnchors['e0Reg'] = $bValue['e0Reg'] }
     elseif ($stepDict.ContainsKey('e0Reg')) { if ($bState['e0v12'] -ne 'Registered') { throw '违规：B 区 $s4bStart/$e0v12 未登记前禁止越阶段注入 e0Reg' }; $effAnchors['e0Reg'] = $stepDict['e0Reg'] }
+    elseif ($bState['e0v12'] -eq 'Registered') { throw 'B 区 $e0v12 已登记，必须由 $StepAnchors 显式提供 $e0Reg' }
     if ($bState['s4bCand'] -eq 'Registered') { $effAnchors['s4bCand'] = $bValue['s4bCand'] }
     elseif ($bState['s4bCand'] -eq 'CandPending') { if (-not $stepDict.ContainsKey('s4bCand')) { throw 'B 区 $s4bCand 处于候选专用占位态时必须由 $StepAnchors 显式提供 s4bCand' }; $effAnchors['s4bCand'] = $stepDict['s4bCand'] }
     elseif ($stepDict.ContainsKey('s4bCand')) { throw '违规：B 区 $s4bCand 尚未置为候选专用占位符（或 $e0Reg 未登记），禁止注入 s4bCand' }
     if ($bState['s4bCandReg'] -eq 'Registered') { $effAnchors['s4bCandReg'] = $bValue['s4bCandReg'] }
     elseif ($stepDict.ContainsKey('s4bCandReg')) { if ($bState['s4bCand'] -ne 'Registered') { throw '违规：B 区 $s4bCand 未登记真实 SHA 前禁止注入 s4bCandReg' }; $effAnchors['s4bCandReg'] = $stepDict['s4bCandReg'] }
+    elseif ($bState['s4bCand'] -eq 'Registered') { throw 'B 区 $s4bCand 已登记，必须由 $StepAnchors 显式提供 $s4bCandReg' }
     foreach ($vn in $s4bAnchorOrder) {
         foreach ($resVal in $s4bResiduals[$vn]) {
             if (-not $effAnchors.ContainsKey($vn)) { throw "违规：未生效未来锚点 `$$vn 在会话作用域中存在非空残留变量值：$resVal" }
@@ -390,17 +425,44 @@ try {
     if (@((Invoke-S4BGitLines @('log', '--full-history', '--no-merges', '--format=%H', "$startSha..HEAD", '--', $docF) 'G-02：F 历史审计失败') | Where-Object { $_.Length -gt 0 }).Count -gt 0) { throw '违规（G-02）：$s4bStart 后存在修改 F 的提交' }
     $v12Touch = @((Invoke-S4BGitLines @('diff', '--no-renames', '--name-only', "${v12Sha}^", $v12Sha) '$e0v12 角色核查失败') | Where-Object { $_.Length -gt 0 })
     if ($v12Touch.Count -ne 1 -or (-not [string]::Equals($v12Touch[0], $docA, [StringComparison]::Ordinal))) { throw "违规（P1-04）：`$e0v12（$v12Sha）必须严格仅修改 $docA 单文件" }
-    if ($effAnchors.ContainsKey('e0Reg')) {
-        $regTouch = [System.Collections.Generic.HashSet[string]]::new((Invoke-S4BGitLines @('diff', '--no-renames', '--name-only', "$($effAnchors['e0Reg'])^", $effAnchors['e0Reg']) '$e0Reg 角色核查失败'), [System.StringComparer]::Ordinal)
-        if ((-not $regTouch.Contains($docP)) -or (-not $regTouch.Contains($docT))) { throw '违规（P1-04）：$e0Reg 必须同时修改 P 与 T' }
-    }
-    foreach ($tAnchor in @('s4bCand', 's4bCandReg')) {
-        if ($effAnchors.ContainsKey($tAnchor)) {
-            $tTouch = [System.Collections.Generic.HashSet[string]]::new((Invoke-S4BGitLines @('diff', '--no-renames', '--name-only', "$($effAnchors[$tAnchor])^", $effAnchors[$tAnchor]) "`$$tAnchor 角色核查失败"), [System.StringComparer]::Ordinal)
-            if (-not $tTouch.Contains($docT)) { throw "违规（P1-04）：`$$tAnchor 必须修改 T" }
-        }
-    }
     $s4bFixedApp = @('docs/M4/game_adapter/M4-Pkg1-S4B-附录-E0-受控升版v1.2.md', 'docs/M4/game_adapter/M4-Pkg1-S4B-附录-E1-上游回归与联跑.md', 'docs/M4/game_adapter/M4-Pkg1-S4B-附录-E2-全仓默认Pytest.md', 'docs/M4/game_adapter/M4-Pkg1-S4B-附录-E3-基线与封版审计.md', 'docs/M4/game_adapter/M4-Pkg1-S4B-附录-V1-独立验收报告.md', 'docs/M4/game_adapter/M4-Pkg1-S4B-附录-Z1-总结与回写审计.md')
+    $docXE0 = $s4bFixedApp[0]; $docXE3 = $s4bFixedApp[3]; $docXV1 = $s4bFixedApp[4]
+    if ($effAnchors.ContainsKey('e0Reg')) {
+        $regSha = $effAnchors['e0Reg']; $regTouch = Get-S4BPaths $regSha -Single
+        if ($regTouch.Count -ne 3 -or -not $regTouch.Contains($docP) -or -not $regTouch.Contains($docT)) { throw '违规（G-11）：$e0Reg 必须仅修改 P、T 与一个附录' }
+        if (-not (Get-S4BPaths "$v12Sha..$regSha").IsSubsetOf($regTouch)) { throw '违规（G-11）：升版至登记区间存在额外路径' }
+        $regTouch.ExceptWith([string[]]@($docP, $docT))
+        if (-not $regTouch.Contains($docXE0) -and -not $regTouch.IsSubsetOf($approvedRSet)) { throw '违规（G-11）：登记附录须为 XE0 或获批 R 附录' }
+    } else {
+        if ((Get-S4BPaths "$v12Sha..HEAD").Count -gt 0) { throw '违规（E0-A）：升版后出现非空路径，须核查登记窗口' }
+        Assert-S4BLocked $startSha $docP 'E0-A'
+    }
+
+    # G-13：先锁定候选角色与 3+1 处占位，再以候选原文推导唯一合法的登记结果。
+    if ($effAnchors.ContainsKey('s4bCand')) {
+        $candSha = $effAnchors['s4bCand']; $candTouch = Get-S4BPaths $candSha -Single
+        if ($candTouch.Count -ne 2 -or -not $candTouch.Contains($docT)) { throw '违规（G-13）：候选必须仅修改 T 与一个附录' }
+        foreach ($item in $candTouch) { if (-not [string]::Equals($item, $docT, [StringComparison]::Ordinal)) { $candApp = $item } }
+        if (-not [string]::Equals($candApp, $docXE3, [StringComparison]::Ordinal) -and -not $approvedRSet.Contains($candApp)) { throw '违规（G-13）：候选附录须为 XE3 或获批 R 附录' }
+        $candTText = Get-S4BGitBlobText $candSha $docT 'G-13：候选 T 读取失败'
+        $candAppText = Get-S4BGitBlobText $candSha $candApp 'G-13：候选附录读取失败'
+        $tokenPattern = [regex]::Escape($candPendingToken)
+        if ([regex]::Matches($candTText, $tokenPattern).Count -ne 3 -or [regex]::Matches($candAppText, $tokenPattern).Count -ne 1) { throw '违规（G-13）：候选占位符须在 T 出现 3 处、附录出现 1 处' }
+        if ($effAnchors.ContainsKey('s4bCandReg')) {
+            $candRegSha = $effAnchors['s4bCandReg']
+            if (-not (Get-S4BPaths "$candSha..$candRegSha").SetEquals($candTouch) -or -not (Get-S4BPaths $candRegSha -Single).SetEquals($candTouch)) { throw '违规（G-13）：登记区间与登记提交均须仅修改 T 和同一候选附录' }
+            $regTText = Get-S4BGitBlobText $candRegSha $docT 'G-13：登记 T 读取失败'
+            $regAppText = Get-S4BGitBlobText $candRegSha $candApp 'G-13：登记附录读取失败'
+            if (-not [string]::Equals($candTText.Replace($candPendingToken, $candSha), $regTText, [StringComparison]::Ordinal) -or
+                -not [string]::Equals($candAppText.Replace($candPendingToken, $candSha), $regAppText, [StringComparison]::Ordinal)) { throw '违规（G-13）：登记仅允许替换 4 处候选占位符' }
+            Assert-S4BLocked $candRegSha $candApp 'G-13'
+            if ($cfgAuditMode -ceq 'PreZ1') {
+                $postAllow = [System.Collections.Generic.HashSet[string]]::new([string[]]@($docT, $docXV1), [System.StringComparer]::Ordinal)
+                $postAllow.UnionWith($approvedRSet)
+                if (-not (Get-S4BPaths "$candRegSha..HEAD").IsSubsetOf($postAllow)) { throw '违规（G-13）：PreZ1 候选登记后出现未获准路径' }
+            }
+        } elseif ((Get-S4BPaths "$candSha..HEAD").Count -gt 0) { throw '违规（E3-A）：候选后出现非空路径，须核查登记窗口' }
+    }
     $s4bAllow = [System.Collections.Generic.HashSet[string]]::new([string[]](@($docT, $docA, $docP) + $s4bFixedApp), [System.StringComparer]::Ordinal); $s4bAllow.UnionWith($approvedRSet)
     foreach ($p in (Invoke-S4BGitLines @('log', '--diff-merges=combined', '--no-renames', '--format=', '--name-only', "$startSha..HEAD") 'G-04 专项写白名单审计失败')) {
         if ($p.Length -gt 0 -and (-not $s4bAllow.Contains($p))) { throw "违规（G-04）：`$s4bStart..HEAD 出现专项白名单外路径：$p" }
@@ -468,10 +530,10 @@ try {
     if ($extraSet.Count -ne 1 -or (-not $extraSet.Contains($topoDoc))) { throw "违规（G-10）：双点全历史额外路径不严格等于 {$topoDoc}（实测 $($extraSet.Count) 条）" }
 
     # 7. G-11 / G-12 / G-14：A 与 P 的 v1.2 自锁审计（跨阶段返工旧区间按 F G-12 由仓外阶段脚本分段补验）
-    Write-Output '[G-11] 输出 A（beee221..$s4bStart 与 $s4bStart..$e0v12）及生效 P（$s4bStart..$e0Reg）diff --stat，请按 G-11 逐块复核：'
-    Invoke-S4BGitShow @('diff', '--stat', $e0, $startSha, '--', $docA) 'G-11：beee221..$s4bStart A diff --stat 失败'
-    Invoke-S4BGitShow @('diff', '--stat', $startSha, $v12Sha, '--', $docA) 'G-11：$s4bStart..$e0v12 A diff --stat 失败'
-    if ($effAnchors.ContainsKey('e0Reg')) { Invoke-S4BGitShow @('diff', '--stat', $startSha, $effAnchors['e0Reg'], '--', $docP) 'G-11：$s4bStart..$e0Reg P diff --stat 失败' }
+    Write-Output '[G-11] 输出 A（beee221..$s4bStart 与 $s4bStart..$e0v12）及生效 P（$s4bStart..$e0Reg）diff --unified=0，请按 G-11 逐块复核：'
+    Invoke-S4BGitShow @('diff', '--unified=0', $e0, $startSha, '--', $docA) 'G-11：beee221..$s4bStart A diff --unified=0 失败'
+    Invoke-S4BGitShow @('diff', '--unified=0', $startSha, $v12Sha, '--', $docA) 'G-11：$s4bStart..$e0v12 A diff --unified=0 失败'
+    if ($effAnchors.ContainsKey('e0Reg')) { Invoke-S4BGitShow @('diff', '--unified=0', $startSha, $effAnchors['e0Reg'], '--', $docP) 'G-11：$s4bStart..$e0Reg P diff --unified=0 失败' }
     if ([string]::Equals($cfgAuditMode, 'Z1Post', [StringComparison]::Ordinal)) {
         if (@((Invoke-S4BGitLines @('status', '--porcelain=v1', '-uall') 'G-14：洁净度核查失败') | Where-Object { $_.Length -gt 0 }).Count -gt 0) { throw '违规（G-14）：Z1Post 模式要求工作区完全洁净' }
         Write-Output '[G-14] Z1Post 模式：输出 $e0v12..HEAD 对 A 与 $e0Reg..HEAD 对 P 的 diff --unified=0，请人工/独立验收器按 G-14 逐块核验：'
