@@ -230,595 +230,262 @@ Push-Location "Civ5AgentBridge"
 & ".\.venv\Scripts\pytest.exe"
 Pop-Location
 
-# 3. 以 Plan 起始基线 8ec5f08 与 v1.2 自锁基线 $e0v12 为锚点执行全周期白名单、封版零侵入与 v1.2 自锁审计（非交互式，支持从工作区根目录或仓库根目录运行）
+# 3. 以 Plan 起始基线 8ec5f08 与 v1.2 自锁基线 $e0v12 为锚点执行全周期白名单、封版零侵入与 v1.2 自锁审计
+# 说明：直接可执行（支持工作区根或 Civ5AgentBridge 仓库根启动）；始终直读仓内真实台账 T，不设 -LedgerContent/-CallerAnchors 等测试注入后门（阶段专项守卫与测试夹具按 F §三由会话仓外自理）。
+# 可选前置配置变量（未定义时取默认值；同会话重置请用 Remove-Variable）：
+#   $StepAnchors         默认 @{}；仅在 T B 区对应锚点尚处合法占位且处当步自检窗口时显式传入（如 E0-A 传 @{s4bStart='...';e0v12='...'}，E0-B-Post/E1-Pre 传 @{e0Reg='...'}，E3-A-Post 传 @{s4bCand='...'}，E3-B-Post/V1-Pre 传 @{s4bCandReg='...'}）
+#   $AuditMode           默认 'PreZ1'；仅接受区分大小写 Ordinal 精确匹配 'PreZ1' 或 'Z1Post'
+#   $ApprovedRAppendices 默认 @()；仅显式传入经用户书面批准且已登记于 T §五 的精确 R 附录文件名（无获批 R 附录须保持 @()）
 $ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$OutputEncoding = [Text.UTF8Encoding]::new($false)
-$env:PYTHONIOENCODING = 'utf-8'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [System.Text.UTF8Encoding]::new($false); $env:PYTHONIOENCODING = 'utf-8'
 
-function Resolve-S4BAnchors {
-    <#
-    .SYNOPSIS
-    从专项台账 T 的状态总览 B 区解析 S4-B 动态锚点，并按阶段窗口契约执行唯一事实源、残留变量冲突与 Git 对象存在性校验。
-    #>
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory = $true)]
-        [ValidateSet(
-            'E0-A', 'E0-B-Pre', 'E0-B-Post', 'E1-Pre', 'E1-Post', 'E2',
-            'E3-A-Pre', 'E3-A-Post', 'E3-B-Pre', 'E3-B-Post',
-            'V1-Pre', 'V1-Post', 'Z1-Pre', 'Z1-Post'
-        )]
-        [string]$Phase,
-        [hashtable]$StepAnchors = @{},
-        [string]$LedgerPath = 'docs/M4/game_adapter/M4-Pkg1-S4B任务进度.md',
-        [string]$LedgerContent = $null,
-        [hashtable]$CallerAnchors = $null,
-        [switch]$SkipGitVerify
-    )
+# 遍历可见作用域 0..N 捕获 5 个动态锚点名的全部非空残留值（防局部空值遮蔽外层冲突值）
+$s4bAnchorOrder = @('s4bStart', 'e0v12', 'e0Reg', 's4bCand', 's4bCandReg')
+$s4bResiduals = [System.Collections.Generic.Dictionary[string, System.Collections.Generic.List[object]]]::new([System.StringComparer]::Ordinal)
+foreach ($aName in $s4bAnchorOrder) {
+    $s4bResiduals[$aName] = [System.Collections.Generic.List[object]]::new()
+    for ($sc = 0; ; $sc++) {
+        try { $null = Get-Variable -Scope $sc -ErrorAction Stop } catch { break }
+        $gv = Get-Variable -Name $aName -Scope $sc -ErrorAction SilentlyContinue
+        if ($null -ne $gv -and $null -ne $gv.Value -and (($gv.Value -isnot [string]) -or $gv.Value.Length -gt 0)) { $s4bResiduals[$aName].Add($gv.Value) }
+    }
+}
 
-    $anchorNames = @('s4bStart', 'e0v12', 'e0Reg', 's4bCand', 's4bCandReg')
+# 校验 3 个可选前置配置变量（PSBase.Keys 防键遮蔽 + 全程 Ordinal 精确匹配防 U+00AD 软连字符绕过）
+$gvStep = Get-Variable -Name 'StepAnchors' -ErrorAction SilentlyContinue; $cfgStepRaw = @{}; if ($null -ne $gvStep) { $cfgStepRaw = $gvStep.Value }
+if ($cfgStepRaw -isnot [hashtable]) { throw '配置错误：$StepAnchors 必须为 Hashtable（默认 @{}）' }
+$stepDict = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
+foreach ($rawKey in $cfgStepRaw.PSBase.Keys) {
+    if ($rawKey -isnot [string]) { throw '配置错误：$StepAnchors 键必须为字符串' }
+    $matchedKey = $null; foreach ($vn in $s4bAnchorOrder) { if ([string]::Equals($rawKey, $vn, [StringComparison]::Ordinal)) { $matchedKey = $vn; break } }
+    if ($null -eq $matchedKey) { throw "非法的 `$StepAnchors 锚点键名：$rawKey" }
+    $rawVal = $cfgStepRaw.PSBase.Item($rawKey)
+    if (($rawVal -isnot [string]) -or (-not [regex]::IsMatch($rawVal, '\A[0-9a-f]{40}\z'))) { throw "`$StepAnchors['$matchedKey'] 必须为 40 位小写十六进制 SHA：$rawVal" }
+    $stepDict[$matchedKey] = $rawVal
+}
+$gvMode = Get-Variable -Name 'AuditMode' -ErrorAction SilentlyContinue; $cfgAuditMode = 'PreZ1'; if ($null -ne $gvMode) { $cfgAuditMode = $gvMode.Value }
+if (($cfgAuditMode -isnot [string]) -or ((-not [string]::Equals($cfgAuditMode, 'PreZ1', [StringComparison]::Ordinal)) -and (-not [string]::Equals($cfgAuditMode, 'Z1Post', [StringComparison]::Ordinal)))) {
+    throw "非法的 `$AuditMode 值（仅允许 Ordinal 精确匹配 PreZ1 或 Z1Post）：$cfgAuditMode"
+}
+$gvR = Get-Variable -Name 'ApprovedRAppendices' -ErrorAction SilentlyContinue; $cfgApprovedR = @(); if ($null -ne $gvR) { $cfgApprovedR = $gvR.Value }
+if ($cfgApprovedR -isnot [System.Array]) { throw '配置错误：$ApprovedRAppendices 必须为数组（默认 @()）' }
+$approvedRSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+foreach ($rItem in $cfgApprovedR) {
+    if (($rItem -isnot [string]) -or (-not [regex]::IsMatch($rItem, '\AM4-Pkg1-S4B-附录-R[1-9][0-9]*-[^\s\u00AD\p{Cc}\p{Cf}/\\:*?"<>|`'']+\.md\z'))) { throw "非法的 `$ApprovedRAppendices 文件名：$rItem" }
+    if (-not $approvedRSet.Add('docs/M4/game_adapter/' + $rItem)) { throw "重复的 `$ApprovedRAppendices 条目：$rItem" }
+}
 
-    # 在任何局部同名变量赋值前，捕获调用方会话中非空的同名残留变量
-    if ($null -eq $CallerAnchors) {
-        $CallerAnchors = @{}
-        foreach ($aName in $anchorNames) {
-            $v = Get-Variable -Name $aName -ErrorAction SilentlyContinue
-            if ($null -ne $v -and $null -ne $v.Value -and ([string]$v.Value).Trim() -ne '') {
-                $CallerAnchors[$aName] = [string]$v.Value
-            }
-        }
-    }
+function Invoke-S4BGitLines([string[]]$GitArgs, [string]$ErrMsg) {
+    # 执行 Git 命令并返回原始标准输出行数组：强制先验退出码为 0，且严禁 Trim 以防放过前导空格路径
+    $out = @(git -c core.quotepath=false @GitArgs); if ($LASTEXITCODE -ne 0) { throw "$ErrMsg（git 退出码：$LASTEXITCODE）" }; return ,([string[]]$out)
+}
+function Invoke-S4BGitShow([string[]]$GitArgs, [string]$ErrMsg) {
+    # 透传输出 Git 命令结果并强制先验退出码为 0，用于 AC-12.1 / G-11 / G-14 审计输出留存
+    git -c core.quotepath=false @GitArgs; if ($LASTEXITCODE -ne 0) { throw "$ErrMsg（git 退出码：$LASTEXITCODE）" }
+}
 
-    if ($null -eq $StepAnchors) { $StepAnchors = @{} }
-    foreach ($k in $StepAnchors.Keys) {
-        if ($anchorNames -cnotcontains [string]$k) {
-            throw "非法的 -StepAnchors 锚点键名：$k"
-        }
-    }
+$pushedRepoRoot = $false
+try {
+    if (Test-Path -LiteralPath 'Civ5AgentBridge\.git') { Push-Location -LiteralPath 'Civ5AgentBridge'; $pushedRepoRoot = $true }
+    elseif (-not (Test-Path -LiteralPath '.git')) { throw '请在工作区根目录或 Civ5AgentBridge 仓库根目录执行本审计脚本' }
 
-    if ($null -eq $LedgerContent) {
-        if (-not (Test-Path -LiteralPath $LedgerPath)) {
-            throw "未找到专项台账文件：$LedgerPath"
-        }
-        $LedgerContent = Get-Content -LiteralPath $LedgerPath -Raw -Encoding UTF8
-    }
+    $planBase = '8ec5f084fc40b884898d559258fe5d430f49cb41'; $e0 = 'beee221774cdb4ee64fe922a2c7eb39eca65ab66'; $s2v1 = 'da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6'
+    $cr02 = '2d1c52d501553c88e63ba504456da89c1c953eea'; $cr03 = 'eb0386f51931fc4d962b3fa69c21c41da82c8fe3'; $s4aCand = 'fe8d791651514ad649ff053ffb525a371a3206e1'
+    $s4aDone = 'f2dd481c0a9f0da3e55151ecdee0a1adb4e9a785'; $topoBase = 'a6fc638dea39ee75b1f7fa46f9ef6af641e1f574'; $topoMerge = '19b9f90d7fec1157269003036d9f0f372ed912fe'
+    $docA = 'docs/M4/game_adapter/M4-Pkg1验收要求.md'; $docP = 'docs/M4/game_adapter/M4-Pkg1任务进度.md'; $docT = 'docs/M4/game_adapter/M4-Pkg1-S4B任务进度.md'; $docF = 'docs/M4/game_adapter/M4-Pkg1-S4B验收要求.md'
 
-    # 严格按行定位 B、C 标题行（区分大小写，各恰好出现 1 次且 B 在 C 前）
-    $lines = $LedgerContent -split '\r?\n'
-    $headerB = '### B. 阶段产出锚点登记区（审计唯一事实源，仅限对应登记窗口写入）'
-    $headerC = '### C. 动态运行状态区（E0～Z1 获准更新）'
-    $bIndices = @()
-    $cIndices = @()
-    for ($i = 0; $i -lt $lines.Count; $i++) {
-        if ($lines[$i] -ceq $headerB) { $bIndices += $i }
-        if ($lines[$i] -ceq $headerC) { $cIndices += $i }
+    # 1. 直读真实磁盘台账 T，严格解析 A 区 FrozenBlobOID 与 B 区唯一事实源 5 行表格
+    $tFullPath = Join-Path (Get-Location).ProviderPath 'docs\M4\game_adapter\M4-Pkg1-S4B任务进度.md'
+    if (-not [System.IO.File]::Exists($tFullPath)) { throw "未找到专项台账文件：$docT" }
+    $tLines = [regex]::Split([System.IO.File]::ReadAllText($tFullPath, [System.Text.UTF8Encoding]::new($false, $true)), '\r?\n')
+    $hdrB = '### B. 阶段产出锚点登记区（审计唯一事实源，仅限对应登记窗口写入）'; $hdrC = '### C. 动态运行状态区（E0～Z1 获准更新）'
+    $idxFixBeg = @(); $idxFixEnd = @(); $idxB = @(); $idxC = @()
+    for ($i = 0; $i -lt $tLines.Count; $i++) {
+        if ([string]::Equals($tLines[$i], '<!-- S4B-FIXED-BEGIN -->', [StringComparison]::Ordinal)) { $idxFixBeg += $i }
+        if ([string]::Equals($tLines[$i], '<!-- S4B-FIXED-END -->', [StringComparison]::Ordinal))   { $idxFixEnd += $i }
+        if ([string]::Equals($tLines[$i], $hdrB, [StringComparison]::Ordinal))                      { $idxB += $i }
+        if ([string]::Equals($tLines[$i], $hdrC, [StringComparison]::Ordinal))                      { $idxC += $i }
     }
-    if ($bIndices.Count -ne 1) {
-        throw "台账 B 区标题缺失或重复（期望恰好 1 次，实测 $($bIndices.Count) 次）"
-    }
-    if ($cIndices.Count -ne 1) {
-        throw "台账 C 区标题缺失或重复（期望恰好 1 次，实测 $($cIndices.Count) 次）"
-    }
-    if ($bIndices[0] -ge $cIndices[0]) {
-        throw "台账 B/C 区标题顺序错误（B 行号 $($bIndices[0]) 必须小于 C 行号 $($cIndices[0])）"
-    }
-    $bLines = @()
-    if ($cIndices[0] -gt ($bIndices[0] + 1)) {
-        $bLines = @($lines[($bIndices[0] + 1)..($cIndices[0] - 1)])
-    }
+    if ($idxFixBeg.Count -ne 1 -or $idxFixEnd.Count -ne 1 -or $idxB.Count -ne 1 -or $idxC.Count -ne 1 -or -not ($idxFixBeg[0] -lt $idxFixEnd[0] -and $idxFixEnd[0] -lt $idxB[0] -and $idxB[0] -lt $idxC[0])) { throw '台账 T 的 A 冻结区标记或 B/C 标题缺失、重复或顺序非法' }
+    $oidMatches = [regex]::Matches((($tLines[($idxFixBeg[0] + 1)..($idxFixEnd[0] - 1)]) -join "`n"), '\bFrozenBlobOID=([0-9a-f]{40})\b')
+    if ($oidMatches.Count -ne 1) { throw "台账 A 区 FrozenBlobOID 缺失或重复（实测 $($oidMatches.Count) 处）" }
+    $frozenBlobOid = $oidMatches[0].Groups[1].Value
 
-    # 仅在 B 区内逐锚点精确提取第 2 列反引号内完整值，并校验合法 40 位小写 SHA 或白名单占位文字
+    $bNonEmpty = [System.Collections.Generic.List[string]]::new()
+    for ($i = $idxB[0] + 1; $i -lt $idxC[0]; $i++) {
+        if ([regex]::IsMatch($tLines[$i], '\A[ \t]*#')) { throw "台账 B 区内禁止夹带子标题：$($tLines[$i])" }
+        if (-not [regex]::IsMatch($tLines[$i], '\A[ \t]*\z')) { $bNonEmpty.Add($tLines[$i]) }
+    }
+    if ($bNonEmpty.Count -ne 7 -or (-not [string]::Equals($bNonEmpty[0], '| 锚点变量 | 当前登记值（40 位 SHA） | 产生提交定义 | 唯一登记窗口 |', [StringComparison]::Ordinal)) -or (-not [regex]::IsMatch($bNonEmpty[1], '\A\|(?:[ \t]*:?-{3,}:?[ \t]*\|){4}[ \t]*\z'))) {
+        throw "台账 B 区表格结构非法（期望 1 表头 + 1 分隔行 + 5 数据行，实测非空行 $($bNonEmpty.Count)）"
+    }
     $candPendingToken = '<S4B_CAND_SHA_' + 'PENDING>'
-    $validPlaceholders = @{
-        's4bStart'   = @('待 E0-B 登记')
-        'e0v12'      = @('待 E0-B 登记')
-        'e0Reg'      = @('待 E1 登记')
-        's4bCand'    = @('待 E3 登记', $candPendingToken)
-        's4bCandReg' = @('待 V1 登记')
+    $expPh = @{ 's4bStart' = '待 E0-B 登记'; 'e0v12' = '待 E0-B 登记'; 'e0Reg' = '待 E1 登记'; 's4bCand' = '待 E3 登记'; 's4bCandReg' = '待 V1 登记' }
+    $bState = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal); $bValue = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
+    for ($r = 2; $r -lt 7; $r++) {
+        $m = [regex]::Match($bNonEmpty[$r], '\A\|[ \t]*`\$([^`|\r\n]+)`[ \t]*\|[ \t]*`([^`|\r\n]+)`[ \t]*\|[^|\r\n]+\|[^|\r\n]+\|[ \t]*\z')
+        if (-not $m.Success) { throw "台账 B 区数据行 4 列格式非法或含前导空格：$($bNonEmpty[$r])" }
+        $rName = $m.Groups[1].Value; $rVal = $m.Groups[2].Value
+        $known = $false; foreach ($vn in $s4bAnchorOrder) { if ([string]::Equals($rName, $vn, [StringComparison]::Ordinal)) { $known = $true; break } }
+        if ((-not $known) -or $bState.ContainsKey($rName)) { throw "台账 B 区锚点名非法或重复：$rName" }
+        if ([regex]::IsMatch($rVal, '\A[0-9a-f]{40}\z')) { $bState[$rName] = 'Registered'; $bValue[$rName] = $rVal }
+        elseif ([string]::Equals($rVal, $expPh[$rName], [StringComparison]::Ordinal)) { $bState[$rName] = 'Placeholder'; $bValue[$rName] = $rVal }
+        elseif ([string]::Equals($rName, 's4bCand', [StringComparison]::Ordinal) -and [string]::Equals($rVal, $candPendingToken, [StringComparison]::Ordinal)) { $bState[$rName] = 'CandPending'; $bValue[$rName] = $rVal }
+        else { throw "台账 B 区锚点 `$$rName 登记值或占位文字非法：$rVal" }
     }
 
-    $bParsed = @{}
-    foreach ($aName in $anchorNames) {
-        $rowHeadPattern = '^\|[ \t]*`\$' + [regex]::Escape($aName) + '`[ \t]*\|'
-        $matchedRows = @($bLines | Where-Object { $_ -cmatch $rowHeadPattern })
-        if ($matchedRows.Count -ne 1) {
-            throw "台账 B 区锚点 `$$aName 匹配行数异常（期望恰好 1 行，实测 $($matchedRows.Count) 行）"
-        }
-        $valPattern = '^\|[ \t]*`\$' + [regex]::Escape($aName) + '`[ \t]*\|[ \t]*`([^`|\r\n]+)`[ \t]*\|'
-        $m = [regex]::Match($matchedRows[0], $valPattern)
-        if (-not $m.Success) {
-            throw "台账 B 区锚点 `$$aName 第 2 列格式非法或缺少反引号包裹：$($matchedRows[0])"
-        }
-        $rawVal = $m.Groups[1].Value
-        if ($rawVal -cmatch '\A[0-9a-f]{40}\z') {
-            $bParsed[$aName] = @{ State = 'Registered'; Value = $rawVal }
-        } elseif ($validPlaceholders[$aName] -ccontains $rawVal) {
-            if ($aName -ceq 's4bCand' -and $rawVal -ceq $candPendingToken -and @('E3-A-Post', 'E3-B-Pre') -cnotcontains $Phase) {
-                throw "台账 B 区锚点 `$s4bCand 的候选专用占位符仅允许在 E3-A-Post / E3-B-Pre 窗口出现（当前阶段：$Phase）"
-            }
-            $bParsed[$aName] = @{ State = 'Placeholder'; Value = $rawVal }
-        } else {
-            throw "台账 B 区锚点 `$$aName 含非法登记值或非法占位文字：$rawVal"
-        }
+    # 2. 登记单调性、阶段窗口 $StepAnchors 准入与全作用域残留变量冲突校验
+    if (($bState['s4bStart'] -eq 'Registered') -ne ($bState['e0v12'] -eq 'Registered')) { throw '违规：台账 B 区 $s4bStart 与 $e0v12 必须同为已登记或同为占位' }
+    if (($bState['e0Reg'] -eq 'Registered') -and ($bState['e0v12'] -ne 'Registered')) { throw '违规：台账 B 区 $e0Reg 不得早于 $s4bStart/$e0v12 提前登记' }
+    if (($bState['s4bCand'] -ne 'Placeholder') -and ($bState['e0Reg'] -ne 'Registered')) { throw '违规：台账 B 区 $s4bCand 不得早于 $e0Reg 提前进入候选占位或登记' }
+    if (($bState['s4bCandReg'] -eq 'Registered') -and ($bState['s4bCand'] -ne 'Registered')) { throw '违规：台账 B 区 $s4bCandReg 不得早于 $s4bCand 真实 SHA 提前登记' }
+    if ([string]::Equals($cfgAuditMode, 'Z1Post', [StringComparison]::Ordinal)) {
+        if ($stepDict.Count -gt 0) { throw '违规：Z1Post 模式禁止通过 $StepAnchors 替代 B 区锚点' }
+        foreach ($vn in $s4bAnchorOrder) { if ($bState[$vn] -ne 'Registered') { throw "违规：Z1Post 模式要求 B 区 5 项锚点全部已登记（`$$vn 未登记）" } }
     }
-
-    # 按阶段窗口契约裁定各锚点来源并拦截任何冲突或越阶段注入
-    $phaseRules = @{
-        'E0-A'      = @{ MustReg = @();                                                      StepExplicit = @('s4bStart', 'e0v12'); PlaceholderOnly = @('e0Reg', 's4bCand', 's4bCandReg') }
-        'E0-B-Pre'  = @{ MustReg = @('s4bStart', 'e0v12');                                   StepExplicit = @();                    PlaceholderOnly = @('e0Reg', 's4bCand', 's4bCandReg') }
-        'E0-B-Post' = @{ MustReg = @('s4bStart', 'e0v12');                                   StepExplicit = @('e0Reg');             PlaceholderOnly = @('s4bCand', 's4bCandReg') }
-        'E1-Pre'    = @{ MustReg = @('s4bStart', 'e0v12');                                   StepExplicit = @('e0Reg');             PlaceholderOnly = @('s4bCand', 's4bCandReg') }
-        'E1-Post'   = @{ MustReg = @('s4bStart', 'e0v12', 'e0Reg');                          StepExplicit = @();                    PlaceholderOnly = @('s4bCand', 's4bCandReg') }
-        'E2'        = @{ MustReg = @('s4bStart', 'e0v12', 'e0Reg');                          StepExplicit = @();                    PlaceholderOnly = @('s4bCand', 's4bCandReg') }
-        'E3-A-Pre'  = @{ MustReg = @('s4bStart', 'e0v12', 'e0Reg');                          StepExplicit = @();                    PlaceholderOnly = @('s4bCand', 's4bCandReg') }
-        'E3-A-Post' = @{ MustReg = @('s4bStart', 'e0v12', 'e0Reg');                          StepExplicit = @('s4bCand');           PlaceholderOnly = @('s4bCandReg') }
-        'E3-B-Pre'  = @{ MustReg = @('s4bStart', 'e0v12', 'e0Reg');                          StepExplicit = @('s4bCand');           PlaceholderOnly = @('s4bCandReg') }
-        'E3-B-Post' = @{ MustReg = @('s4bStart', 'e0v12', 'e0Reg', 's4bCand');               StepExplicit = @('s4bCandReg');        PlaceholderOnly = @() }
-        'V1-Pre'    = @{ MustReg = @('s4bStart', 'e0v12', 'e0Reg', 's4bCand');               StepExplicit = @('s4bCandReg');        PlaceholderOnly = @() }
-        'V1-Post'   = @{ MustReg = @('s4bStart', 'e0v12', 'e0Reg', 's4bCand', 's4bCandReg'); StepExplicit = @();                    PlaceholderOnly = @() }
-        'Z1-Pre'    = @{ MustReg = @('s4bStart', 'e0v12', 'e0Reg', 's4bCand', 's4bCandReg'); StepExplicit = @();                    PlaceholderOnly = @() }
-        'Z1-Post'   = @{ MustReg = @('s4bStart', 'e0v12', 'e0Reg', 's4bCand', 's4bCandReg'); StepExplicit = @();                    PlaceholderOnly = @() }
+    foreach ($k in $stepDict.Keys) { if ($bState[$k] -eq 'Registered') { throw "违规：锚点 `$$k 已在 B 区登记，禁止再通过 `$StepAnchors 传入" } }
+    $effAnchors = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
+    if ($bState['s4bStart'] -eq 'Registered') { $effAnchors['s4bStart'] = $bValue['s4bStart']; $effAnchors['e0v12'] = $bValue['e0v12'] }
+    else {
+        if ((-not $stepDict.ContainsKey('s4bStart')) -or (-not $stepDict.ContainsKey('e0v12'))) { throw 'B 区 $s4bStart/$e0v12 尚处占位，必须由 $StepAnchors 同时显式提供合法 SHA' }
+        $effAnchors['s4bStart'] = $stepDict['s4bStart']; $effAnchors['e0v12'] = $stepDict['e0v12']
     }
-    $rule = $phaseRules[$Phase]
-
-    $resolved = @{}
-    foreach ($aName in $anchorNames) {
-        $entry = $bParsed[$aName]
-        $hasStep = $StepAnchors.ContainsKey($aName) -and $null -ne $StepAnchors[$aName] -and ([string]$StepAnchors[$aName]).Trim() -ne ''
-        $stepVal = if ($hasStep) { [string]$StepAnchors[$aName] } else { $null }
-        $hasCaller = $CallerAnchors.ContainsKey($aName)
-        $callerVal = if ($hasCaller) { [string]$CallerAnchors[$aName] } else { $null }
-
-        if ($rule.MustReg -ccontains $aName) {
-            if ($entry.State -cne 'Registered') {
-                throw "阶段 $Phase 要求台账 B 区必须已登记 `$$aName，当前仍为占位：$($entry.Value)"
-            }
-            $sha = $entry.Value
-            if ($hasCaller -and ($callerVal -cne $sha)) {
-                throw "锚点 `$$aName 冲突：调用方会话残留值（$callerVal）与台账 B 区登记值（$sha）不一致"
-            }
-            if ($hasStep -and ($stepVal -cne $sha)) {
-                throw "锚点 `$$aName 冲突：-StepAnchors 显式传入值（$stepVal）与台账 B 区登记值（$sha）不一致"
-            }
-            $resolved[$aName] = $sha
-        } elseif ($rule.StepExplicit -ccontains $aName) {
-            if ($entry.State -ceq 'Registered') {
-                $sha = $entry.Value
-                if ($hasCaller -and ($callerVal -cne $sha)) {
-                    throw "锚点 `$$aName 冲突：调用方会话残留值（$callerVal）与台账 B 区登记值（$sha）不一致"
-                }
-                if ($hasStep -and ($stepVal -cne $sha)) {
-                    throw "锚点 `$$aName 冲突：-StepAnchors 显式传入值（$stepVal）与台账 B 区登记值（$sha）不一致"
-                }
-                $resolved[$aName] = $sha
-            } else {
-                if (-not $hasStep) {
-                    throw "阶段 $Phase 中台账 B 区 `$$aName 尚未登记，必须通过 -StepAnchors 显式提供合法 40 位小写 SHA（禁止依赖会话残留变量）"
-                }
-                if ($stepVal -cnotmatch '\A[0-9a-f]{40}\z') {
-                    throw "阶段 $Phase 的 -StepAnchors['$aName'] 不是合法 40 位小写 SHA：$stepVal"
-                }
-                if ($hasCaller -and ($callerVal -cne $stepVal)) {
-                    throw "锚点 `$$aName 冲突：调用方会话残留值（$callerVal）与 -StepAnchors 显式传入值（$stepVal）不一致"
-                }
-                $resolved[$aName] = $stepVal
-            }
-        } else {
-            if ($hasStep) {
-                throw "阶段 $Phase 禁止越阶段通过 -StepAnchors 注入未来锚点 `$$aName"
-            }
-            if ($entry.State -ceq 'Registered') {
-                throw "阶段 $Phase 中未来锚点 `$$aName 不应提前在台账 B 区登记：$($entry.Value)"
-            }
-            $resolved[$aName] = $null
+    if ($bState['e0Reg'] -eq 'Registered') { $effAnchors['e0Reg'] = $bValue['e0Reg'] }
+    elseif ($stepDict.ContainsKey('e0Reg')) { if ($bState['e0v12'] -ne 'Registered') { throw '违规：B 区 $s4bStart/$e0v12 未登记前禁止越阶段注入 e0Reg' }; $effAnchors['e0Reg'] = $stepDict['e0Reg'] }
+    if ($bState['s4bCand'] -eq 'Registered') { $effAnchors['s4bCand'] = $bValue['s4bCand'] }
+    elseif ($bState['s4bCand'] -eq 'CandPending') { if (-not $stepDict.ContainsKey('s4bCand')) { throw 'B 区 $s4bCand 处于候选专用占位态时必须由 $StepAnchors 显式提供 s4bCand' }; $effAnchors['s4bCand'] = $stepDict['s4bCand'] }
+    elseif ($stepDict.ContainsKey('s4bCand')) { throw '违规：B 区 $s4bCand 尚未置为候选专用占位符（或 $e0Reg 未登记），禁止注入 s4bCand' }
+    if ($bState['s4bCandReg'] -eq 'Registered') { $effAnchors['s4bCandReg'] = $bValue['s4bCandReg'] }
+    elseif ($stepDict.ContainsKey('s4bCandReg')) { if ($bState['s4bCand'] -ne 'Registered') { throw '违规：B 区 $s4bCand 未登记真实 SHA 前禁止注入 s4bCandReg' }; $effAnchors['s4bCandReg'] = $stepDict['s4bCandReg'] }
+    foreach ($vn in $s4bAnchorOrder) {
+        foreach ($resVal in $s4bResiduals[$vn]) {
+            if (-not $effAnchors.ContainsKey($vn)) { throw "违规：未生效未来锚点 `$$vn 在会话作用域中存在非空残留变量值：$resVal" }
+            if (($resVal -isnot [string]) -or (-not [string]::Equals($resVal, $effAnchors[$vn], [StringComparison]::Ordinal))) { throw "锚点 `$$vn 冲突：会话残留值（$resVal）与生效值（$($effAnchors[$vn])）不一致" }
         }
     }
 
-    if ($resolved['s4bStart'] -ceq $resolved['e0v12']) {
-        throw "违规：`$s4bStart 与 `$e0v12 不能相同（$($resolved['s4bStart'])），禁止五区比较退化为空"
-    }
-
-    # 校验实际使用的每个动态锚点对应的 Git commit 对象存在
-    if (-not $SkipGitVerify) {
-        foreach ($aName in $anchorNames) {
-            $sha = $resolved[$aName]
-            if ($null -ne $sha) {
-                $verified = (git -c core.quotepath=false rev-parse --verify "${sha}^{commit}")
-                if ($LASTEXITCODE -ne 0 -or ([string]$verified).Trim() -cne $sha) {
-                    throw "锚点 `$$aName 对应的 Git commit 对象不存在或校验失败：$sha"
-                }
-            }
+    # 3. 动态锚点对象校验、G-01 祖先序、G-02 F 冻结指纹、真实提交角色防互冒与 G-04 专项写白名单
+    $seenDyn = [System.Collections.Generic.HashSet[string]]::new([string[]]@($s4aDone), [System.StringComparer]::Ordinal)
+    foreach ($vn in $s4bAnchorOrder) {
+        if ($effAnchors.ContainsKey($vn)) {
+            $sha = $effAnchors[$vn]
+            if (-not $seenDyn.Add($sha)) { throw "违规：动态锚点 `$$vn 严禁与前序锚点共用同一提交 SHA（$sha）" }
+            $ver = Invoke-S4BGitLines @('rev-parse', '--verify', "${sha}^{commit}") "锚点 `$$vn Git commit 校验失败"
+            if ($ver.Count -ne 1 -or (-not [string]::Equals($ver[0], $sha, [StringComparison]::Ordinal))) { throw "锚点 `$$vn rev-parse 返回值不匹配：$sha" }
+            $pr = Invoke-S4BGitLines @('rev-list', '--parents', '-n', '1', $sha) "锚点 `$$vn 父提交核查失败"
+            if ($pr.Count -ne 1 -or $pr[0].Split(' ').Count -ne 2) { throw "违规：动态锚点 `$$vn 必须为单父非合并提交（$sha）" }
         }
     }
+    $chain = [System.Collections.Generic.List[string]]::new([string[]]@($planBase, $e0, $s2v1, $cr02, $cr03, $s4aCand, $s4aDone))
+    foreach ($vn in $s4bAnchorOrder) { if ($effAnchors.ContainsKey($vn)) { $chain.Add($effAnchors[$vn]) } }; $chain.Add('HEAD')
+    for ($i = 0; $i -lt ($chain.Count - 1); $i++) { $null = Invoke-S4BGitLines @('merge-base', '--is-ancestor', $chain[$i], $chain[$i + 1]) "违规（G-01）：$($chain[$i]) 不是 $($chain[$i + 1]) 的祖先" }
 
-    return $resolved
-}
-
-function Get-S4BAllowedExactPaths {
-    <#
-    .SYNOPSIS
-    构建 P1-D6 精确文件白名单集合（区分大小写 Ordinal），并按需从台账 T §五 提取已获批登记的精确 R 附录文件名。
-    #>
-    [CmdletBinding()]
-    param(
-        [string]$LedgerContent = ''
-    )
-
-    $allowed = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-    $exactList = @(
-        # 包内运行器
-        'tests/run_m4pkg1_tests.py',
-        # 包级主文档（3 份）
-        'docs/M4/game_adapter/M4-Pkg1任务进度.md',
-        'docs/M4/game_adapter/M4-Pkg1验收要求.md',
-        'docs/M4/game_adapter/M4-Pkg1功能与调用接口说明书.md',
-        # 阶段进度与验收文档（10 份）
-        'docs/M4/game_adapter/M4-Pkg1-S1任务进度.md',
-        'docs/M4/game_adapter/M4-Pkg1-S1验收要求.md',
-        'docs/M4/game_adapter/M4-Pkg1-S2任务进度.md',
-        'docs/M4/game_adapter/M4-Pkg1-S2验收要求.md',
-        'docs/M4/game_adapter/M4-Pkg1-S3任务进度.md',
-        'docs/M4/game_adapter/M4-Pkg1-S3验收要求.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4A任务进度.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4A验收要求.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4B任务进度.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4B验收要求.md',
-        # S4-A E6 交接与闭环计划文档（9 份）
-        'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F1交接.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F1交接附录.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F2交接.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F2交接附录.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F3交接.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F3交接附录.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F4交接.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F4交接附录.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4A-E6问题闭环计划.md',
-        # S4-B 常规阶段固定附录（T §四 L81，6 份）
-        'docs/M4/game_adapter/M4-Pkg1-S4B-附录-E0-受控升版v1.2.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4B-附录-E1-上游回归与联跑.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4B-附录-E2-全仓默认Pytest.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4B-附录-E3-基线与封版审计.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4B-附录-V1-独立验收报告.md',
-        'docs/M4/game_adapter/M4-Pkg1-S4B-附录-Z1-总结与回写审计.md',
-        # S2-E0 六文件受控例外（其中 M4-Pkg1验收要求.md 已含于上）
-        'src/civ5_agent_console/schemas/orchestrator.py',
-        'tests/m4/test_m4c0_orchestrator_schemas.py',
-        'tests/m4/foundation/test_media_asset_store.py',
-        'docs/M4/docs/模块4内部接口说明.md',
-        'docs/M4/docs/模块4设计进度.md',
-        # P1-CR-03 两单文件受控升版
-        'src/civ5_agent_console/mcp_server/_mock_v2_diplo.py',
-        'tests/m2/test_m2v2_wpd_diplomacy.py'
-    )
-    foreach ($item in $exactList) { $null = $allowed.Add($item) }
-
-    # 仅解析台账 T §五 表格数据行中已获批登记的精确 R 附录文件名（拒绝通配符与说明行示例）
-    if (-not [string]::IsNullOrEmpty($LedgerContent)) {
-        $lines = $LedgerContent -split '\r?\n'
-        $inSec5 = $false
-        foreach ($line in $lines) {
-            if ($line -cmatch '^## 五、') { $inSec5 = $true; continue }
-            if ($inSec5 -and $line -cmatch '^## 六、') { break }
-            if ($inSec5 -and $line -cmatch '^\|' -and $line -cnotmatch '^\|\s*编号\s*\|' -and $line -cnotmatch '^\|\s*:?-+') {
-                $rMatches = [regex]::Matches($line, '`(M4-Pkg1-S4B-附录-R[0-9A-Za-z]+-[^`|\\/<>\r\n*?\s]+\.md)`')
-                foreach ($rm in $rMatches) {
-                    $null = $allowed.Add('docs/M4/game_adapter/' + $rm.Groups[1].Value)
-                }
-            }
+    $startSha = $effAnchors['s4bStart']; $v12Sha = $effAnchors['e0v12']
+    $fCBlob = Invoke-S4BGitLines @('rev-parse', "${startSha}:$docF") 'G-02：$s4bStart F Blob 读取失败'
+    $fWBlob = Invoke-S4BGitLines @('-c', 'core.autocrlf=true', 'hash-object', "--path=$docF", '--', $docF) 'G-02：工作树 F Blob 计算失败'
+    if ($fCBlob.Count -ne 1 -or $fWBlob.Count -ne 1 -or (-not [string]::Equals($fCBlob[0], $frozenBlobOid, [StringComparison]::Ordinal)) -or (-not [string]::Equals($fWBlob[0], $frozenBlobOid, [StringComparison]::Ordinal))) { throw "违规（G-02）：F Blob 指纹与 FrozenBlobOID（$frozenBlobOid）不一致" }
+    $startTouch = [System.Collections.Generic.HashSet[string]]::new((Invoke-S4BGitLines @('diff', '--no-renames', '--name-only', "${startSha}^", $startSha) '$s4bStart 角色核查失败'), [System.StringComparer]::Ordinal)
+    if (-not $startTouch.Contains($docF)) { throw "违规（P1-04）：`$s4bStart（$startSha）未修改冻结文档 F，严禁冒充" }
+    $null = Invoke-S4BGitLines @('diff', '--exit-code', $startSha, 'HEAD', '--', $docF) '违规（G-02）：$s4bStart..HEAD 对 F 存在净差异'
+    if (@((Invoke-S4BGitLines @('log', '--full-history', '--no-merges', '--format=%H', "$startSha..HEAD", '--', $docF) 'G-02：F 历史审计失败') | Where-Object { $_.Length -gt 0 }).Count -gt 0) { throw '违规（G-02）：$s4bStart 后存在修改 F 的提交' }
+    $v12Touch = @((Invoke-S4BGitLines @('diff', '--no-renames', '--name-only', "${v12Sha}^", $v12Sha) '$e0v12 角色核查失败') | Where-Object { $_.Length -gt 0 })
+    if ($v12Touch.Count -ne 1 -or (-not [string]::Equals($v12Touch[0], $docA, [StringComparison]::Ordinal))) { throw "违规（P1-04）：`$e0v12（$v12Sha）必须严格仅修改 $docA 单文件" }
+    if ($effAnchors.ContainsKey('e0Reg')) {
+        $regTouch = [System.Collections.Generic.HashSet[string]]::new((Invoke-S4BGitLines @('diff', '--no-renames', '--name-only', "$($effAnchors['e0Reg'])^", $effAnchors['e0Reg']) '$e0Reg 角色核查失败'), [System.StringComparer]::Ordinal)
+        if ((-not $regTouch.Contains($docP)) -or (-not $regTouch.Contains($docT))) { throw '违规（P1-04）：$e0Reg 必须同时修改 P 与 T' }
+    }
+    foreach ($tAnchor in @('s4bCand', 's4bCandReg')) {
+        if ($effAnchors.ContainsKey($tAnchor)) {
+            $tTouch = [System.Collections.Generic.HashSet[string]]::new((Invoke-S4BGitLines @('diff', '--no-renames', '--name-only', "$($effAnchors[$tAnchor])^", $effAnchors[$tAnchor]) "`$$tAnchor 角色核查失败"), [System.StringComparer]::Ordinal)
+            if (-not $tTouch.Contains($docT)) { throw "违规（P1-04）：`$$tAnchor 必须修改 T" }
         }
     }
-
-    return $allowed
-}
-
-function Test-P1D6AllowedPath {
-    <#
-    .SYNOPSIS
-    区分大小写判定单个仓库相对路径是否落入 P1-D6 白名单 ∪ $e0 六文件 ∪ $cr03 两文件。
-    #>
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Path,
-        [Parameter(Mandatory = $true)]
-        [System.Collections.Generic.HashSet[string]]$AllowedExactSet
-    )
-
-    if ($Path -cmatch '\Asrc/civ5_agent_console/orchestrator/game_adapter/.+\.py\z') { return $true }
-    if ($Path -cmatch '\Atests/m4/game_adapter/.+\.py\z') { return $true }
-    return $AllowedExactSet.Contains($Path)
-}
-
-function Assert-S4BPathAudit {
-    <#
-    .SYNOPSIS
-    自动断言 --ancestry-path 白名单零违规，且双点全历史相对祖先链的唯一额外路径仅为 docs/M4/docs/M4-S1工作计划.md。
-    #>
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory = $true)]
-        [AllowEmptyCollection()]
-        [string[]]$AncestryPaths,
-        [Parameter(Mandatory = $true)]
-        [AllowEmptyCollection()]
-        [string[]]$AllPaths,
-        [Parameter(Mandatory = $true)]
-        [System.Collections.Generic.HashSet[string]]$AllowedExactSet
-    )
-
-    $ancSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-    foreach ($p in $AncestryPaths) {
-        if ($null -ne $p -and $p.Trim() -ne '') { $null = $ancSet.Add($p.Trim()) }
-    }
-    $allSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-    foreach ($p in $AllPaths) {
-        if ($null -ne $p -and $p.Trim() -ne '') { $null = $allSet.Add($p.Trim()) }
+    $s4bFixedApp = @('docs/M4/game_adapter/M4-Pkg1-S4B-附录-E0-受控升版v1.2.md', 'docs/M4/game_adapter/M4-Pkg1-S4B-附录-E1-上游回归与联跑.md', 'docs/M4/game_adapter/M4-Pkg1-S4B-附录-E2-全仓默认Pytest.md', 'docs/M4/game_adapter/M4-Pkg1-S4B-附录-E3-基线与封版审计.md', 'docs/M4/game_adapter/M4-Pkg1-S4B-附录-V1-独立验收报告.md', 'docs/M4/game_adapter/M4-Pkg1-S4B-附录-Z1-总结与回写审计.md')
+    $s4bAllow = [System.Collections.Generic.HashSet[string]]::new([string[]](@($docT, $docA, $docP) + $s4bFixedApp), [System.StringComparer]::Ordinal); $s4bAllow.UnionWith($approvedRSet)
+    foreach ($p in (Invoke-S4BGitLines @('log', '--diff-merges=combined', '--no-renames', '--format=', '--name-only', "$startSha..HEAD") 'G-04 专项写白名单审计失败')) {
+        if ($p.Length -gt 0 -and (-not $s4bAllow.Contains($p))) { throw "违规（G-04）：`$s4bStart..HEAD 出现专项白名单外路径：$p" }
     }
 
-    $violations = @($ancSet | Where-Object { -not (Test-P1D6AllowedPath -Path $_ -AllowedExactSet $AllowedExactSet) })
-    if ($violations.Count -gt 0) {
-        $violations
-        throw "违规：--ancestry-path 存在白名单外路径（共 $($violations.Count) 条）"
-    }
+    # 4. AC-12.1 三条全周期必查输出留存与 data/ 洁净度核验
+    Invoke-S4BGitShow @('log', '--name-status', '--format==== %h %s ===', "$planBase..HEAD") 'AC-12.1 提交历史输出失败'
+    Invoke-S4BGitShow @('diff', '--stat', $planBase) 'AC-12.1 diff --stat 失败'
+    Invoke-S4BGitShow @('status', '--short', '--ignored=matching') 'AC-12.1 工作区状态核查失败'
+    $null = Invoke-S4BGitLines @('diff', '--exit-code', $planBase, '--', 'data/snapshots/') '违规：data/snapshots/ 相对 8ec5f08 存在差异'
+    if (@((Invoke-S4BGitLines @('status', '--porcelain=v1', '-uall', '--', 'data/snapshots/') 'data/snapshots/ 未跟踪核查失败') | Where-Object { $_.Length -gt 0 }).Count -gt 0) { throw '违规：data/snapshots/ 存在未跟踪文件' }
+    if (Test-Path -LiteralPath 'data/m4_foundation') { throw '违规：存在残留路径 data/m4_foundation' }
 
-    if (-not $ancSet.IsSubsetOf($allSet)) {
-        throw '违规：--ancestry-path 路径集合不是双点全历史路径集合的子集'
-    }
+    # 5. G-06 包内零漂移 + G-07 封版路径双精确排除零侵入 + G-08 S2 再冻结体系 + G-09 CR-03 唯一提交
+    $pkgPaths = @('src/civ5_agent_console/orchestrator/game_adapter/', 'tests/m4/game_adapter/', 'tests/run_m4pkg1_tests.py', 'docs/M4/game_adapter/M4-Pkg1功能与调用接口说明书.md')
+    $null = Invoke-S4BGitLines (@('diff', '--exit-code', $s4aCand, 'HEAD', '--') + $pkgPaths) '违规（G-06）：包内路径相对 fe8d791 存在净差异'
+    if (@((Invoke-S4BGitLines (@('log', '--full-history', '--no-merges', '--format=%H', "$s4aCand..HEAD", '--') + $pkgPaths) 'G-06 历史审计失败') | Where-Object { $_.Length -gt 0 }).Count -gt 0) { throw '违规（G-06）：包内路径在 fe8d791 后存在非合并提交' }
+    $sealedArgs = @('mod/', 'src/civ5_agent_console/mcp_server/', 'src/civ5_agent_console/llm_gateway/', 'src/civ5_agent_console/orchestrator/foundation/', 'src/civ5_agent_console/schemas/', 'src/civ5_agent_console/orchestrator/__init__.py', 'src/civ5_agent_console/orchestrator/ports.py', 'pyproject.toml', ':(exclude)src/civ5_agent_console/schemas/orchestrator.py', ':(exclude)src/civ5_agent_console/mcp_server/_mock_v2_diplo.py')
+    $null = Invoke-S4BGitLines (@('diff', '--exit-code', $planBase, 'HEAD', '--') + $sealedArgs) '违规（G-07）：封版路径相对 8ec5f08 存在净差异'
+    if (@((Invoke-S4BGitLines (@('log', '--full-history', '--no-merges', '--format=%H', "$planBase..HEAD", '--') + $sealedArgs) 'G-07 历史审计失败') | Where-Object { $_.Length -gt 0 }).Count -gt 0) { throw '违规（G-07）：封版路径在 8ec5f08 后存在非合并提交' }
 
-    $extraSet = New-Object 'System.Collections.Generic.HashSet[string]' ($allSet, [System.StringComparer]::Ordinal)
-    $extraSet.ExceptWith($ancSet)
-    if ($extraSet.Count -ne 1 -or -not $extraSet.Contains('docs/M4/docs/M4-S1工作计划.md')) {
-        @($extraSet)
-        throw "违规：双点全历史相对 --ancestry-path 的额外路径集合不严格等于 {docs/M4/docs/M4-S1工作计划.md}（实测 $($extraSet.Count) 条）"
-    }
-}
+    $e0Ver = Invoke-S4BGitLines @('rev-parse', '--verify', "${e0}^{commit}") 'G-08：$e0 校验失败'
+    if ($e0Ver.Count -ne 1 -or (-not [string]::Equals($e0Ver[0], $e0, [StringComparison]::Ordinal))) { throw 'G-08：$e0 SHA 不一致' }
+    $orchLog = @((Invoke-S4BGitLines @('log', '--full-history', '--no-merges', '--format=%H', "$planBase..$e0", '--', 'src/civ5_agent_console/schemas/orchestrator.py') 'G-08：orchestrator.py 历史失败') | Where-Object { $_.Length -gt 0 })
+    if ($orchLog.Count -ne 1 -or (-not [string]::Equals($orchLog[0], $e0, [StringComparison]::Ordinal))) { throw '违规（G-08）：8ec5f08..beee221 orchestrator.py 提交集不等于 {beee221}' }
+    Invoke-S4BGitShow @('diff', '--unified=0', $planBase, $e0, '--', 'src/civ5_agent_console/schemas/orchestrator.py') 'G-08：orchestrator.py 差异输出失败'
+    $e0Five = @('src/civ5_agent_console/schemas/orchestrator.py', 'tests/m4/test_m4c0_orchestrator_schemas.py', 'tests/m4/foundation/test_media_asset_store.py', 'docs/M4/docs/模块4内部接口说明.md', 'docs/M4/docs/模块4设计进度.md')
+    $e0Six  = $e0Five + @($docA)
+    $e0Set  = [System.Collections.Generic.HashSet[string]]::new([string[]]@((Invoke-S4BGitLines @('diff', '--no-renames', '--name-only', "${e0}^", $e0) 'G-08：beee221 文件集失败') | Where-Object { $_.Length -gt 0 }), [System.StringComparer]::Ordinal)
+    if (-not $e0Set.SetEquals([string[]]$e0Six)) { throw '违规（G-08）：beee221^..beee221 修改文件集不严格等于 S2-E0 六文件' }
+    $null = Invoke-S4BGitLines (@('diff', '--exit-code', $e0, 'HEAD', '--') + $e0Five) '违规（G-08）：S2 严格再冻结 5 文件存在净差异'
+    if (@((Invoke-S4BGitLines (@('log', '--full-history', '--no-merges', '--format=%H', "$e0..HEAD", '--') + $e0Five) 'G-08：5 文件历史失败') | Where-Object { $_.Length -gt 0 }).Count -gt 0) { throw '违规（G-08）：S2 严格再冻结 5 文件在 beee221 后存在非合并提交' }
+    $null = Invoke-S4BGitLines (@('diff', '--exit-code', $e0, $s2v1, '--') + $e0Six) '违规（G-08）：beee221..da30e4e 六文件存在净差异'
+    if (@((Invoke-S4BGitLines (@('log', '--full-history', '--no-merges', '--format=%H', "$e0..$s2v1", '--') + $e0Six) 'G-08：beee221..da30e4e 六文件历史失败') | Where-Object { $_.Length -gt 0 }).Count -gt 0) { throw '违规（G-08）：beee221..da30e4e 六文件存在非合并修改提交' }
 
-function Assert-S2SixFileHistory {
-    <#
-    .SYNOPSIS
-    断言 beee221..da30e4e 窗口内 S2 六文件非合并历史命令成功且结果为空。
-    #>
-    [CmdletBinding()]
-    param(
-        [AllowEmptyCollection()]
-        [string[]]$HistoryLines,
-        [Parameter(Mandatory = $true)]
-        [int]$ExitCode
-    )
+    $cr03Files = @('src/civ5_agent_console/mcp_server/_mock_v2_diplo.py', 'tests/m2/test_m2v2_wpd_diplomacy.py')
+    $cr03Log = @((Invoke-S4BGitLines (@('log', '--full-history', '--no-merges', '--format=%H', "$planBase..HEAD", '--') + $cr03Files) 'G-09：CR-03 历史失败') | Where-Object { $_.Length -gt 0 })
+    if ($cr03Log.Count -ne 1 -or (-not [string]::Equals($cr03Log[0], $cr03, [StringComparison]::Ordinal))) { throw '违规（G-09）：CR-03 两文件提交集合不严格等于 {eb0386f}' }
+    $null = Invoke-S4BGitLines (@('diff', '--exit-code', $planBase, "${cr03}^", '--') + $cr03Files) '违规（G-09）：8ec5f08..eb0386f^ 对 CR-03 两文件存在净差异'
+    $null = Invoke-S4BGitLines (@('diff', '--exit-code', $cr03, 'HEAD', '--') + $cr03Files) '违规（G-09）：eb0386f..HEAD 对 CR-03 两文件存在净差异'
+    Invoke-S4BGitShow (@('diff', '--unified=0', "${cr03}^", $cr03, '--') + $cr03Files) 'G-09：CR-03 差异输出失败'
 
-    if ($ExitCode -ne 0) {
-        throw 'beee221..da30e4e 六文件非合并历史审计失败'
-    }
-    $nonEmpty = @($HistoryLines | Where-Object { $null -ne $_ -and $_.Trim() -ne '' })
-    if ($nonEmpty.Count -gt 0) {
-        $nonEmpty
-        throw '违规：beee221..da30e4e 六文件存在非合并修改提交'
-    }
-}
+    # 6. G-10 合并拓扑三零约束与 P1-D6 白名单自动判定（路径行不 Trim，拦截前导空格与大小写变体）
+    $p1 = Invoke-S4BGitLines @('rev-parse', "${topoMerge}^1") 'G-10：19b9f90^1 解析失败'
+    if ($p1.Count -ne 1 -or (-not [string]::Equals($p1[0], $topoBase, [StringComparison]::Ordinal))) { throw "违规（G-10）：19b9f90^1 不等于 $topoBase" }
+    $null = Invoke-S4BGitLines @('merge-base', '--is-ancestor', $planBase, "${topoMerge}^2") '违规（G-10）：8ec5f08 不是 19b9f90^2 祖先'
+    $topoDoc = 'docs/M4/docs/M4-S1工作计划.md'
+    $null = Invoke-S4BGitLines @('diff', '--exit-code', $topoBase, 'HEAD', '--', $topoDoc) '违规（G-10）：M4-S1工作计划.md 存在净差异'
+    if (@((Invoke-S4BGitLines @('log', '--no-merges', '--format=%H', "$topoBase..HEAD", '--', $topoDoc) 'G-10：--no-merges 失败') | Where-Object { $_.Length -gt 0 }).Count -gt 0) { throw '违规（G-10）：M4-S1工作计划.md 存在非合并提交' }
+    if (@((Invoke-S4BGitLines @('log', '--diff-merges=combined', '--no-renames', '--format=', '--name-only', "$topoBase..HEAD", '--', $topoDoc) 'G-10：combined 审计失败') | Where-Object { $_.Length -gt 0 }).Count -gt 0) { throw '违规（G-10）：M4-S1工作计划.md 存在组合差异路径' }
+    $allowedExact = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
+        'tests/run_m4pkg1_tests.py', $docP, $docA, 'docs/M4/game_adapter/M4-Pkg1功能与调用接口说明书.md', $docT, $docF, 'docs/M4/game_adapter/M4-Pkg1-S4A-E6问题闭环计划.md',
+        'docs/M4/game_adapter/M4-Pkg1-S1任务进度.md', 'docs/M4/game_adapter/M4-Pkg1-S1验收要求.md', 'docs/M4/game_adapter/M4-Pkg1-S2任务进度.md', 'docs/M4/game_adapter/M4-Pkg1-S2验收要求.md',
+        'docs/M4/game_adapter/M4-Pkg1-S3任务进度.md', 'docs/M4/game_adapter/M4-Pkg1-S3验收要求.md', 'docs/M4/game_adapter/M4-Pkg1-S4A任务进度.md', 'docs/M4/game_adapter/M4-Pkg1-S4A验收要求.md',
+        'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F1交接.md', 'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F1交接附录.md', 'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F2交接.md', 'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F2交接附录.md',
+        'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F3交接.md', 'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F3交接附录.md', 'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F4交接.md', 'docs/M4/game_adapter/M4-Pkg1-S4A-E6-F4交接附录.md'
+    ), [System.StringComparer]::Ordinal)
+    $allowedExact.UnionWith([string[]]$s4bFixedApp); $allowedExact.UnionWith([string[]]$e0Five); $allowedExact.UnionWith([string[]]$cr03Files); $allowedExact.UnionWith($approvedRSet)
+    $ancSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal); $allSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($ln in (Invoke-S4BGitLines @('log', '--diff-merges=combined', '--no-renames', '--format=', '--name-only', '--ancestry-path', "$planBase..HEAD") 'G-10：ancestry-path 失败')) { if ($null -ne $ln -and $ln.Length -gt 0) { $null = $ancSet.Add($ln) } }
+    foreach ($ln in (Invoke-S4BGitLines @('log', '--diff-merges=combined', '--no-renames', '--format=', '--name-only', "$planBase..HEAD") 'G-10：全历史路径失败')) { if ($null -ne $ln -and $ln.Length -gt 0) { $null = $allSet.Add($ln) } }
+    foreach ($p in $ancSet) { if ((-not [regex]::IsMatch($p, '\A(?:src/civ5_agent_console/orchestrator/game_adapter|tests/m4/game_adapter)/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.py\z')) -and (-not $allowedExact.Contains($p))) { throw "违规（G-10）：--ancestry-path 存在白名单外路径：$p" } }
+    if (-not $ancSet.IsSubsetOf($allSet)) { throw '违规（G-10）：--ancestry-path 路径集不是双点全历史路径集的子集' }
+    $extraSet = [System.Collections.Generic.HashSet[string]]::new($allSet, [System.StringComparer]::Ordinal); $extraSet.ExceptWith($ancSet)
+    if ($extraSet.Count -ne 1 -or (-not $extraSet.Contains($topoDoc))) { throw "违规（G-10）：双点全历史额外路径不严格等于 {$topoDoc}（实测 $($extraSet.Count) 条）" }
 
-function Invoke-S4BGitAudit {
-    <#
-    .SYNOPSIS
-    执行 S4-B 全周期白名单、封版零侵入、S2 再冻结、CR-03、合并拓扑与 A/P 自锁审计。
-    #>
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory = $true)]
-        [ValidateSet(
-            'E0-A', 'E0-B-Pre', 'E0-B-Post', 'E1-Pre', 'E1-Post', 'E2',
-            'E3-A-Pre', 'E3-A-Post', 'E3-B-Pre', 'E3-B-Post',
-            'V1-Pre', 'V1-Post', 'Z1-Pre', 'Z1-Post'
-        )]
-        [string]$Phase,
-        [hashtable]$StepAnchors = @{},
-        [string]$LedgerContent = $null
-    )
-
-    # 先捕获调用方作用域中的非空同名残留变量（防止静默覆盖或遮蔽）
-    $callerAnchors = @{}
-    foreach ($aName in @('s4bStart', 'e0v12', 'e0Reg', 's4bCand', 's4bCandReg')) {
-        $v = Get-Variable -Name $aName -ErrorAction SilentlyContinue
-        if ($null -ne $v -and $null -ne $v.Value -and ([string]$v.Value).Trim() -ne '') {
-            $callerAnchors[$aName] = [string]$v.Value
+    # 7. G-11 / G-12 / G-14：A 与 P 的 v1.2 自锁审计（跨阶段返工旧区间按 F G-12 由仓外阶段脚本分段补验）
+    Write-Output '[G-11] 输出 A（beee221..$s4bStart 与 $s4bStart..$e0v12）及生效 P（$s4bStart..$e0Reg）diff --stat，请按 G-11 逐块复核：'
+    Invoke-S4BGitShow @('diff', '--stat', $e0, $startSha, '--', $docA) 'G-11：beee221..$s4bStart A diff --stat 失败'
+    Invoke-S4BGitShow @('diff', '--stat', $startSha, $v12Sha, '--', $docA) 'G-11：$s4bStart..$e0v12 A diff --stat 失败'
+    if ($effAnchors.ContainsKey('e0Reg')) { Invoke-S4BGitShow @('diff', '--stat', $startSha, $effAnchors['e0Reg'], '--', $docP) 'G-11：$s4bStart..$e0Reg P diff --stat 失败' }
+    if ([string]::Equals($cfgAuditMode, 'Z1Post', [StringComparison]::Ordinal)) {
+        if (@((Invoke-S4BGitLines @('status', '--porcelain=v1', '-uall') 'G-14：洁净度核查失败') | Where-Object { $_.Length -gt 0 }).Count -gt 0) { throw '违规（G-14）：Z1Post 模式要求工作区完全洁净' }
+        Write-Output '[G-14] Z1Post 模式：输出 $e0v12..HEAD 对 A 与 $e0Reg..HEAD 对 P 的 diff --unified=0，请人工/独立验收器按 G-14 逐块核验：'
+        Invoke-S4BGitShow @('diff', '--unified=0', $v12Sha, 'HEAD', '--', $docA) 'G-14：A 差异输出失败'; Invoke-S4BGitShow @('diff', '--unified=0', $effAnchors['e0Reg'], 'HEAD', '--', $docP) 'G-14：P 差异输出失败'
+    } else {
+        $null = Invoke-S4BGitLines @('diff', '--exit-code', $v12Sha, 'HEAD', '--', $docA) '违规（G-12）：PreZ1 模式下 $e0v12..HEAD 对 A 存在净差异'
+        if (@((Invoke-S4BGitLines @('log', '--full-history', '--no-merges', '--format=%H', "$v12Sha..HEAD", '--', $docA) 'G-12：A 历史失败') | Where-Object { $_.Length -gt 0 }).Count -gt 0) { throw '违规（G-12）：PreZ1 模式下 $e0v12..HEAD 对 A 存在非合并提交' }
+        if ($effAnchors.ContainsKey('e0Reg')) {
+            $null = Invoke-S4BGitLines @('diff', '--exit-code', $effAnchors['e0Reg'], 'HEAD', '--', $docP) '违规（G-12）：PreZ1 模式下 $e0Reg..HEAD 对 P 存在净差异'
+            if (@((Invoke-S4BGitLines @('log', '--full-history', '--no-merges', '--format=%H', "$($effAnchors['e0Reg'])..HEAD", '--', $docP) 'G-12：P 历史失败') | Where-Object { $_.Length -gt 0 }).Count -gt 0) { throw '违规（G-12）：PreZ1 模式下 $e0Reg..HEAD 对 P 存在非合并提交' }
         }
     }
-
-    $pushed = $false
-    if (Test-Path -LiteralPath 'Civ5AgentBridge\.git') {
-        Push-Location -LiteralPath 'Civ5AgentBridge'
-        $pushed = $true
-    } elseif (-not (Test-Path -LiteralPath '.git')) {
-        throw '请在工作区根目录或 Civ5AgentBridge 仓库根目录执行本审计脚本'
-    }
-
-    try {
-        # 固定历史锚点（与 M4-Pkg1-S4B验收要求.md §二一致）
-        $planBase  = '8ec5f084fc40b884898d559258fe5d430f49cb41'
-        $e0        = 'beee221774cdb4ee64fe922a2c7eb39eca65ab66'
-        $s2v1      = 'da30e4e7ba0defa2b3b6ac2d376a94c8331e35c6'
-        $cr02      = '2d1c52d501553c88e63ba504456da89c1c953eea'
-        $cr03      = 'eb0386f51931fc4d962b3fa69c21c41da82c8fe3'
-        $s4aCand   = 'fe8d791651514ad649ff053ffb525a371a3206e1'
-        $s4aDone   = 'f2dd481c0a9f0da3e55151ecdee0a1adb4e9a785'
-        $topoBase  = 'a6fc638dea39ee75b1f7fa46f9ef6af641e1f574'
-        $topoMerge = '19b9f90d7fec1157269003036d9f0f372ed912fe'
-
-        # 从专项台账 T 状态总览 B 区解析动态锚点（唯一事实源，冲突即阻断）
-        $tPath = 'docs/M4/game_adapter/M4-Pkg1-S4B任务进度.md'
-        $effectiveLedger = if ($null -ne $LedgerContent) { $LedgerContent } else { Get-Content -LiteralPath $tPath -Raw -Encoding UTF8 }
-        $anchors = Resolve-S4BAnchors -Phase $Phase -StepAnchors $StepAnchors -LedgerContent $effectiveLedger -CallerAnchors $callerAnchors
-
-        # G-01：校验固定锚点与已产生动态锚点之间的祖先拓扑序
-        $chain = New-Object 'System.Collections.Generic.List[string]'
-        foreach ($fixedSha in @($planBase, $e0, $s2v1, $cr02, $cr03, $s4aCand, $s4aDone)) {
-            $chain.Add($fixedSha)
-        }
-        foreach ($dynName in @('s4bStart', 'e0v12', 'e0Reg', 's4bCand', 's4bCandReg')) {
-            if ($null -ne $anchors[$dynName]) { $chain.Add($anchors[$dynName]) }
-        }
-        $chain.Add('HEAD')
-        for ($i = 0; $i -lt ($chain.Count - 1); $i++) {
-            git -c core.quotepath=false merge-base --is-ancestor $chain[$i] $chain[$i + 1]
-            if ($LASTEXITCODE -ne 0) {
-                throw "违规（G-01）：$($chain[$i]) 不是 $($chain[$i + 1]) 的祖先"
-            }
-        }
-
-        # 3.1 AC-12.1 全周期必查输出留存（逐提交历史、净差异统计、工作区状态）
-        git -c core.quotepath=false log --name-status --format="=== %h %s ===" "$planBase..HEAD"
-        if ($LASTEXITCODE -ne 0) { throw 'AC-12.1 全周期提交历史输出命令失败' }
-        git -c core.quotepath=false diff --stat $planBase
-        if ($LASTEXITCODE -ne 0) { throw 'AC-12.1 全周期 diff --stat 命令失败' }
-        git -c core.quotepath=false status --short --ignored=matching
-        if ($LASTEXITCODE -ne 0) { throw 'AC-12.1 工作区状态核查命令失败' }
-
-        # 3.2 封版路径双精确排除（仅 schemas/orchestrator.py 与 _mock_v2_diplo.py）零净差异且无非合并历史（G-07）
-        $sealedArgs = @(
-            'mod/',
-            'src/civ5_agent_console/mcp_server/',
-            'src/civ5_agent_console/llm_gateway/',
-            'src/civ5_agent_console/orchestrator/foundation/',
-            'src/civ5_agent_console/schemas/',
-            'src/civ5_agent_console/orchestrator/__init__.py',
-            'src/civ5_agent_console/orchestrator/ports.py',
-            'pyproject.toml',
-            ':(exclude)src/civ5_agent_console/schemas/orchestrator.py',
-            ':(exclude)src/civ5_agent_console/mcp_server/_mock_v2_diplo.py'
-        )
-        git -c core.quotepath=false diff --exit-code $planBase HEAD -- @sealedArgs
-        if ($LASTEXITCODE -ne 0) { throw '违规：相对 8ec5f08 的封版路径存在净差异或审计命令失败' }
-        $sealedHistory = @(git -c core.quotepath=false log --full-history --no-merges --format=%H "$planBase..HEAD" -- @sealedArgs)
-        if ($LASTEXITCODE -ne 0) { throw '封版路径非合并提交历史审计命令失败' }
-        if (@($sealedHistory | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $sealedHistory; throw '违规：封版路径存在后续非合并提交历史' }
-
-        # 3.3 S2 再冻结体系：五文件严格再冻结（含模块4设计进度.md）+ 8ec5f08..$e0 契约核验 + $e0..$s2v1 六文件窗口双零（G-08）
-        $null = git -c core.quotepath=false rev-parse --verify "${e0}^{commit}"
-        if ($LASTEXITCODE -ne 0) { throw '无效的 S2-E0 再冻结提交 SHA' }
-        $orchLog = @(git -c core.quotepath=false log --full-history --no-merges --format=%H "$planBase..$e0" -- 'src/civ5_agent_console/schemas/orchestrator.py')
-        if ($LASTEXITCODE -ne 0) { throw 'S2-E0 schemas/orchestrator.py 提交历史审计失败' }
-        $orchCommits = @($orchLog | Where-Object { $_.Trim() -ne '' })
-        if ($orchCommits.Count -ne 1 -or $orchCommits[0].Trim() -cne $e0) { $orchCommits; throw '违规：8ec5f08..$e0 对 schemas/orchestrator.py 的非合并提交集合不等于 {$e0}' }
-        # 必须人工/评审逐块确认差异仅限 ShortCodeEntryDTO.entity_id 契约、对应校验与中文注释
-        git -c core.quotepath=false diff --unified=0 "$planBase" "$e0" -- 'src/civ5_agent_console/schemas/orchestrator.py'
-        if ($LASTEXITCODE -ne 0) { throw 'S2-E0 唯一获批契约差异审计命令失败' }
-
-        $e0PermanentRefreeze = @(
-            'src/civ5_agent_console/schemas/orchestrator.py',
-            'tests/m4/test_m4c0_orchestrator_schemas.py',
-            'tests/m4/foundation/test_media_asset_store.py',
-            'docs/M4/docs/模块4内部接口说明.md'
-        )
-        $e0S4BStrictRefreeze = @($e0PermanentRefreeze) + @('docs/M4/docs/模块4设计进度.md')
-        git -c core.quotepath=false diff --exit-code $e0 HEAD -- @e0S4BStrictRefreeze
-        if ($LASTEXITCODE -ne 0) { throw '违规：S4-B 严格再冻结 5 文件相对 S2-E0 存在净差异或审计命令失败' }
-        $e0AfterHistory = @(git -c core.quotepath=false log --full-history --no-merges --format=%H "$e0..HEAD" -- @e0S4BStrictRefreeze)
-        if ($LASTEXITCODE -ne 0) { throw 'S4-B 严格再冻结 5 文件后续提交历史审计命令失败' }
-        if (@($e0AfterHistory | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $e0AfterHistory; throw '违规：S4-B 严格再冻结 5 文件在 S2-E0 后存在非合并提交历史' }
-        $e0S2SixFiles = @($e0S4BStrictRefreeze) + @('docs/M4/game_adapter/M4-Pkg1验收要求.md')
-        git -c core.quotepath=false diff --exit-code $e0 $s2v1 -- @e0S2SixFiles
-        if ($LASTEXITCODE -ne 0) { throw '违规：beee221..da30e4e 窗口内 S2 六文件存在净差异' }
-        $sixHistory = @(git -c core.quotepath=false log --full-history --no-merges --format=%H "$e0..$s2v1" -- @e0S2SixFiles)
-        Assert-S2SixFileHistory -HistoryLines $sixHistory -ExitCode $LASTEXITCODE
-
-        # 3.4 P1-CR-03 两单文件唯一提交 {$cr03} 与前后零差异审计（G-09）
-        $cr03Files = @(
-            'src/civ5_agent_console/mcp_server/_mock_v2_diplo.py',
-            'tests/m2/test_m2v2_wpd_diplomacy.py'
-        )
-        $cr03Log = @(git -c core.quotepath=false log --full-history --no-merges --format=%H "$planBase..HEAD" -- @cr03Files)
-        if ($LASTEXITCODE -ne 0) { throw 'P1-CR-03 两单文件提交历史审计命令失败' }
-        $cr03Commits = @($cr03Log | Where-Object { $_.Trim() -ne '' })
-        if ($cr03Commits.Count -ne 1 -or $cr03Commits[0].Trim() -cne $cr03) { $cr03Commits; throw '违规：P1-CR-03 两单文件非合并提交集合不严格等于 {$cr03}' }
-        git -c core.quotepath=false diff --exit-code "$planBase" "${cr03}^" -- @cr03Files
-        if ($LASTEXITCODE -ne 0) { throw '违规：8ec5f08..eb0386f^ 对 P1-CR-03 两文件存在净差异' }
-        git -c core.quotepath=false diff --exit-code "$cr03" HEAD -- @cr03Files
-        if ($LASTEXITCODE -ne 0) { throw '违规：eb0386f..HEAD 对 P1-CR-03 两文件存在净差异' }
-        # 人工/评审确认 eb0386f 对两文件修改仅限 MOCK 询价零副作用（applied=False）修复与对应回归断言
-        git -c core.quotepath=false diff --unified=0 "${cr03}^" "$cr03" -- @cr03Files
-        if ($LASTEXITCODE -ne 0) { throw 'P1-CR-03 差异展示命令失败' }
-
-        # 3.5 合并拓扑（19b9f90^1 == a6fc638，M4-S1工作计划.md 三零约束）与 --ancestry-path 白名单自动断言（G-10）
-        $p1 = (git -c core.quotepath=false rev-parse "${topoMerge}^1").Trim()
-        if ($LASTEXITCODE -ne 0 -or $p1 -cne $topoBase) { throw "违规：合并拓扑第一父不等于 $topoBase（实测 $p1）" }
-        git -c core.quotepath=false merge-base --is-ancestor $planBase "${topoMerge}^2"
-        if ($LASTEXITCODE -ne 0) { throw '违规：8ec5f08 不是 19b9f90^2 的祖先' }
-        $topoDoc = 'docs/M4/docs/M4-S1工作计划.md'
-        git -c core.quotepath=false diff --exit-code $topoBase HEAD -- $topoDoc
-        if ($LASTEXITCODE -ne 0) { throw '违规：M4-S1工作计划.md 相对 a6fc638 存在净差异' }
-        $topoNoMerge = @(git -c core.quotepath=false log --no-merges --format=%H "$topoBase..HEAD" -- $topoDoc)
-        if ($LASTEXITCODE -ne 0) { throw 'M4-S1工作计划.md --no-merges 审计失败' }
-        if (@($topoNoMerge | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $topoNoMerge; throw '违规：M4-S1工作计划.md 存在非合并修改提交' }
-        $topoComb = @(git -c core.quotepath=false log --diff-merges=combined --no-renames --format="" --name-only "$topoBase..HEAD" -- $topoDoc)
-        if ($LASTEXITCODE -ne 0) { throw 'M4-S1工作计划.md --diff-merges=combined 审计失败' }
-        if (@($topoComb | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $topoComb; throw '违规：M4-S1工作计划.md 存在组合差异路径' }
-
-        $ancRaw = @(git -c core.quotepath=false log --diff-merges=combined --no-renames --format="" --name-only --ancestry-path "$planBase..HEAD")
-        if ($LASTEXITCODE -ne 0) { throw '--ancestry-path 路径审计命令失败' }
-        $allRaw = @(git -c core.quotepath=false log --diff-merges=combined --no-renames --format="" --name-only "$planBase..HEAD")
-        if ($LASTEXITCODE -ne 0) { throw '8ec5f08..HEAD 双点全历史路径审计命令失败' }
-        $allowedExactSet = Get-S4BAllowedExactPaths -LedgerContent $effectiveLedger
-        Assert-S4BPathAudit -AncestryPaths $ancRaw -AllPaths $allRaw -AllowedExactSet $allowedExactSet
-
-        # 3.6 包内代码/测试/运行器/说明书相对 S4-A 候选 fe8d791 零漂移（G-06）
-        $pkgPaths = @(
-            'src/civ5_agent_console/orchestrator/game_adapter/',
-            'tests/m4/game_adapter/',
-            'tests/run_m4pkg1_tests.py',
-            'docs/M4/game_adapter/M4-Pkg1功能与调用接口说明书.md'
-        )
-        git -c core.quotepath=false diff --exit-code $s4aCand HEAD -- @pkgPaths
-        if ($LASTEXITCODE -ne 0) { throw '违规：包内代码/测试/运行器/说明书相对 fe8d791 存在净差异' }
-        $pkgLog = @(git -c core.quotepath=false log --full-history --no-merges --format=%H "$s4aCand..HEAD" -- @pkgPaths)
-        if ($LASTEXITCODE -ne 0) { throw '包内路径非合并历史审计命令失败' }
-        if (@($pkgLog | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $pkgLog; throw '违规：包内代码/测试/运行器/说明书相对 fe8d791 存在非合并修改提交' }
-
-        # 3.7 本文档 A（及已登记 $e0Reg 后的 P）v1.2 自锁三规则检查（G-11 / G-12 / G-14）
-        $docA = 'docs/M4/game_adapter/M4-Pkg1验收要求.md'
-        $docP = 'docs/M4/game_adapter/M4-Pkg1任务进度.md'
-        $startSha = $anchors['s4bStart']
-        $v12Sha   = $anchors['e0v12']
-        $regSha   = $anchors['e0Reg']
-
-        git -c core.quotepath=false diff --unified=0 $e0 $startSha -- $docA
-        if ($LASTEXITCODE -ne 0) { throw 'beee221..$s4bStart 区间 A 差异审计命令失败' }
-        git -c core.quotepath=false diff --unified=0 $startSha $v12Sha -- $docA
-        if ($LASTEXITCODE -ne 0) { throw '$s4bStart..$e0v12 区间 A 差异审计命令失败' }
-
-        if ($Phase -ceq 'Z1-Post') {
-            # Z1 终审与 S5 切换为 G-14 逐块核验模式（人工/复核确认 A 仅改 §四三行第 4～6 列、P 仅改四处获准区）
-            git -c core.quotepath=false diff --unified=0 $v12Sha HEAD -- $docA
-            if ($LASTEXITCODE -ne 0) { throw 'G-14：$e0v12..HEAD 区间 A 差异展示命令失败' }
-            git -c core.quotepath=false diff --unified=0 $regSha HEAD -- $docP
-            if ($LASTEXITCODE -ne 0) { throw 'G-14：$e0Reg..HEAD 区间 P 差异展示命令失败' }
-        } else {
-            # Z1 回写前（含 Z1-Pre）：A 相对 $e0v12 严格零净差异且无非合并提交历史
-            git -c core.quotepath=false diff --exit-code $v12Sha HEAD -- $docA
-            if ($LASTEXITCODE -ne 0) { throw '违规：$e0v12..HEAD 对 A 存在净差异（Z1 回写前禁止）' }
-            $aAfter = @(git -c core.quotepath=false log --full-history --no-merges --format=%H "$v12Sha..HEAD" -- $docA)
-            if ($LASTEXITCODE -ne 0) { throw '$e0v12..HEAD 对 A 历史审计命令失败' }
-            if (@($aAfter | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $aAfter; throw '违规：$e0v12..HEAD 对 A 存在非合并修改提交（Z1 回写前禁止）' }
-
-            # 若 $e0Reg 已产生（E0-B-Post 及之后至 Z1-Pre），同步锁定 P 相对 $e0Reg 零净差异且无非合并提交历史
-            if ($null -ne $regSha) {
-                git -c core.quotepath=false diff --exit-code $regSha HEAD -- $docP
-                if ($LASTEXITCODE -ne 0) { throw '违规：$e0Reg..HEAD 对 P 存在净差异（Z1 回写前禁止）' }
-                $pAfter = @(git -c core.quotepath=false log --full-history --no-merges --format=%H "$regSha..HEAD" -- $docP)
-                if ($LASTEXITCODE -ne 0) { throw '$e0Reg..HEAD 对 P 历史审计命令失败' }
-                if (@($pAfter | Where-Object { $_.Trim() -ne '' }).Count -gt 0) { $pAfter; throw '违规：$e0Reg..HEAD 对 P 存在非合并修改提交（Z1 回写前禁止）' }
-            }
-        }
-        # S5 继续沿用 $e0v12 为比较基线，并对 $e0PermanentRefreeze 保持零净差异、零非合并历史检查
-    } finally {
-        if ($pushed) { Pop-Location }
-    }
-}
-
-# 调用示例（按当前阶段选择 -Phase，待登记窗口须通过 -StepAnchors 显式传入当步 40 位小写 SHA）：
-# Invoke-S4BGitAudit -Phase 'E0-A' -StepAnchors @{ s4bStart = '<40位SHA>'; e0v12 = '<40位SHA>' }
-# Invoke-S4BGitAudit -Phase 'E2'
-# Invoke-S4BGitAudit -Phase 'V1-Post'
-# Invoke-S4BGitAudit -Phase 'Z1-Post'
+    Write-Output "[PASS] S4-B v1.2 全周期 Git 审计通过（模式：$cfgAuditMode）"
+} finally { if ($pushedRepoRoot) { Pop-Location } }
 ```
 
 ---
